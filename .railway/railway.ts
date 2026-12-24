@@ -9,7 +9,7 @@ import { defineRailway, github, project, service } from "railway/iac";
 // https://docs.railway.com/infrastructure-as-code#multi-repo-projects
 export const partial = "milkandhenny.com";
 export default defineRailway(() => {
-  const repo = github("KingPsychopath/milkandhenny.com", {
+  const repo = github("machineyearningengineer/milkandhenny.com", {
     branch: "main",
     checkSuites: false,
   });
