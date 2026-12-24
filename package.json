@@ -95,6 +95,7 @@
     "remark-parse": "11.0.0",
     "remark-rehype": "11.1.2",
     "stripe": "^22.5.0",
+    "textglide": "0.1.1",
     "three": "0.185.1",
     "torph": "0.0.9",
     "unified": "11.0.5",

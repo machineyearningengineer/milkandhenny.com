@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState, type FormEvent } from "react";
+import { useCallback, useEffect, useLayoutEffect, useRef, useState, type FormEvent } from "react";
 import {
   getDocument,
   GlobalWorkerOptions,
@@ -7,10 +7,16 @@ import {
   type PDFDocumentLoadingTask,
   type PDFDocumentProxy,
   type PDFPageProxy,
-  type RenderTask,
 } from "pdfjs-dist/legacy/build/pdf.mjs";
+import { buildPageLayoutFromTextContent, createPdfSelection } from "textglide";
+import "textglide/styles.css";
 import { useFocusTrap } from "@/hooks/useFocusTrap";
-import { useSwipe } from "@/hooks/useSwipe";
+import {
+  pageRotation,
+  TransferPdfPage,
+  type PageSize,
+  type PdfSelection,
+} from "@/features/transfers/ui/transfer/TransferPdfPage";
 import {
   nextZoom,
   TransferPdfToolbar,
@@ -24,7 +30,35 @@ type TransferPdfReaderProps = {
   onClose: () => void;
 };
 
-const MAX_RENDER_PIXELS = 24_000_000;
+// Matches the p-4 and gap-4 around the pages.
+const PAGE_GAP = 16;
+
+function naturalSize(page: PDFPageProxy): PageSize {
+  const { width, height } = page.getViewport({ scale: 1, rotation: pageRotation(page, 0) });
+  return { width, height };
+}
+
+function pageFrames(viewport: HTMLElement): HTMLElement[] {
+  return [...viewport.querySelectorAll<HTMLElement>("[data-pdf-page]")];
+}
+
+/** The page filling most of the screen. Ties go to the first, except at the very end. */
+function mostVisiblePage(viewport: HTMLElement, frames: HTMLElement[]): number {
+  const top = viewport.scrollTop;
+  const bottom = top + viewport.clientHeight;
+  if (top > 0 && bottom >= viewport.scrollHeight - 1) return frames.length;
+  let best = 1;
+  let bestHeight = 0;
+  frames.forEach((frame, index) => {
+    const visible =
+      Math.min(bottom, frame.offsetTop + frame.offsetHeight) - Math.max(top, frame.offsetTop);
+    if (visible > bestHeight + 1) {
+      best = index + 1;
+      bestHeight = visible;
+    }
+  });
+  return best;
+}
 
 function isEditableTarget(target: EventTarget | null): boolean {
   return (
@@ -36,48 +70,60 @@ function isEditableTarget(target: EventTarget | null): boolean {
 
 function TransferPdfReader({ filename, sourceUrl, downloadUrl, onClose }: TransferPdfReaderProps) {
   const [pdf, setPdf] = useState<PDFDocumentProxy | null>(null);
+  const [selection, setSelection] = useState<PdfSelection | null>(null);
+  const [sizes, setSizes] = useState<PageSize[]>([]);
   const [page, setPage] = useState(1);
   const [pageInput, setPageInput] = useState("1");
   const [zoom, setZoom] = useState<Zoom>("fit");
   const [rotation, setRotation] = useState(0);
   const [viewportWidth, setViewportWidth] = useState(0);
   const [loadingProgress, setLoadingProgress] = useState<number | null>(null);
-  const [rendering, setRendering] = useState(false);
   const [error, setError] = useState("");
   const [passwordError, setPasswordError] = useState("");
   const [needsPassword, setNeedsPassword] = useState(false);
   const [password, setPassword] = useState("");
   const passwordCallbackRef = useRef<((password: string) => void) | null>(null);
-  const canvasRef = useRef<HTMLCanvasElement>(null);
   const viewportRef = useRef<HTMLDivElement>(null);
-  const renderTaskRef = useRef<RenderTask | null>(null);
+  // What sits at the top of the screen, so zooming or rotating keeps the reader's place.
+  const anchorRef = useRef<{ index: number; fraction: number } | null>(null);
+  // Where the last jump landed. Short final pages cannot all reach the top, so the page
+  // asked for stays current until the reader scrolls away from here.
+  const heldTopRef = useRef<number | null>(null);
   const dialogRef = useFocusTrap<HTMLDivElement>(true);
+
+  const showPage = useCallback((nextPage: number) => {
+    setPage(nextPage);
+    setPageInput(String(nextPage));
+  }, []);
 
   const changePage = useCallback(
     (nextPage: number) => {
-      if (!pdf) return;
+      const viewport = viewportRef.current;
+      if (!pdf || !viewport) return;
       const clamped = Math.min(pdf.numPages, Math.max(1, nextPage));
-      setPage(clamped);
-      setPageInput(String(clamped));
-      viewportRef.current?.scrollTo({ top: 0, left: 0 });
+      const frame = pageFrames(viewport)[clamped - 1];
+      if (!frame) return;
+      viewport.scrollTo({ top: frame.offsetTop - PAGE_GAP });
+      heldTopRef.current = viewport.scrollTop;
+      showPage(clamped);
     },
-    [pdf],
+    [pdf, showPage],
   );
 
-  const swipeRef = useSwipe<HTMLDivElement>({
-    onSwipeLeft: () => changePage(page + 1),
-    onSwipeRight: () => changePage(page - 1),
-    // Zoomed in, the same gesture pans across the page.
-    enabled: Boolean(pdf) && !needsPassword && zoom === "fit",
-  });
-
-  const setViewportRef = useCallback(
-    (node: HTMLDivElement | null) => {
-      viewportRef.current = node;
-      swipeRef.current = node;
-    },
-    [swipeRef],
-  );
+  const handleScroll = () => {
+    const viewport = viewportRef.current;
+    if (!viewport) return;
+    const frames = pageFrames(viewport);
+    const top = viewport.scrollTop;
+    const index = frames.findIndex((frame) => frame.offsetTop + frame.offsetHeight > top);
+    const frame = frames[index];
+    if (!frame) return;
+    anchorRef.current = { index, fraction: (top - frame.offsetTop) / frame.offsetHeight };
+    if (heldTopRef.current !== null && Math.abs(heldTopRef.current - top) <= 1) return;
+    heldTopRef.current = null;
+    const visiblePage = mostVisiblePage(viewport, frames);
+    if (visiblePage !== page) showPage(visiblePage);
+  };
 
   useEffect(() => {
     let disposed = false;
@@ -106,11 +152,27 @@ function TransferPdfReader({ filename, sourceUrl, downloadUrl, onClose }: Transf
           setNeedsPassword(true);
         };
         const document = await loadingTask.promise;
+        const firstSize = naturalSize(await document.getPage(1));
         if (disposed) return;
         setPdf(document);
+        setSizes(Array.from({ length: document.numPages }, () => firstSize));
         setLoadingProgress(null);
         setNeedsPassword(false);
         setPasswordError("");
+
+        // The first page can be read while the other sizes arrive. Most documents never change.
+        const others = await Promise.allSettled(
+          Array.from({ length: document.numPages - 1 }, (_, index) => document.getPage(index + 2)),
+        );
+        if (disposed) return;
+        const actual = others.map((result) =>
+          result.status === "fulfilled" ? naturalSize(result.value) : firstSize,
+        );
+        if (
+          actual.some((size) => size.width !== firstSize.width || size.height !== firstSize.height)
+        ) {
+          setSizes([firstSize, ...actual]);
+        }
       } catch (cause) {
         if (disposed) return;
         setError(cause instanceof Error ? cause.message : "This PDF could not be opened.");
@@ -120,7 +182,6 @@ function TransferPdfReader({ filename, sourceUrl, downloadUrl, onClose }: Transf
     void loadPdf();
     return () => {
       disposed = true;
-      renderTaskRef.current?.cancel();
       void loadingTask?.destroy();
     };
   }, [sourceUrl]);
@@ -135,77 +196,69 @@ function TransferPdfReader({ filename, sourceUrl, downloadUrl, onClose }: Transf
     return () => observer.disconnect();
   }, []);
 
+  useLayoutEffect(() => {
+    const viewport = viewportRef.current;
+    const anchor = anchorRef.current;
+    if (!viewport || !anchor) return;
+    const frame = pageFrames(viewport)[anchor.index];
+    if (!frame) return;
+    viewport.scrollTop = frame.offsetTop + anchor.fraction * frame.offsetHeight;
+    heldTopRef.current = viewport.scrollTop;
+  }, [rotation, sizes, viewportWidth, zoom]);
+
   useEffect(() => {
-    if (!pdf || !canvasRef.current || viewportWidth <= 0) return;
-    const document = pdf;
-    let disposed = false;
-    let pdfPage: PDFPageProxy | null = null;
-    renderTaskRef.current?.cancel();
-
-    async function renderPage() {
-      setRendering(true);
-      setError("");
-      try {
-        pdfPage = await document.getPage(page);
-        if (disposed || !canvasRef.current) return;
-        const natural = pdfPage.getViewport({ scale: 1, rotation });
-        const cssScale =
-          zoom === "fit" ? Math.min(3, Math.max(0.1, (viewportWidth - 32) / natural.width)) : zoom;
-        const pixelRatio = Math.min(window.devicePixelRatio || 1, 2);
-        const requestedPixels = natural.width * natural.height * cssScale ** 2 * pixelRatio ** 2;
-        const renderRatio =
-          requestedPixels > MAX_RENDER_PIXELS
-            ? pixelRatio * Math.sqrt(MAX_RENDER_PIXELS / requestedPixels)
-            : pixelRatio;
-        const renderViewport = pdfPage.getViewport({
-          scale: cssScale * renderRatio,
-          rotation,
-        });
-        const canvas = canvasRef.current;
-        const context = canvas.getContext("2d", { alpha: false });
-        if (!context) throw new Error("This browser could not create a PDF canvas.");
-        canvas.width = Math.ceil(renderViewport.width);
-        canvas.height = Math.ceil(renderViewport.height);
-        canvas.style.width = `${Math.round(natural.width * cssScale)}px`;
-        canvas.style.height = `${Math.round(natural.height * cssScale)}px`;
-        const task = pdfPage.render({ canvas, canvasContext: context, viewport: renderViewport });
-        renderTaskRef.current = task;
-        await task.promise;
-      } catch (cause) {
-        if (
-          !disposed &&
-          (!(cause instanceof Error) || cause.name !== "RenderingCancelledException")
-        ) {
-          setError(cause instanceof Error ? cause.message : "This page could not be rendered.");
-        }
-      } finally {
-        if (!disposed) {
-          setRendering(false);
-          pdfPage?.cleanup();
-        }
-      }
-    }
-
-    void renderPage();
+    const scroller = viewportRef.current;
+    if (!pdf || !scroller) return;
+    const controller = createPdfSelection({
+      scroller,
+      pageCount: pdf.numPages,
+      // Select all and long drags reach pages that have not been drawn.
+      loadPageLayout: async (pageNumber) => {
+        const pdfPage = await pdf.getPage(pageNumber);
+        return buildPageLayoutFromTextContent(
+          pageNumber,
+          await pdfPage.getTextContent({ disableNormalization: true }),
+          pdfPage.getViewport({ scale: 1, rotation: pageRotation(pdfPage, rotation) }),
+        );
+      },
+    });
+    setSelection(controller);
     return () => {
-      disposed = true;
-      renderTaskRef.current?.cancel();
+      setSelection(null);
+      controller.destroy();
     };
-  }, [page, pdf, rotation, viewportWidth, zoom]);
+  }, [pdf, rotation]);
+
+  // Lets the arrow keys and space bar scroll straight away.
+  useEffect(() => {
+    if (pdf) viewportRef.current?.focus({ preventScroll: true });
+  }, [pdf]);
 
   useEffect(() => {
     document.body.style.overflow = "hidden";
     const handleKeyDown = (event: KeyboardEvent) => {
+      // Text selection answers first: Escape clears it, Shift and the arrows extend it.
+      if (event.defaultPrevented) return;
       if (event.key === "Escape") {
         event.preventDefault();
         onClose();
         return;
       }
       if (isEditableTarget(event.target) || !pdf || needsPassword) return;
-      if (event.key === "ArrowLeft" || event.key === "PageUp") changePage(page - 1);
-      if (event.key === "ArrowRight" || event.key === "PageDown") changePage(page + 1);
-      if (event.key === "Home") changePage(1);
-      if (event.key === "End") changePage(pdf.numPages);
+      if (event.shiftKey && event.key !== "+") return;
+      if (event.metaKey || event.ctrlKey || event.altKey) return;
+      const target = {
+        ArrowLeft: page - 1,
+        PageUp: page - 1,
+        ArrowRight: page + 1,
+        PageDown: page + 1,
+        Home: 1,
+        End: pdf.numPages,
+      }[event.key];
+      if (target !== undefined) {
+        event.preventDefault();
+        changePage(target);
+      }
       if (event.key === "+" || event.key === "=") setZoom((current) => nextZoom(current, 1));
       if (event.key === "-") setZoom((current) => nextZoom(current, -1));
     };
@@ -256,9 +309,15 @@ function TransferPdfReader({ filename, sourceUrl, downloadUrl, onClose }: Transf
       />
 
       <div
-        ref={setViewportRef}
-        className="relative flex flex-1 items-start overflow-auto bg-stone-200 p-4 dark:bg-stone-950"
-        aria-busy={rendering || !pdf}
+        ref={viewportRef}
+        data-pdf-viewport
+        role="region"
+        aria-label="PDF pages"
+        // oxlint-disable-next-line jsx-a11y/no-noninteractive-tabindex -- a scroll area must be reachable by keyboard
+        tabIndex={0}
+        onScroll={handleScroll}
+        className="relative flex flex-1 items-start overflow-auto bg-stone-200 [--textglide-color:var(--color-amber-500)] [--textglide-opacity:0.35] [overflow-anchor:none] dark:bg-stone-950"
+        aria-busy={!pdf}
       >
         {!pdf && !error && !needsPassword ? (
           <div className="m-auto text-center font-mono text-micro theme-muted" role="status">
@@ -308,14 +367,32 @@ function TransferPdfReader({ filename, sourceUrl, downloadUrl, onClose }: Transf
           </div>
         ) : null}
 
-        {pdf && !needsPassword && !error ? (
-          <canvas
-            ref={canvasRef}
-            aria-label={`${filename}, page ${page} of ${pdf.numPages}`}
-            // Auto margins centre a small page but, unlike justify-center, never push the left
-            // edge of a zoomed page out of scrolling reach. shrink-0 keeps its true width.
-            className={`mx-auto shrink-0 bg-white shadow-2xl ${rendering ? "opacity-70" : ""}`}
-          />
+        {pdf && viewportWidth > 0 && !needsPassword && !error ? (
+          // Growing with the widest page keeps the left edge of a zoomed page within reach.
+          <div className="flex w-max min-w-full shrink-0 flex-col items-center gap-4 p-4">
+            {sizes.map((size, index) => {
+              const sideways = rotation % 180 !== 0;
+              const width = sideways ? size.height : size.width;
+              const height = sideways ? size.width : size.height;
+              const scale =
+                zoom === "fit"
+                  ? Math.min(3, Math.max(0.1, (viewportWidth - PAGE_GAP * 2) / width))
+                  : zoom;
+              const pageNumber = index + 1;
+              return (
+                <TransferPdfPage
+                  key={pageNumber}
+                  pdf={pdf}
+                  selection={selection}
+                  pageNumber={pageNumber}
+                  label={`${filename}, page ${pageNumber} of ${pdf.numPages}`}
+                  width={Math.round(width * scale)}
+                  height={Math.round(height * scale)}
+                  rotation={rotation}
+                />
+              );
+            })}
+          </div>
         ) : null}
       </div>
     </div>
