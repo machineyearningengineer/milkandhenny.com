@@ -2583,18 +2583,18 @@ function FileCard({
 
   // Generic file card
   return (
-    <div className="flex items-center gap-4 p-3 rounded-sm border theme-border group">
+    <div className="flex flex-wrap items-center gap-4 p-3 rounded-sm border theme-border group sm:flex-nowrap">
       {checkbox}
       <div className="theme-muted">
         <FileIcon kind={file.kind} mimeType={file.mimeType} />
       </div>
       <div className="flex-1 min-w-0">
-        <p className="font-mono text-sm text-foreground truncate">{file.filename}</p>
+        <p className="font-mono text-sm text-foreground wrap-anywhere">{file.filename}</p>
         <p className="font-mono text-nano theme-muted mt-0.5">
           {file.mimeType.split("/").pop()} · {formatBytes(file.size)}
         </p>
       </div>
-      <div className="flex shrink-0 flex-wrap items-center justify-end gap-2">
+      <div className="flex w-full shrink-0 flex-wrap items-center justify-end gap-2 sm:w-auto">
         {onPreview && (
           <button
             type="button"

@@ -1,7 +1,7 @@
 # Admin control from the terminal
 
 The CLI uses the same authenticated `/api/admin/*` routes as the browser admin
-panel. This keeps event, ticket, refund, email, scanner, content, and storage
+panel, and `/api/upload/transfer/*` for file transfers. This keeps event, ticket, refund, email, scanner, content, and storage
 rules in the application instead of bypassing them with direct SQL.
 
 ## Authentication
@@ -88,6 +88,25 @@ admin command.
 
 The CLI rejects paths outside this allow-list. It does not expose arbitrary SQL:
 direct SQL would bypass capacity, refund, redemption, and authentication rules.
+
+## Send files
+
+One command uploads a folder and prints the share link. It needs only the browser login above:
+no `.env`, database, or storage credentials.
+
+```sh
+pnpm cli transfers upload --dir ~/Desktop/contract --title 'Contract and invoice' --expires 14d
+```
+
+Expiry accepts minutes, hours, or days up to `30d` and defaults to `7d`. Rerun the same command to
+resume an interrupted upload; if a file changed in between, the unfinished upload is discarded and
+a new one starts. HEIC photos upload with a viewable JPEG beside the original. Subfolders are
+skipped with a warning.
+
+`transfers list`, `show`, `append`, `delete-file`, `delete`, `cleanup`, `nuke`, `queue status`, and
+`media retry` use the same login. Deleting a transfer, cleanup, nuke, and media retry also ask for a
+protected session. Only `queue clear`, `media-drain`, and `media-reconcile` still connect to the
+database directly, so they need the server's environment.
 
 ## Event shortcuts
 

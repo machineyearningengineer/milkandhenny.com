@@ -114,3 +114,74 @@ test("admin can grant transfer creation to a signed-in account", async ({ page }
     await database.end();
   }
 });
+
+test("a shared PDF stays readable on a phone", async ({ browser }) => {
+  const redis = new Redis({
+    url: process.env.PLAYWRIGHT_REDIS_REST_URL ?? "http://127.0.0.1:56380",
+    token: "local-browser-test",
+  });
+  const transferId = randomBytes(16).toString("base64url");
+  const key = `transfer:${transferId}`;
+  const filename = "agreement-with-a-long-descriptive-name.pdf";
+  const context = await browser.newContext({ viewport: { width: 390, height: 844 } });
+  const page = await context.newPage();
+  // Safari gained these in 26.2. An older iPhone must still open the document.
+  await page.addInitScript(() => {
+    Reflect.deleteProperty(Map.prototype, "getOrInsertComputed");
+    Reflect.deleteProperty(WeakMap.prototype, "getOrInsertComputed");
+  });
+  try {
+    await page.setContent("<h1>Page one</h1><h1 style='break-before:page'>Page two</h1>");
+    const pdf = await page.pdf({ format: "A4" });
+    await redis.set(
+      key,
+      JSON.stringify({
+        id: transferId,
+        title: "Two page agreement",
+        createdAt: new Date().toISOString(),
+        expiresAt: new Date(Date.now() + 10 * 60_000).toISOString(),
+        deleteToken: randomBytes(16).toString("base64url"),
+        files: [
+          {
+            id: filename,
+            filename,
+            kind: "file",
+            size: pdf.byteLength,
+            mimeType: "application/pdf",
+            storageKey: `transfers/${transferId}/originals/${filename}`,
+            processingStatus: "skipped",
+          },
+        ],
+      }),
+      { ex: 600 },
+    );
+    await page.route(`**/api/transfers/${transferId}/media/**`, (route) =>
+      route.fulfill({ contentType: "application/pdf", body: pdf }),
+    );
+
+    await page.goto(`/t/${transferId}`, { waitUntil: "domcontentloaded" });
+    await waitForAppHydration(page);
+    const name = page.getByText(filename, { exact: true });
+    expect(await name.evaluate((node) => node.scrollWidth <= node.clientWidth)).toBe(true);
+
+    await page.getByRole("button", { name: "[ read ]" }).click();
+    const reader = page.getByRole("dialog", { name: filename });
+    await expect(reader.getByText("page 1 of 2")).toBeVisible();
+    await reader.getByRole("button", { name: "Toggle fit to width" }).click();
+    const canvas = reader.locator("canvas");
+    await expect
+      .poll(() => canvas.evaluate((node) => node.getBoundingClientRect().width))
+      .toBeGreaterThan(500);
+    const leftEdge = await canvas.evaluate((node) => {
+      const viewport = node.parentElement!;
+      viewport.scrollLeft = 0;
+      return node.getBoundingClientRect().left - viewport.getBoundingClientRect().left;
+    });
+    expect(leftEdge).toBeGreaterThanOrEqual(0);
+    await reader.getByRole("button", { name: "Next page" }).click();
+    await expect(reader.getByText("page 2 of 2")).toBeVisible();
+  } finally {
+    await redis.del(key);
+    await context.close();
+  }
+});

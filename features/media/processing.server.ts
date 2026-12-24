@@ -43,7 +43,6 @@ type HeifDisplayTarget = {
 type HeifImageLike = {
   get_width(): number;
   get_height(): number;
-  is_primary(): boolean;
   display(target: HeifDisplayTarget, callback: (result: HeifDisplayTarget | null) => void): void;
   free(): void;
 };
@@ -372,7 +371,8 @@ async function decodeHeifImage(raw: Buffer): Promise<{
 
   const decoder = new libheif.HeifDecoder();
   const images = decoder.decode(getBufferArrayView(raw));
-  const image = images.find((candidate) => candidate.is_primary()) ?? images[0];
+  // libheif-js 1.19.8 throws from is_primary(), which it exports without its implementation.
+  const image = images[0];
 
   if (!image) {
     throw new Error("No HEIF image found");

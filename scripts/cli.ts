@@ -22,22 +22,14 @@ import { buildTransferUrl } from "@/features/transfers/routes";
 import { listObjects, deleteObject, getBucketInfo } from "./r2-client";
 import type { StorageScope } from "@/lib/platform/r2.server";
 import {
-  createTransfer,
-  appendToTransfer,
-  getTransferInfo,
-  listActiveTransfers,
-  deleteTransfer,
-  deleteTransferFile,
-  cleanupExpiredTransfers,
   drainTransferMediaQueue,
   clearTransferMediaQueue,
-  nukeAllTransfers,
-  formatDuration,
-  getTransferMediaStatus,
-  parseExpiry,
   reconcileTransferMedia,
-  retryTransferMedia,
 } from "./transfer-ops";
+import { appendTransfer, uploadTransfer, type RemoteTransferResult } from "./transfers-remote";
+import { formatDuration, parseExpiry } from "@/features/transfers/store.server";
+import type { AdminTransferDetail } from "@/features/transfers/admin.server";
+import type { TransferSummary } from "@/features/transfers/types";
 import {
   getWordMediaUploadCheckpointFilename,
   uploadWordMediaFiles,
@@ -429,8 +421,47 @@ async function cmdBucketInfo(scope: StorageScope) {
 
 /* ─── Transfer command handlers ─── */
 
+const transferAdminPath = (id: string) => `/api/admin/transfers/${encodeURIComponent(id)}`;
+
+function transferRequest(method: AdminHttpMethod, requestPath: string, body?: unknown) {
+  return resolvedAdminRequest({ method, path: requestPath, body });
+}
+
+type TransferOverview = {
+  transfers: TransferSummary[];
+  media: {
+    queueLength: number;
+    worker: { lastHeartbeatAt?: string; lastProcessedAt?: string; lastErrorMessage?: string };
+  };
+};
+
+async function loadTransferOverview(): Promise<TransferOverview> {
+  return (await transferRequest("GET", "/api/admin/transfers")) as TransferOverview;
+}
+
+async function loadTransfer(id: string): Promise<AdminTransferDetail> {
+  const { transfer } = (await transferRequest("GET", transferAdminPath(id))) as {
+    transfer: AdminTransferDetail;
+  };
+  return transfer;
+}
+
+const countFiles = (count: number) => `${count} file${count === 1 ? "" : "s"}`;
+
+function transferTimeLeft(expiresAt: string): string {
+  return formatDuration(Math.floor((Date.parse(expiresAt) - Date.now()) / 1000));
+}
+
+/** Transfers have no undo, so deletion needs a yes and a fresh protected session. */
+async function confirmTransferRemoval(message: string): Promise<boolean> {
+  if (hasFlag("yes") || (await confirm(message))) return true;
+  log(dim("Cancelled."));
+  console.log();
+  return false;
+}
+
 async function cmdTransfersList() {
-  const transfers = await listActiveTransfers();
+  const { transfers } = await loadTransferOverview();
 
   if (transfers.length === 0) {
     heading("Transfers");
@@ -456,20 +487,16 @@ async function cmdTransfersList() {
 }
 
 async function cmdTransfersInfo(id: string) {
-  const info = await getTransferInfo(id);
-  if (!info) throw new Error(`Transfer "${id}" not found or expired.`);
-
-  const remaining = formatDuration(info.remainingSeconds);
+  const info = await loadTransfer(id);
 
   heading(info.title);
   log(`${dim("ID:")}           ${info.id}`);
   log(`${dim("Files:")}        ${info.files.length}`);
   log(`${dim("Created:")}      ${new Date(info.createdAt).toLocaleString("en-GB")}`);
   log(
-    `${dim("Expires:")}      ${new Date(info.expiresAt).toLocaleString("en-GB")} ${yellow(`(${remaining} left)`)}`,
+    `${dim("Expires:")}      ${new Date(info.expiresAt).toLocaleString("en-GB")} ${yellow(`(${transferTimeLeft(info.expiresAt)} left)`)}`,
   );
-  log(`${dim("Share URL:")}    ${green(buildTransferUrl(BASE_URL, info.id))}`);
-  log(`${dim("Admin URL:")}    ${green(buildTransferUrl(BASE_URL, info.id, info.deleteToken))}`);
+  log(`${dim("Share URL:")}    ${green(buildTransferUrl(adminBaseUrl(), info.id))}`);
   console.log();
 
   if (info.files.length <= 30) {
@@ -485,259 +512,171 @@ async function cmdTransfersInfo(id: string) {
 
 async function cmdTransfersMediaRetry(id: string, selector?: string) {
   heading(selector ? `Retry transfer media: ${id} / ${selector}` : `Retry transfer media: ${id}`);
-  const result = await retryTransferMedia(id, selector);
-  if (result.requeued) {
-    log(green(`✓ ${selector ? "Retried media file" : "Retried transfer media state"}`));
+  const file = selector ? findTransferFile(await loadTransfer(id), selector) : undefined;
+  const result = (await resolvedAdminRequest({
+    method: "POST",
+    path: "/api/admin/transfers/process-media",
+    body: file
+      ? { mode: "retry", transferId: id, mediaId: file.id }
+      : { mode: "backfill", transferId: id },
+    stepUp: true,
+  })) as { requeued?: boolean; processingStatus?: string; retryCount?: number };
+  if (file) {
+    log(result.requeued ? green("✓ Retried media file") : dim("No media changes were needed."));
+    log(`${dim("File:")} ${file.filename} (${file.id})`);
+    log(`${dim("Status:")} ${result.processingStatus ?? "—"}`);
+    log(`${dim("Retries:")} ${result.retryCount ?? 0}`);
   } else {
-    log(dim("No transfer media changes were needed."));
+    log(green("✓ Checked transfer media state"));
   }
-  if (result.target) {
-    log(`${dim("File:")} ${result.target.filename} (${result.target.id})`);
-    log(`${dim("Status:")} ${result.target.processingStatus ?? "—"}`);
-    log(`${dim("Retries:")} ${result.target.retryCount ?? 0}`);
-  }
-  log(`${dim("Files:")} ${result.fileCount}`);
-  log(`${dim("Queue length:")} ${result.queueLength}`);
   console.log();
+}
+
+function findTransferFile(info: AdminTransferDetail, selector: string) {
+  const exact = info.files.find((file) => file.id === selector);
+  if (exact) return exact;
+  const named = info.files.filter((file) => file.filename === selector);
+  if (named.length === 1) return named[0];
+  throw new Error(
+    named.length > 1
+      ? `Multiple files match "${selector}". Use the file id instead.`
+      : `No file matched "${selector}" in transfer "${info.id}".`,
+  );
+}
+
+function logTransferCounts({ fileCounts, processingCounts }: RemoteTransferResult) {
+  const kinds = [
+    [fileCounts.images, "images"],
+    [fileCounts.gifs, "GIFs"],
+    [fileCounts.videos, "videos"],
+    [fileCounts.audio, "audio"],
+    [fileCounts.other, "other"],
+  ] as const;
+  const parts = kinds.filter(([count]) => count > 0).map(([count, label]) => `${count} ${label}`);
+  if (parts.length > 0) log(dim(`  ${parts.join(", ")}`));
+  if (processingCounts.queuedCount > 0)
+    log(dim(`  ${processingCounts.queuedCount} previews still processing on the server`));
+  if (processingCounts.failedCount > 0)
+    log(yellow(`  ${processingCounts.failedCount} previews failed; the originals still download`));
+}
+
+async function transferTarget() {
+  return {
+    baseUrl: await resolveCanonicalBaseUrl(adminBaseUrl()),
+    request: transferRequest,
+    onProgress: (message: string) => progress(message),
+  };
 }
 
 async function cmdTransfersUpload(opts: { dir: string; title: string; expires?: string }) {
   heading(`Creating transfer: ${opts.title}`);
-  log(dim("Resume-safe: if interrupted, rerun the same command in the same folder to continue."));
+  const target = await transferTarget();
+  log(dim(`Uploading to ${target.baseUrl}`));
+  log(dim("If interrupted, rerun the same command to resume."));
+  console.log();
+
+  const result = await uploadTransfer({ ...target, ...opts });
+
+  console.log();
   log(
-    dim(
-      "Checkpoint file: .mah-transfer-upload.checkpoint.json (auto-created, auto-removed on success)",
-    ),
+    green(`✓ ${countFiles(result.transfer.fileCount)} uploaded`) +
+      dim(` (${formatBytes(result.totalSize)})`),
   );
-  console.log();
-
-  let result: Awaited<ReturnType<typeof createTransfer>>;
-  try {
-    result = await createTransfer(opts, (msg) => progress(msg));
-  } catch (error) {
-    console.log();
-    log(yellow("Upload interrupted. Rerun the same transfers upload command to auto-resume."));
-    throw error;
-  }
-
-  console.log();
-  log(green(`✓ ${result.transfer.files.length} files uploaded`));
-  log(green(`✓ Transfer ${result.transfer.id} created`));
-
-  const { fileCounts } = result;
-  const countParts: string[] = [];
-  if (fileCounts.images > 0) countParts.push(`${fileCounts.images} images`);
-  if (fileCounts.gifs > 0) countParts.push(`${fileCounts.gifs} GIFs`);
-  if (fileCounts.videos > 0) countParts.push(`${fileCounts.videos} videos`);
-  if (fileCounts.audio > 0) countParts.push(`${fileCounts.audio} audio`);
-  if (fileCounts.other > 0) countParts.push(`${fileCounts.other} other`);
-  if (countParts.length > 0) log(dim(`  ${countParts.join(", ")}`));
-  if (result.processingCounts.queuedCount > 0 || result.processingCounts.failedCount > 0) {
-    const processingParts: string[] = [];
-    if (result.processingCounts.readyCount > 0)
-      processingParts.push(`${result.processingCounts.readyCount} ready`);
-    if (result.processingCounts.queuedCount > 0)
-      processingParts.push(`${result.processingCounts.queuedCount} queued`);
-    if (result.processingCounts.failedCount > 0)
-      processingParts.push(`${result.processingCounts.failedCount} failed`);
-    if (result.processingCounts.skippedCount > 0)
-      processingParts.push(`${result.processingCounts.skippedCount} original-only`);
-    log(dim(`  processing: ${processingParts.join(", ")}`));
-  }
-  if (
-    result.transfer.files.some(
-      (file) => /\.(heic|heif|hif)$/i.test(file.filename) && file.processingStatus === "skipped",
-    )
-  ) {
-    log(dim("  note: HEIC/HIF files are stored as originals only in the CLI path"));
-  }
-
-  const expires = new Date(result.transfer.expiresAt);
+  logTransferCounts(result);
   log(
-    `${dim("Expires:")} ${expires.toLocaleString("en-GB")} ${yellow(`(${formatDuration(Math.floor((expires.getTime() - Date.now()) / 1000))} from now)`)}`,
+    `${dim("Expires:")} ${new Date(result.transfer.expiresAt).toLocaleString("en-GB")} ${yellow(`(${transferTimeLeft(result.transfer.expiresAt)} from now)`)}`,
   );
-
-  console.log();
-  log(`${bold("Total uploaded:")} ${formatBytes(result.totalSize)}`);
-
   console.log();
   log(bold("Share this link:"));
   log(`  ${green(result.shareUrl)}`);
   console.log();
-  log(bold("Admin link (takedown):"));
+  log(bold("Private owner link (can add and delete files, do not share):"));
   log(`  ${yellow(result.adminUrl)}`);
   console.log();
 }
 
 async function cmdTransfersAppend(opts: { id: string; dir: string }) {
   heading(`Append files to transfer: ${opts.id}`);
-  log(dim("Adds new files to an existing active transfer without changing its expiry."));
-  log(
-    dim(
-      "Resume-safe: if interrupted, rerun the same append command in the same folder to continue.",
-    ),
-  );
-  log(
-    dim(
-      `Checkpoint file: .mah-transfer-append.${opts.id}.checkpoint.json (auto-created, auto-removed on success)`,
-    ),
-  );
+  log(dim("Adds new files without changing the expiry."));
   console.log();
 
-  let result: Awaited<ReturnType<typeof appendToTransfer>>;
-  try {
-    result = await appendToTransfer(opts, (msg) => progress(msg));
-  } catch (error) {
-    console.log();
-    log(yellow("Append interrupted. Rerun the same transfers append command to auto-resume."));
-    throw error;
-  }
+  const result = await appendTransfer({ ...(await transferTarget()), ...opts });
 
   console.log();
   log(
-    green(
-      `✓ Added ${result.addedCount} file${result.addedCount === 1 ? "" : "s"} to transfer ${result.transfer.id}`,
-    ),
+    green(`✓ Added ${countFiles(result.addedCount ?? 0)} to ${result.transfer.id}`) +
+      dim(` (${formatBytes(result.totalSize)})`),
   );
-
-  const { fileCounts } = result;
-  const countParts: string[] = [];
-  if (fileCounts.images > 0) countParts.push(`${fileCounts.images} images`);
-  if (fileCounts.gifs > 0) countParts.push(`${fileCounts.gifs} GIFs`);
-  if (fileCounts.videos > 0) countParts.push(`${fileCounts.videos} videos`);
-  if (fileCounts.audio > 0) countParts.push(`${fileCounts.audio} audio`);
-  if (fileCounts.other > 0) countParts.push(`${fileCounts.other} other`);
-  if (countParts.length > 0) log(dim(`  added: ${countParts.join(", ")}`));
-  if (result.processingCounts.queuedCount > 0 || result.processingCounts.failedCount > 0) {
-    const processingParts: string[] = [];
-    if (result.processingCounts.readyCount > 0)
-      processingParts.push(`${result.processingCounts.readyCount} ready`);
-    if (result.processingCounts.queuedCount > 0)
-      processingParts.push(`${result.processingCounts.queuedCount} queued`);
-    if (result.processingCounts.failedCount > 0)
-      processingParts.push(`${result.processingCounts.failedCount} failed`);
-    if (result.processingCounts.skippedCount > 0)
-      processingParts.push(`${result.processingCounts.skippedCount} original-only`);
-    log(dim(`  processing: ${processingParts.join(", ")}`));
-  }
-  if (
-    result.transfer.files.some(
-      (file) => /\.(heic|heif|hif)$/i.test(file.filename) && file.processingStatus === "skipped",
-    )
-  ) {
-    log(dim("  note: HEIC/HIF files are stored as originals only in the CLI path"));
-  }
-
-  log(dim(`  transfer now has ${result.transfer.files.length} files`));
-  log(`${bold("Added upload size:")} ${formatBytes(result.addedSize)}`);
-  console.log();
+  logTransferCounts(result);
+  log(dim(`  transfer now has ${countFiles(result.transfer.fileCount)}`));
   log(`${dim("Share URL:")} ${green(result.shareUrl)}`);
-  log(`${dim("Admin URL:")} ${yellow(result.adminUrl)}`);
   console.log();
 }
 
 async function cmdTransfersDelete(id: string) {
-  const info = await getTransferInfo(id);
-  if (!info) throw new Error(`Transfer "${id}" not found or already expired.`);
-
+  const info = await loadTransfer(id);
   heading(`Delete transfer: ${info.title}`);
   log(`${dim("Files:")} ${info.files.length}`);
-  log(`${dim("Remaining:")} ${yellow(formatDuration(info.remainingSeconds))}`);
+  log(`${dim("Remaining:")} ${yellow(transferTimeLeft(info.expiresAt))}`);
   console.log();
-
-  const ok = await confirm(`${red("Permanently")} remove transfer "${id}" and its files?`);
-  if (!ok) {
-    log(dim("Cancelled."));
-    console.log();
+  if (
+    !(await confirmTransferRemoval(
+      `${red("Permanently")} remove transfer "${id}" and its files from ${adminBaseUrl()}?`,
+    ))
+  )
     return;
-  }
 
-  const result = await deleteTransfer(id, (msg) => progress(msg));
-
-  console.log();
-  if (process.env.TRANSFER_CATALOGUE_STORE === "postgres")
-    log(green("✓ Transfer tombstoned; private object deletion queued"));
-  else log(green(`✓ Deleted ${result.deletedFiles} files from R2`));
-  log(green(`✓ Transfer metadata ${result.dataDeleted ? "removed" : "already expired"}`));
+  await resolvedAdminRequest({ method: "DELETE", path: transferAdminPath(id), stepUp: true });
+  log(green("✓ Transfer removed; its link no longer works"));
   console.log();
 }
 
 async function cmdTransfersDeleteFile(id: string, selector: string) {
-  const info = await getTransferInfo(id);
-  if (!info) throw new Error(`Transfer "${id}" not found or already expired.`);
-
-  const exactId = info.files.find((file) => file.id === selector);
-  const matchingFilename = info.files.filter((file) => file.filename === selector);
-  const target = exactId ?? (matchingFilename.length === 1 ? matchingFilename[0] : null);
-
-  if (!target) {
-    throw new Error(
-      matchingFilename.length > 1
-        ? `Multiple files match "${selector}". Use the file id instead.`
-        : `No file matched "${selector}" in transfer "${id}".`,
-    );
-  }
+  const info = await loadTransfer(id);
+  const target = findTransferFile(info, selector);
 
   heading(`Delete file from transfer: ${info.title}`);
   log(`${dim("File:")} ${target.filename}`);
   log(`${dim("File ID:")} ${target.id}`);
-  log(`${dim("Kind:")} ${target.kind}`);
   console.log();
-
-  const ok = await confirm(
-    `${red("Permanently")} delete "${target.filename}" from transfer "${id}"?`,
-  );
-  if (!ok) {
-    log(dim("Cancelled."));
-    console.log();
+  if (
+    !(await confirmTransferRemoval(
+      `${red("Permanently")} delete "${target.filename}" from transfer "${id}"?`,
+    ))
+  )
     return;
-  }
 
-  const result = await deleteTransferFile(id, target.id, (msg) => progress(msg));
-
-  console.log();
-  if (process.env.TRANSFER_CATALOGUE_STORE === "postgres")
-    log(green("✓ Private object deletion queued"));
-  else log(green(`✓ Deleted ${result.deletedObjects} objects from R2`));
-  if (result.deletedTransfer) {
-    log(green("✓ That was the last file; the transfer was removed"));
-  } else {
-    log(green(`✓ Removed ${result.file.filename} from transfer metadata`));
-    log(dim(`  transfer now has ${result.transfer?.files.length ?? 0} files`));
-  }
+  const result = (await transferRequest(
+    "DELETE",
+    `${transferAdminPath(id)}/files/${encodeURIComponent(target.id)}`,
+  )) as { deletedTransfer: boolean };
+  log(green(`✓ Removed ${target.filename}`));
+  if (result.deletedTransfer) log(green("✓ That was the last file; the transfer was removed"));
+  else log(dim(`  transfer now has ${countFiles(info.files.length - 1)}`));
   console.log();
 }
 
 async function cmdTransfersCleanup() {
   heading("Cleanup expired transfers");
-  log(
-    dim("This processes expired transfers and old orphan storage while keeping active transfers."),
-  );
+  log(dim("Processes expired transfers and old orphan storage; active transfers are kept."));
   console.log();
+  if (!(await confirmTransferRemoval(`Run transfer cleanup on ${adminBaseUrl()} now?`))) return;
 
-  const ok = await confirm("Run transfer cleanup now?");
-  if (!ok) {
-    log(dim("Cancelled."));
-    console.log();
-    return;
-  }
-
-  const result = await cleanupExpiredTransfers((msg) => progress(msg));
-  console.log();
-  if (process.env.TRANSFER_CATALOGUE_STORE === "postgres") {
-    log(green(`✓ Tombstoned ${result.expiredIndexEntries} expired transfers`));
-    log(green(`✓ Staged ${result.stagedObjects ?? 0} old orphan objects for deletion`));
-  } else {
-    log(green(`✓ Removed ${result.expiredIndexEntries} expired index entries`));
-    log(green(`✓ Deleted ${result.deletedObjects} orphaned files`));
-  }
+  const result = (await resolvedAdminRequest({
+    method: "POST",
+    path: "/api/admin/transfers/cleanup",
+    body: { mode: "deep" },
+    stepUp: true,
+  })) as { expiredIndexEntries: number; stagedObjects?: number; scannedPrefixes: number };
+  log(green(`✓ Removed ${result.expiredIndexEntries} expired transfers`));
+  log(green(`✓ Queued ${result.stagedObjects ?? 0} orphaned files for deletion`));
   log(dim(`Scanned ${result.scannedPrefixes} transfer prefixes.`));
   console.log();
 }
 
 async function cmdTransfersMediaStatus() {
   heading("Transfer media status");
-  const result = await getTransferMediaStatus();
+  const { media: result } = await loadTransferOverview();
   log(`${dim("Queue:")} ${result.queueLength}`);
   log(
     `${dim("Last heartbeat:")} ${
@@ -801,40 +740,29 @@ async function cmdTransfersMediaReconcile() {
   console.log();
 }
 
-async function cmdTransfersNuke(skipConfirm = false) {
-  const transfers = await listActiveTransfers();
+async function cmdTransfersNuke() {
+  const { transfers } = await loadTransferOverview();
 
   heading("Nuke all transfers");
+  log(`${dim("Site:")} ${adminBaseUrl()}`);
   log(`${dim("Active transfers:")} ${transfers.length}`);
-  if (process.env.TRANSFER_CATALOGUE_STORE === "postgres")
-    log(red("This tombstones every active transfer and queues all known files for deletion."));
-  else {
-    log(red("This will permanently delete ALL transfer files from R2"));
-    log(red("and wipe ALL transfer metadata from Redis."));
-  }
+  log(red("This removes every active transfer and queues all known files for deletion."));
   console.log();
+  if (
+    !(await confirmTransferRemoval(
+      `${red("PERMANENTLY")} wipe every transfer? This cannot be undone.`,
+    ))
+  )
+    return;
 
-  if (!skipConfirm) {
-    const ok = await confirm(`${red("PERMANENTLY")} wipe every transfer? This cannot be undone.`);
-    if (!ok) {
-      log(dim("Cancelled."));
-      console.log();
-      return;
-    }
-  }
-
-  const result = await nukeAllTransfers((msg) => progress(msg));
-
-  console.log();
-  if (result.stagedFiles !== undefined) {
-    log(green(`✓ Tombstoned ${result.deletedKeys} transfers`));
-    log(green(`✓ Queued cleanup for ${result.stagedFiles} known files`));
-    log(dim("Run deep cleanup after the grace period for unreferenced objects."));
-  } else {
-    log(green(`✓ Deleted ${result.deletedFiles} files from R2`));
-    log(green(`✓ Cleared ${result.deletedKeys} transfer keys from Redis`));
-    log(dim("Clean slate."));
-  }
+  const result = (await resolvedAdminRequest({
+    method: "POST",
+    path: "/api/admin/transfers/nuke",
+    stepUp: true,
+  })) as { deletedTransfers: number; stagedFiles?: number };
+  log(green(`✓ Removed ${result.deletedTransfers} transfers`));
+  log(green(`✓ Queued cleanup for ${result.stagedFiles ?? 0} known files`));
+  log(dim("Run transfers cleanup after the grace period for unreferenced objects."));
   console.log();
 }
 
@@ -1326,6 +1254,8 @@ async function resolvedAdminRequest(options: {
   path: string;
   body?: unknown;
   outputPath?: string;
+  /** Ask for a protected session even without --step-up, for routes that always need one. */
+  stepUp?: boolean;
 }): Promise<unknown> {
   const requestedBaseUrl = normalizeBaseUrl(options.baseUrl || adminBaseUrl());
   const baseUrl = await resolveCanonicalBaseUrl(requestedBaseUrl);
@@ -1336,13 +1266,14 @@ async function resolvedAdminRequest(options: {
   return withResolvedAdminToken(
     { baseUrl, adminToken, adminPassword: adminPasswordArg },
     async (token) => {
-      const stepUpToken = hasFlag("step-up")
-        ? await resolveStepUpTokenForCli({
-            baseUrl,
-            adminToken: token,
-            adminPassword: adminPasswordArg,
-          })
-        : explicitStepUpToken;
+      const stepUpToken =
+        hasFlag("step-up") || (options.stepUp && !explicitStepUpToken)
+          ? await resolveStepUpTokenForCli({
+              baseUrl,
+              adminToken: token,
+              adminPassword: adminPasswordArg,
+            })
+          : explicitStepUpToken;
       return requestAdminApi({
         baseUrl,
         adminToken: token,
@@ -3137,7 +3068,7 @@ function showHelp() {
     photos update ${dim("<album> <photo-id>")} ${dim("[--title ...] [--alt ...] [--caption ...] [--focal ...]")}
     photos reorder ${dim("<album>")} --ids ${dim("<id,id,id>")}
 
-  ${bold("Transfers")} ${dim("(private, self-destructing file shares)")}
+  ${bold("Transfers")} ${dim("(private, self-destructing file shares; uses your browser login, no .env)")}
     transfers list                           List active transfers + time left
     transfers show ${dim("<id>")}                      Show transfer details + URLs
     transfers info ${dim("<id>")}                      Alias for show
@@ -3145,19 +3076,20 @@ function showHelp() {
       --dir ${dim("<path>")}      ${dim("Folder with files (images, videos, PDFs, zips — anything)")}
       --title ${dim("<title>")}   ${dim('Title for the transfer (e.g. "Photos for John")')}
       --expires ${dim("<time>")}  ${dim("Expiry: 30m, 1h, 12h, 1d, 7d, 14d, 30d (default: 7d)")}
-      ${dim("If interrupted, rerun the same command in the same folder to auto-resume.")}
+      ${dim("Prints the share link. Rerun the same command to resume an interrupted upload.")}
     transfers append ${dim("<id>")} --dir ${dim("<path>")}          Add files to an active transfer
+    ${dim("Deleting asks first (--yes skips) and approves protected actions in the browser.")}
     transfers delete-file ${dim("<id>")} --file ${dim("<file-id|filename>")}  Delete one file from a transfer
     transfers delete ${dim("<id>")}                    Take down a transfer + delete R2 files
     transfers media retry ${dim("<id>")} [--file ${dim("<id|filename>")}]  Retry/backfill media for a transfer
     transfers queue status                  Show worker heartbeat + queue length
-    transfers queue clear ${dim("[--yes]")}             Delete queued + processing transfer media jobs
     transfers media-status                  Alias for queue status
-    transfers media-drain ${dim("[--limit 8]")}            Drain queued worker jobs now
-    transfers media-reconcile               Reconcile stale queued/processing transfer states
-      ${dim("A blocking media worker requires direct Redis env (REDIS_URL or UPSTASH_REDIS_HOST/PORT/PASSWORD).")}
     transfers cleanup                        Cleanup expired/orphaned transfer storage
     transfers nuke ${dim("[--yes]")}                    Remove every transfer and clean up stored files
+    ${dim("Server only: these connect to the database directly and need its environment.")}
+    transfers queue clear ${dim("[--yes]")}             Delete queued + processing transfer media jobs
+    transfers media-drain ${dim("[--limit 8]")}            Drain queued worker jobs now
+    transfers media-reconcile               Reconcile stale queued/processing transfer states
 
   ${bold("Words Media")} ${dim("(media for words + shared reusable assets)")}
     media upload --slug ${dim("<word-slug>")} --dir ${dim("<path>")}   Upload to words/media/<slug>/
@@ -3376,7 +3308,7 @@ async function promptTransferUpload(): Promise<void> {
 
 /** Select a transfer from the active list. Returns transfer ID or null. */
 async function selectTransfer(): Promise<string | null> {
-  const transfers = await listActiveTransfers();
+  const { transfers } = await loadTransferOverview();
   if (transfers.length === 0) {
     console.log();
     log(dim("No active transfers."));
@@ -3399,17 +3331,11 @@ async function promptTransferAppend(): Promise<void> {
   const id = await selectTransfer();
   if (!id) return;
 
-  const info = await getTransferInfo(id);
-  if (!info) {
-    log(red(`Transfer "${id}" not found or already expired.`));
-    return;
-  }
+  const info = await loadTransfer(id);
 
   console.log();
   log(bold(`Add files to: ${info.title}`));
-  log(
-    dim(`${info.id} · ${info.files.length} files · ${formatDuration(info.remainingSeconds)} left`),
-  );
+  log(dim(`${info.id} · ${info.files.length} files · ${transferTimeLeft(info.expiresAt)} left`));
   console.log();
 
   let dir = "";
@@ -4725,7 +4651,7 @@ async function direct() {
             case "media-reconcile":
               return cmdTransfersMediaReconcile();
             case "nuke":
-              return hasFlag("yes") ? cmdTransfersNuke(true) : cmdTransfersNuke();
+              return cmdTransfersNuke();
             default:
               throw new Error(`Unknown: transfers ${subcommand ?? ""}. Run 'pnpm cli help'.`);
           }

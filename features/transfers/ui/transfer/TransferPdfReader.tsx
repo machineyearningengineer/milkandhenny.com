@@ -8,7 +8,7 @@ import {
   type PDFDocumentProxy,
   type PDFPageProxy,
   type RenderTask,
-} from "pdfjs-dist";
+} from "pdfjs-dist/legacy/build/pdf.mjs";
 import { useFocusTrap } from "@/hooks/useFocusTrap";
 import { useSwipe } from "@/hooks/useSwipe";
 import {
@@ -67,7 +67,8 @@ function TransferPdfReader({ filename, sourceUrl, downloadUrl, onClose }: Transf
   const swipeRef = useSwipe<HTMLDivElement>({
     onSwipeLeft: () => changePage(page + 1),
     onSwipeRight: () => changePage(page - 1),
-    enabled: Boolean(pdf) && !needsPassword,
+    // Zoomed in, the same gesture pans across the page.
+    enabled: Boolean(pdf) && !needsPassword && zoom === "fit",
   });
 
   const setViewportRef = useCallback(
@@ -86,7 +87,7 @@ function TransferPdfReader({ filename, sourceUrl, downloadUrl, onClose }: Transf
       try {
         if (disposed) return;
         GlobalWorkerOptions.workerSrc = new URL(
-          "pdfjs-dist/build/pdf.worker.min.mjs",
+          "pdfjs-dist/legacy/build/pdf.worker.min.mjs",
           import.meta.url,
         ).toString();
         loadingTask = getDocument({ url: sourceUrl });
@@ -256,7 +257,7 @@ function TransferPdfReader({ filename, sourceUrl, downloadUrl, onClose }: Transf
 
       <div
         ref={setViewportRef}
-        className="relative flex flex-1 items-start justify-center overflow-auto bg-stone-200 p-4 dark:bg-stone-950"
+        className="relative flex flex-1 items-start overflow-auto bg-stone-200 p-4 dark:bg-stone-950"
         aria-busy={rendering || !pdf}
       >
         {!pdf && !error && !needsPassword ? (
@@ -311,7 +312,9 @@ function TransferPdfReader({ filename, sourceUrl, downloadUrl, onClose }: Transf
           <canvas
             ref={canvasRef}
             aria-label={`${filename}, page ${page} of ${pdf.numPages}`}
-            className={rendering ? "bg-white opacity-70 shadow-2xl" : "bg-white shadow-2xl"}
+            // Auto margins centre a small page but, unlike justify-center, never push the left
+            // edge of a zoomed page out of scrolling reach. shrink-0 keeps its true width.
+            className={`mx-auto shrink-0 bg-white shadow-2xl ${rendering ? "opacity-70" : ""}`}
           />
         ) : null}
       </div>
