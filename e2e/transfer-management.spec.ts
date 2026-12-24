@@ -131,13 +131,17 @@ test("a shared PDF stays readable on a phone", async ({ browser }) => {
     Reflect.deleteProperty(WeakMap.prototype, "getOrInsertComputed");
   });
   try {
-    await page.setContent("<h1>Page one</h1><h1 style='break-before:page'>Page two</h1>");
-    const pdf = await page.pdf({ format: "A4" });
+    await page.setContent(
+      ["one", "two", "three", "four"]
+        .map((name) => `<h1 style="break-after:page;font-size:90px">Page ${name}</h1>`)
+        .join(""),
+    );
+    const pdf = await page.pdf({ format: "A4", pageRanges: "1-4" });
     await redis.set(
       key,
       JSON.stringify({
         id: transferId,
-        title: "Two page agreement",
+        title: "Four page agreement",
         createdAt: new Date().toISOString(),
         expiresAt: new Date(Date.now() + 10 * 60_000).toISOString(),
         deleteToken: randomBytes(16).toString("base64url"),
@@ -166,20 +170,61 @@ test("a shared PDF stays readable on a phone", async ({ browser }) => {
 
     await page.getByRole("button", { name: "[ read ]" }).click();
     const reader = page.getByRole("dialog", { name: filename });
-    await expect(reader.getByText("page 1 of 2")).toBeVisible();
+    await expect(reader.getByText("page 1 of 4")).toBeVisible();
+    const pages = reader.getByRole("region", { name: "PDF pages" });
+    const sheet = (number: number) =>
+      pages.getByRole("img", { name: `${filename}, page ${number} of 4` });
+    const isDrawn = (number: number) =>
+      sheet(number).evaluate((node) => {
+        const canvas = node as HTMLCanvasElement;
+        const { data } = canvas.getContext("2d")!.getImageData(0, 0, canvas.width, canvas.height);
+        return data.some((value, index) => index % 4 === 0 && value < 100);
+      });
+
+    // The words on the page can be selected and copied.
+    const word = pages.locator("[data-pdf-text-layer]").first().getByText("Page one");
+    await expect(word).toBeAttached();
+    await expect(pages.locator("[data-textglide-page]").first()).toBeAttached();
+    await word.dblclick({ position: { x: 20, y: 40 } });
+    const copied = await page.evaluate(() => {
+      const clipboardData = new DataTransfer();
+      document.dispatchEvent(new ClipboardEvent("copy", { clipboardData, cancelable: true }));
+      return clipboardData.getData("text/plain");
+    });
+    expect(copied).toBe("Page");
+    await page.keyboard.press("Escape");
+    await expect(reader).toBeVisible();
+
+    // Scrolling down alone reads the whole document, drawing pages as they come near.
+    await expect(sheet(4)).toHaveCount(0);
+    await expect.poll(() => isDrawn(1)).toBe(true);
+    await pages.hover();
+    await page.mouse.wheel(0, 520);
+    await expect(reader.getByText("page 2 of 4")).toBeVisible();
+    await expect.poll(() => isDrawn(2)).toBe(true);
+    await page.mouse.wheel(0, 5_000);
+    await expect(reader.getByText("page 4 of 4")).toBeVisible();
+    await expect.poll(() => isDrawn(4)).toBe(true);
+
+    await reader.getByRole("button", { name: "Previous page" }).click();
+    await expect(reader.getByText("page 3 of 4")).toBeVisible();
+
+    // Zooming keeps the reader's place and leaves the left edge within reach.
     await reader.getByRole("button", { name: "Toggle fit to width" }).click();
-    const canvas = reader.locator("canvas");
     await expect
-      .poll(() => canvas.evaluate((node) => node.getBoundingClientRect().width))
+      .poll(() => sheet(3).evaluate((node) => node.getBoundingClientRect().width))
       .toBeGreaterThan(500);
-    const leftEdge = await canvas.evaluate((node) => {
-      const viewport = node.parentElement!;
+    await expect(reader.getByText("page 3 of 4")).toBeVisible();
+    await expect(sheet(3)).toBeInViewport();
+    const leftEdge = await pages.evaluate((viewport) => {
       viewport.scrollLeft = 0;
-      return node.getBoundingClientRect().left - viewport.getBoundingClientRect().left;
+      const canvas = viewport.querySelector("[data-pdf-page='3'] canvas")!;
+      return canvas.getBoundingClientRect().left - viewport.getBoundingClientRect().left;
     });
     expect(leftEdge).toBeGreaterThanOrEqual(0);
+
     await reader.getByRole("button", { name: "Next page" }).click();
-    await expect(reader.getByText("page 2 of 2")).toBeVisible();
+    await expect(reader.getByText("page 4 of 4")).toBeVisible();
   } finally {
     await redis.del(key);
     await context.close();

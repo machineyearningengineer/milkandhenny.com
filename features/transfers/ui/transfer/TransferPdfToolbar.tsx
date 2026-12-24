@@ -146,7 +146,7 @@ function TransferPdfToolbar({
             <ReaderButton label="Zoom in" onClick={() => onZoomChange(nextZoom(zoom, 1))}>
               +
             </ReaderButton>
-            <ReaderButton label="Rotate page clockwise" onClick={onRotate}>
+            <ReaderButton label="Rotate pages clockwise" onClick={onRotate}>
               ↻
             </ReaderButton>
           </div>
