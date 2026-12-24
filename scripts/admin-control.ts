@@ -18,6 +18,17 @@ export type AdminRequestOptions = {
   outputPath?: string;
 };
 
+/** Keeps the HTTP status so callers can tell an expired reservation from a real failure. */
+export class AdminApiError extends Error {
+  constructor(
+    message: string,
+    readonly status: number,
+  ) {
+    super(message);
+    this.name = "AdminApiError";
+  }
+}
+
 export function normaliseControlPath(path: string, method: AdminHttpMethod): string {
   const value = path.trim();
   if (/[\r\n]/.test(value) || value.includes("..")) {
@@ -31,10 +42,11 @@ export function normaliseControlPath(path: string, method: AdminHttpMethod): str
     value === "/api/best-dressed/voting/open" ||
     value === "/api/best-dressed/codes/mint-batch" ||
     value === "/api/best-dressed/codes/revoke-all";
+  const transferUploadRoute = value.startsWith("/api/upload/transfer/");
 
-  if (!isAdminRoute && !readOnlyRoute && !bestDressedRoute) {
+  if (!isAdminRoute && !readOnlyRoute && !bestDressedRoute && !transferUploadRoute) {
     throw new Error(
-      "Control API paths must be /api/admin/*, a read-only /api/debug or /api/health route, or a supported best-dressed admin route.",
+      "Control API paths must be /api/admin/*, /api/upload/transfer/*, a read-only /api/debug or /api/health route, or a supported best-dressed admin route.",
     );
   }
 
@@ -94,7 +106,10 @@ export async function requestAdminApi(options: AdminRequestOptions): Promise<unk
   }
 
   if (!response.ok) {
-    throw new Error(`${options.method} ${path} failed: ${responseError(data, response.status)}`);
+    throw new AdminApiError(
+      `${options.method} ${path} failed: ${responseError(data, response.status)}`,
+      response.status,
+    );
   }
 
   return data;

@@ -28,8 +28,7 @@ it("streams a source file to the signed target with its declared MIME type", asy
 
   const file = { name: "note.txt", mediaId: "note", size: 5 };
   const result = await uploadPresignedFiles(
-    dir,
-    [file],
+    [{ source: path.join(dir, "note.txt"), file }],
     [
       {
         name: file.name,
@@ -61,22 +60,63 @@ it("streams multipart byte ranges and passes provider ETags to finalization", as
   });
 
   const file = { name: "part.bin", mediaId: "part", size: 7 };
-  const result = await putPresignedFile(dir, file, {
-    name: file.name,
-    mediaId: file.mediaId,
-    contentType: "application/octet-stream",
-    multipart: {
-      uploadId: "upload-1",
-      partSize: 3,
-      parts: [1, 2, 3].map((partNumber) => ({
-        partNumber,
-        url: `https://upload.invalid/${partNumber}`,
-      })),
+  const result = await putPresignedFile(
+    { source: path.join(dir, "part.bin"), file },
+    {
+      name: file.name,
+      mediaId: file.mediaId,
+      contentType: "application/octet-stream",
+      multipart: {
+        uploadId: "upload-1",
+        partSize: 3,
+        parts: [1, 2, 3].map((partNumber) => ({
+          partNumber,
+          url: `https://upload.invalid/${partNumber}`,
+        })),
+      },
     },
-  });
+  );
   expect(bodies).toEqual(["abc", "def", "g"]);
   expect(result.multipart).toEqual({
     uploadId: "upload-1",
     parts: [1, 2, 3].map((partNumber) => ({ partNumber, etag: `etag-${partNumber}` })),
   });
+});
+
+it("stores a converted photo and its untouched original", async () => {
+  fs.writeFileSync(path.join(dir, "photo.jpg"), "jpeg");
+  fs.writeFileSync(path.join(dir, "photo.heic"), "original");
+  const calls: Array<[string, string, string]> = [];
+  vi.stubGlobal("fetch", async (url: string, options: RequestInit) => {
+    const chunks: Buffer[] = [];
+    for await (const chunk of options.body as unknown as AsyncIterable<Buffer>) chunks.push(chunk);
+    const headers = options.headers as Record<string, string>;
+    calls.push([url, Buffer.concat(chunks).toString(), headers["content-type"]]);
+    return new Response(null, { status: 200 });
+  });
+
+  await putPresignedFile(
+    {
+      source: path.join(dir, "photo.jpg"),
+      originalSource: path.join(dir, "photo.heic"),
+      file: {
+        name: "photo-heic.jpg",
+        size: 4,
+        originalName: "photo.heic",
+        originalSize: 8,
+        originalType: "image/heic",
+        convertedFrom: "browser_image",
+      },
+    },
+    {
+      name: "photo-heic.jpg",
+      contentType: "image/jpeg",
+      primaryUrl: "https://upload.invalid/derived",
+      archivedOriginalUrl: "https://upload.invalid/original",
+    },
+  );
+  expect(calls).toEqual([
+    ["https://upload.invalid/original", "original", "image/heic"],
+    ["https://upload.invalid/derived", "jpeg", "image/jpeg"],
+  ]);
 });

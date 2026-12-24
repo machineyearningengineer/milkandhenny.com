@@ -40,7 +40,9 @@ export async function requireTransferUploadAccess(
   if (!legacy.error && legacy.payload?.jti && legacy.payload.role === "admin") {
     return {
       access: {
-        actorJti: legacy.payload.jti,
+        // Admin sessions last an hour. Bind to the admin, not the session, so a long upload can
+        // still finish after signing in again; the private delete token is required either way.
+        actorJti: `admin:${legacy.actorId ?? legacy.payload.jti}`,
         isAdmin: true,
       },
       error: null,

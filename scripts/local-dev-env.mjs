@@ -28,6 +28,8 @@ export function localDevEnvironment(inherited, secret, port = 3000) {
     R2_PUBLIC_SECRET_KEY: "local-development-secret",
     R2_PRIVATE_SECRET_KEY: "local-development-secret",
     AUTH_SECRET: secret,
+    // Required separately from the signing secret; transfers and CLI sign-in fail without it.
+    DATA_ENCRYPTION_KEY: `local-data-${secret}`,
     ADMIN_PASSWORD: "local-admin-password",
     UPLOAD_PIN: "local-upload-pin",
     EMAIL_TRANSPORT: "mailpit",
