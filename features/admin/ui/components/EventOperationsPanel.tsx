@@ -1083,6 +1083,7 @@ function ScanningSection({
   const [savingAbility, setSavingAbility] = useState(false);
   const savedCheckpoints = useRef<CheckpointRecord[]>([]);
   const checkpointSaves = useRef(Promise.resolve());
+  const [pendingCheckpointChanges, setPendingCheckpointChanges] = useState(0);
 
   const showCheckpoints = useCallback((next: CheckpointRecord[]) => {
     savedCheckpoints.current = next;
@@ -1264,34 +1265,45 @@ function ScanningSection({
   };
 
   /**
-   * The route stores the whole checkpoint, so saves run one at a time and each change is applied to
-   * what the save before it left. Fields stay enabled: allowances save on blur, while the next
-   * field is taking focus.
+   * The route stores the whole checkpoint, so changes run one at a time and each is applied to what
+   * the one before it left. Fields stay enabled: allowances save on blur, while the next field is
+   * taking focus. A removal waits its turn too, or a save still waiting would add the row back.
    */
+  const queueCheckpointChange = (
+    id: string,
+    failure: string,
+    apply: (saved: CheckpointRecord) => Promise<void>,
+  ) => {
+    setPendingCheckpointChanges((count) => count + 1);
+    checkpointSaves.current = checkpointSaves.current.then(async () => {
+      try {
+        const saved = savedCheckpoints.current.find((entry) => entry.id === id);
+        if (saved) await apply(saved);
+      } catch (error) {
+        onError(error instanceof Error ? error.message : failure);
+      } finally {
+        setPendingCheckpointChanges((count) => count - 1);
+      }
+    });
+  };
+
   const saveCheckpoint = (
     id: string,
     change: (saved: CheckpointRecord) => Partial<CheckpointRecord>,
     failure: string,
     success?: string,
-  ) => {
-    checkpointSaves.current = checkpointSaves.current.then(async () => {
-      const saved = savedCheckpoints.current.find((entry) => entry.id === id);
-      if (!saved) return;
+  ) =>
+    queueCheckpointChange(id, failure, async (saved) => {
       const next = { ...saved, ...change(saved) };
-      try {
-        const response = await authFetch(`/api/admin/events/${event.slug}/checkpoints`, {
-          method: "PUT",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify(next),
-        });
-        if (!response.ok) throw new Error(await readErrorMessage(response, failure));
-        showCheckpoints(savedCheckpoints.current.map((entry) => (entry.id === id ? next : entry)));
-        if (success) onStatus(success);
-      } catch (error) {
-        onError(error instanceof Error ? error.message : failure);
-      }
+      const response = await authFetch(`/api/admin/events/${event.slug}/checkpoints`, {
+        method: "PUT",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(next),
+      });
+      if (!response.ok) throw new Error(await readErrorMessage(response, failure));
+      showCheckpoints(savedCheckpoints.current.map((entry) => (entry.id === id ? next : entry)));
+      if (success) onStatus(success);
     });
-  };
 
   const saveAllowance = (checkpoint: CheckpointRecord, ticketTypeId: string, raw: string) => {
     const value = Number.parseInt(raw, 10);
@@ -1313,25 +1325,26 @@ function ScanningSection({
     );
   };
 
-  const removeCheckpoint = async (checkpoint: CheckpointRecord) => {
-    setBusy(true);
+  const removeCheckpoint = (checkpoint: CheckpointRecord) => {
     onError("");
-    try {
-      const response = await authFetch(`/api/admin/events/${event.slug}/checkpoints`, {
-        method: "DELETE",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ id: checkpoint.id }),
-      });
-      if (!response.ok) {
-        throw new Error(await readErrorMessage(response, "Failed to remove checkpoint"));
+    queueCheckpointChange(checkpoint.id, "Failed to remove checkpoint", async () => {
+      setBusy(true);
+      try {
+        const response = await authFetch(`/api/admin/events/${event.slug}/checkpoints`, {
+          method: "DELETE",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ id: checkpoint.id }),
+        });
+        if (!response.ok) {
+          throw new Error(await readErrorMessage(response, "Failed to remove checkpoint"));
+        }
+        showCheckpoints(savedCheckpoints.current.filter((entry) => entry.id !== checkpoint.id));
+        onStatus(`“${checkpoint.name}” removed`);
+        await load();
+      } finally {
+        setBusy(false);
       }
-      onStatus(`“${checkpoint.name}” removed`);
-      await load();
-    } catch (error) {
-      onError(error instanceof Error ? error.message : "Failed to remove checkpoint");
-    } finally {
-      setBusy(false);
-    }
+    });
   };
 
   const revokeLink = async (link: ScannerLinkRecord) => {
@@ -1721,10 +1734,15 @@ function ScanningSection({
                       </>
                     )}
                     <p className="mt-5 border-t theme-border pt-3 text-right">
+                      {pendingCheckpointChanges > 0 && (
+                        <span role="status" className="mr-4 font-mono text-micro theme-muted">
+                          saving…
+                        </span>
+                      )}
                       <button
                         type="button"
                         disabled={busy}
-                        onClick={() => void removeCheckpoint(checkpoint)}
+                        onClick={() => removeCheckpoint(checkpoint)}
                         className="min-h-11 font-mono text-micro theme-muted underline underline-offset-4 hover:text-foreground disabled:opacity-50"
                       >
                         remove checkpoint
