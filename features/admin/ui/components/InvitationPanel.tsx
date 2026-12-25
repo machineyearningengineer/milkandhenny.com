@@ -1,14 +1,16 @@
 "use client";
 
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useState, type ReactNode } from "react";
 
 import {
   INVITATION_DESIGNS,
   INVITATION_PATH,
   type InvitationAdminView,
   type InvitationReplyView,
+  type InvitationRequestView,
   type InvitationSignature,
 } from "@/features/invitation/types";
+import { useActionDialog } from "@/hooks/useActionDialog";
 import { AdminStatus } from "./AdminStatus";
 
 type AuthFetch = (url: string, options?: RequestInit) => Promise<Response>;
@@ -57,10 +59,21 @@ function csvCell(value: string | undefined): string {
   return `"${safe.replaceAll('"', '""')}"`;
 }
 
-function downloadList(replies: InvitationReplyView[]): void {
+function downloadList(replies: InvitationReplyView[], requests: InvitationRequestView[]): void {
   const rows = [
-    ["name", "email", "phone", "+1", "invitation", "answered", "arrived"],
+    ["status", "name", "email", "phone", "+1", "invitation", "answered", "arrived"],
+    ...requests.map((request) => [
+      request.status === "waiting" ? "waiting" : "said no",
+      request.name,
+      request.email,
+      request.phone,
+      undefined,
+      request.design,
+      request.createdAt,
+      undefined,
+    ]),
     ...replies.map((reply) => [
+      "in",
       reply.name,
       reply.email,
       reply.phone,
@@ -79,7 +92,42 @@ function downloadList(replies: InvitationReplyView[]): void {
   setTimeout(() => URL.revokeObjectURL(url), 4_000);
 }
 
-/** Who has answered the invitation, the wall for the party, and whether it is the homepage. */
+/** One person: their signature, how to reach them, and what can be done about them. */
+function Guest({
+  guest,
+  details,
+  faded = false,
+  children,
+}: {
+  guest: Pick<InvitationReplyView, "name" | "email" | "phone" | "signature">;
+  details: (string | null | undefined)[];
+  faded?: boolean;
+  children: ReactNode;
+}) {
+  return (
+    <li className="theme-border flex flex-wrap items-center gap-x-5 gap-y-2 py-4">
+      <span className={`w-28 shrink-0 overflow-hidden ${faded ? "opacity-30" : ""}`}>
+        <Signature name={guest.name} signature={guest.signature} />
+      </span>
+      <span className="min-w-0 flex-1 basis-52">
+        <span className="block truncate font-mono text-xs text-foreground">{guest.name}</span>
+        <span className="mt-1 block break-words font-mono text-micro theme-muted">
+          {[guest.email, guest.phone].filter(Boolean).join(" · ")}
+        </span>
+        <span className="mt-1 block font-mono text-micro theme-faint">
+          {details.filter(Boolean).join(" · ")}
+        </span>
+      </span>
+      <span className="flex flex-wrap gap-x-2">{children}</span>
+    </li>
+  );
+}
+
+const LIST = "mt-4 divide-y theme-border border-y theme-border";
+const EMPTY = "mt-4 border-y theme-border py-5 font-mono text-xs theme-faint";
+const HELP = "mt-2 max-w-xl font-mono text-micro leading-relaxed theme-muted";
+
+/** Who gets in, what the wall says at the party, and whether the invitation is the homepage. */
 export function InvitationPanel({
   eventSlug,
   authFetch,
@@ -96,6 +144,8 @@ export function InvitationPanel({
   const endpoint = `/api/admin/events/${eventSlug}/invitation`;
   const [view, setView] = useState<InvitationAdminView | null>(null);
   const [busy, setBusy] = useState(false);
+  const [words, setWords] = useState<string | null>(null);
+  const { confirm, dialog } = useActionDialog();
 
   const load = useCallback(async () => {
     try {
@@ -111,31 +161,58 @@ export function InvitationPanel({
     void load();
   }, [load]);
 
-  const change = async (body: Record<string, unknown>, done: string) => {
+  /** Runs the changes one after another and stops at the first that fails. */
+  const changeAll = async (bodies: Record<string, unknown>[], done: string): Promise<boolean> => {
     onError("");
     const token = await stepUp.ensureStepUpToken();
     if (!token.ok) {
       if (!token.cancelled) onError(token.error ?? "Step-up failed");
-      return;
+      return false;
     }
     setBusy(true);
+    let unsent = 0;
     try {
-      const response = await authFetch(endpoint, {
-        method: "POST",
-        headers: stepUp.withStepUpHeaders(token.token, { "Content-Type": "application/json" }),
-        body: JSON.stringify(body),
-      });
-      const data = (await response.json().catch(() => null)) as
-        | (InvitationAdminView & { error?: string })
-        | null;
-      if (!response.ok || !data) throw new Error(data?.error ?? "That didn't save");
-      setView(data);
+      for (const [index, body] of bodies.entries()) {
+        if (bodies.length > 1) onStatus(`${index + 1} of ${bodies.length}…`);
+        const response = await authFetch(endpoint, {
+          method: "POST",
+          headers: stepUp.withStepUpHeaders(token.token, { "Content-Type": "application/json" }),
+          body: JSON.stringify(body),
+        });
+        const data = (await response.json().catch(() => null)) as
+          | (InvitationAdminView & { error?: string; emailed?: boolean })
+          | null;
+        if (!response.ok || !data) throw new Error(data?.error ?? "That didn't save");
+        if (data.emailed === false) unsent++;
+        setView(data);
+      }
       onStatus(done);
+      if (unsent > 0)
+        onError(`Saved, but ${unsent === 1 ? "an email" : `${unsent} emails`} didn't send`);
+      return true;
     } catch (error) {
       onError(error instanceof Error ? error.message : "That didn't save");
+      return false;
     } finally {
       setBusy(false);
     }
+  };
+  const change = (body: Record<string, unknown>, done: string) => changeAll([body], done);
+
+  const turnAway = async (
+    guest: { id: string; name: string },
+    action: "decline" | "remove",
+  ): Promise<void> => {
+    const removing = action === "remove";
+    const sure = await confirm({
+      title: removing ? `Take ${guest.name} off the list?` : `Say no to ${guest.name}?`,
+      description: removing
+        ? "Their ticket stops working and they get an email saying so."
+        : "They get an email saying you can't fit them in. You can change your mind later.",
+      confirmLabel: removing ? "Take them off" : "Say no",
+      intent: "danger",
+    });
+    if (sure) await change({ action, id: guest.id }, `${guest.name} has been told`);
   };
 
   if (!view) {
@@ -147,9 +224,122 @@ export function InvitationPanel({
   }
 
   const arrived = view.replies.filter((reply) => reply.arrivedAt).length;
+  const waiting = view.requests.filter((request) => request.status === "waiting");
+  const turnedAway = view.requests.filter((request) => request.status === "out");
+  const letInAll = async () => {
+    const sure = await confirm({
+      title: `Let all ${waiting.length} in?`,
+      description: "Everyone waiting gets a ticket by email now.",
+      confirmLabel: "Let them in",
+    });
+    if (sure) {
+      await changeAll(
+        waiting.map(({ id }) => ({ action: "approve", id })),
+        `${waiting.length} let in`,
+      );
+    }
+  };
   return (
     <section aria-labelledby="invitation-heading" className="space-y-8">
+      {dialog}
       <div>
+        <div className="flex flex-wrap items-center gap-3">
+          <h4 className="font-serif text-2xl">
+            {waiting.length > 0 ? `${waiting.length} waiting for you` : "The list"}
+          </h4>
+          <AdminStatus tone={view.approval ? "positive" : "neutral"}>
+            {view.approval ? "you say who gets in" : "everyone gets straight in"}
+          </AdminStatus>
+        </div>
+        <p className={HELP}>
+          {view.approval
+            ? "Everyone who answers, +1s included, waits here and gets an email saying it isn't a ticket yet. Their ticket goes out when you let them in."
+            : "Anyone who answers gets a ticket straight away, until the tickets run out."}
+        </p>
+        <div className="flex flex-wrap gap-x-3">
+          {waiting.length > 1 ? (
+            <button
+              type="button"
+              disabled={busy}
+              className={ACTION}
+              onClick={() => void letInAll()}
+            >
+              let all {waiting.length} in
+            </button>
+          ) : null}
+          <button
+            type="button"
+            disabled={busy}
+            className={ACTION}
+            onClick={() =>
+              void change(
+                { action: "approval", on: !view.approval },
+                view.approval ? "New answers get straight in" : "New answers wait for you",
+              )
+            }
+          >
+            {view.approval ? "let everyone straight in instead" : "let me say who gets in"}
+          </button>
+        </div>
+        {waiting.length > 0 ? (
+          <ul className={LIST}>
+            {waiting.map((request) => (
+              <Guest
+                key={request.id}
+                guest={request}
+                details={[request.design, request.broughtBy && `${request.broughtBy}'s +1`]}
+              >
+                <button
+                  type="button"
+                  disabled={busy}
+                  className={ACTION}
+                  aria-label={`Let ${request.name} in`}
+                  onClick={() =>
+                    void change({ action: "approve", id: request.id }, `${request.name} is in`)
+                  }
+                >
+                  let in
+                </button>
+                <button
+                  type="button"
+                  disabled={busy}
+                  className={ACTION}
+                  aria-label={`Say no to ${request.name}`}
+                  onClick={() => void turnAway(request, "decline")}
+                >
+                  say no
+                </button>
+              </Guest>
+            ))}
+          </ul>
+        ) : null}
+        {turnedAway.length > 0 ? (
+          <details className="mt-4">
+            <summary className="min-h-11 cursor-pointer py-3 font-mono text-micro theme-muted">
+              {turnedAway.length} not coming in
+            </summary>
+            <ul className={LIST}>
+              {turnedAway.map((request) => (
+                <Guest key={request.id} guest={request} details={[request.design]} faded>
+                  <button
+                    type="button"
+                    disabled={busy}
+                    className={ACTION}
+                    aria-label={`Let ${request.name} in after all`}
+                    onClick={() =>
+                      void change({ action: "approve", id: request.id }, `${request.name} is in`)
+                    }
+                  >
+                    let in after all
+                  </button>
+                </Guest>
+              ))}
+            </ul>
+          </details>
+        ) : null}
+      </div>
+
+      <div className="border-t theme-border pt-6">
         <div className="flex flex-wrap items-center gap-3">
           <h4 id="invitation-heading" className="font-serif text-2xl">
             Homepage
@@ -158,7 +348,7 @@ export function InvitationPanel({
             {view.takeover ? "invitation" : "normal site"}
           </AdminStatus>
         </div>
-        <p className="mt-2 max-w-xl font-mono text-micro leading-relaxed theme-muted">
+        <p className={HELP}>
           When this is on, anyone opening milkandhenny.com gets one of the five invitations. They
           can still go to the normal site from it. It turns itself off when the event ends.
         </p>
@@ -195,7 +385,7 @@ export function InvitationPanel({
 
       <div className="border-t theme-border pt-6">
         <h4 className="font-serif text-2xl">Signature wall</h4>
-        <p className="mt-2 max-w-xl font-mono text-micro leading-relaxed theme-muted">
+        <p className={HELP}>
           Open this on the screen at the party. Signatures come forward as people are scanned in.
           Anyone with the link can see first names and signatures, and hide one.
         </p>
@@ -238,56 +428,121 @@ export function InvitationPanel({
             </button>
           )}
         </div>
+        <label htmlFor="wall-words" className="mt-6 block font-mono text-xs text-foreground">
+          What it says between dances, one line each
+        </label>
+        <textarea
+          id="wall-words"
+          rows={10}
+          value={words ?? view.words.join("\n")}
+          onChange={(event) => setWords(event.target.value)}
+          className="mt-2 w-full max-w-xl border theme-border bg-transparent p-3 font-mono text-base leading-relaxed"
+        />
+        <div>
+          <button
+            type="button"
+            disabled={busy || words === null}
+            className={ACTION}
+            onClick={async () => {
+              const lines = (words ?? "").split("\n");
+              if (await change({ action: "words", words: lines }, "Words saved")) setWords(null);
+            }}
+          >
+            save the words
+          </button>
+        </div>
+        <div className="mt-6 flex flex-wrap items-center gap-3">
+          <h5 className="font-serif text-xl">Notes from the room</h5>
+          <AdminStatus tone={view.notesOpen ? "positive" : "neutral"}>
+            {view.notesOpen ? "open" : "closed"}
+          </AdminStatus>
+        </div>
+        <p className={HELP}>
+          Puts a code on the wall. Anyone who scans it can send one line, and it goes straight up.
+          Open it on the night. Press X at the wall to take one down.
+        </p>
+        <button
+          type="button"
+          disabled={busy}
+          className={ACTION}
+          onClick={() =>
+            void change(
+              { action: "notes", on: !view.notesOpen },
+              view.notesOpen ? "Notes closed" : "Notes open",
+            )
+          }
+        >
+          {view.notesOpen ? "close notes" : "open notes"}
+        </button>
+        {view.notes.length > 0 ? (
+          <ul className={LIST}>
+            {view.notes.map((note) => (
+              <li
+                key={note.id}
+                className="theme-border flex flex-wrap items-center gap-x-5 gap-y-1 py-3"
+              >
+                <span
+                  className={`min-w-0 flex-1 basis-52 break-words font-mono text-xs ${note.hidden ? "opacity-40" : ""}`}
+                >
+                  {note.body} <span className="theme-muted">{note.name}</span>
+                </span>
+                <button
+                  type="button"
+                  disabled={busy}
+                  className={ACTION}
+                  aria-label={`${note.hidden ? "Put back" : "Take down"} ${note.name}'s note`}
+                  onClick={() =>
+                    void change(
+                      { action: "hide-note", id: note.id, hidden: !note.hidden },
+                      note.hidden ? "Note is back up" : "Note taken down",
+                    )
+                  }
+                >
+                  {note.hidden ? "put back" : "take down"}
+                </button>
+              </li>
+            ))}
+          </ul>
+        ) : null}
       </div>
 
       <div className="border-t theme-border pt-6">
         <div className="flex flex-wrap items-start justify-between gap-3">
           <div>
             <h4 className="font-serif text-2xl">
-              {view.replies.length} signed{arrived > 0 ? `, ${arrived} here` : ""}
+              {view.replies.length} in{arrived > 0 ? `, ${arrived} here` : ""}
             </h4>
           </div>
           <div className="flex gap-x-3">
             <button type="button" className={ACTION} disabled={busy} onClick={() => void load()}>
               refresh
             </button>
-            {view.replies.length > 0 ? (
-              <button type="button" className={ACTION} onClick={() => downloadList(view.replies)}>
+            {view.replies.length + view.requests.length > 0 ? (
+              <button
+                type="button"
+                className={ACTION}
+                onClick={() => downloadList(view.replies, view.requests)}
+              >
                 download the list
               </button>
             ) : null}
           </div>
         </div>
         {view.replies.length === 0 ? (
-          <p className="mt-4 border-y theme-border py-5 font-mono text-xs theme-faint">
-            nobody has signed yet
-          </p>
+          <p className={EMPTY}>nobody is in yet</p>
         ) : (
-          <ul className="mt-4 divide-y theme-border border-y theme-border">
+          <ul className={LIST}>
             {view.replies.map((reply) => (
-              <li key={reply.id} className="flex flex-wrap items-center gap-x-5 gap-y-2 py-4">
-                <span
-                  className={`w-28 shrink-0 overflow-hidden ${reply.hidden ? "opacity-30" : ""}`}
-                >
-                  <Signature name={reply.name} signature={reply.signature} />
-                </span>
-                <span className="min-w-0 flex-1 basis-52">
-                  <span className="block truncate font-mono text-xs text-foreground">
-                    {reply.name}
-                  </span>
-                  <span className="mt-1 block break-words font-mono text-micro theme-muted">
-                    {[reply.email, reply.phone].filter(Boolean).join(" · ")}
-                  </span>
-                  <span className="mt-1 block font-mono text-micro theme-faint">
-                    {[
-                      reply.design,
-                      reply.plusOne ? `invited ${reply.plusOne}` : null,
-                      reply.arrivedAt ? "here" : null,
-                    ]
-                      .filter(Boolean)
-                      .join(" · ")}
-                  </span>
-                </span>
+              <Guest
+                key={reply.id}
+                guest={reply}
+                faded={reply.hidden}
+                details={[
+                  reply.design,
+                  reply.plusOne && `invited ${reply.plusOne}`,
+                  reply.arrivedAt && "here",
+                ]}
+              >
                 <button
                   type="button"
                   disabled={busy}
@@ -306,7 +561,18 @@ export function InvitationPanel({
                 >
                   {reply.hidden ? "put back" : "hide from wall"}
                 </button>
-              </li>
+                {reply.arrivedAt ? null : (
+                  <button
+                    type="button"
+                    disabled={busy}
+                    className={ACTION}
+                    aria-label={`Take ${reply.name} off the list`}
+                    onClick={() => void turnAway(reply, "remove")}
+                  >
+                    take off the list
+                  </button>
+                )}
+              </Guest>
             ))}
           </ul>
         )}

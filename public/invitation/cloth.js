@@ -2235,6 +2235,7 @@ void main(){float cd=1.;if(cutM>.5)cd=sd(C);if(cutM>1.5&&cd<0.)discard;
   function signedOff() {
     const nm = $("#fn");
     nm.textContent = " " + first + ".";
+    nm.previousSibling.textContent = live.standing() === "waiting" ? "Got you down," : "You're in,";
     const c = $("#sig");
     const S = signature;
     let as = 3;

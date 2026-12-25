@@ -1429,10 +1429,11 @@ function makeGL(cv, scr, gly, eng, sig) {
       b = ["Nice handwriting."];
     }
     if (mode === "done") {
-      h = "You're in, " + first + ".";
+      h = (live.standing() === "waiting" ? "Got you down, " : "You're in, ") + first + ".";
       b = guest
         ? [guest + "'s invite is on its way.", "They sign their own."]
         : {
+            waiting: ["Not a ticket yet.", "I'll email you either way."],
             late: ["Your ticket email's late,", "but you're on the list."],
             again: ["You were in already.", "I've sent your ticket again."],
           }[live.standing()] || ["Ticket is in your email.", "Go and find your shine."];
@@ -1709,7 +1710,7 @@ function makeGL(cv, scr, gly, eng, sig) {
     const s = {
       play: T[tr].h + " " + T[tr].b.join(" "),
       done:
-        `You're in, ${first}. ${live.ticketLine("Your ticket's in your email. Go and find your shine.")}` +
+        `${live.title(first, `You're in, ${first}.`)} ${live.ticketLine("Your ticket's in your email. Go and find your shine.")}` +
         (guest ? ` ${guest}'s invite is on its way.` : ""),
       no: "Fair enough. I'll ask you next time.",
       form: "Card out. Fill it in, then slot it back in.",

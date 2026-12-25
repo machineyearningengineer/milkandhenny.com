@@ -7,13 +7,26 @@ import {
 } from "@/features/communications/marketing-consent";
 import { EventsService } from "@/features/events/events-service.server";
 import { runEventsResult } from "@/features/events/events-runtime.server";
-import { isPubliclyVisible, isUpcoming, type EventRecord } from "@/features/events/types";
-import { renderPlusOneEmail } from "@/features/invitation/email.server";
 import {
+  isPubliclyVisible,
+  isUpcoming,
+  ticketTypeSalesState,
+  type EventRecord,
+} from "@/features/events/types";
+import { renderPlusOneEmail, renderStandingEmail } from "@/features/invitation/email.server";
+import {
+  markRemoved,
+  readApproval,
   removePlusOne,
   replyForTicket,
+  requestByEmail,
+  requestById,
   savePlusOne,
   saveReply,
+  saveRequest,
+  setRequestStatus,
+  ticketForReply,
+  type InvitationRequest,
 } from "@/features/invitation/store.server";
 import {
   firstName,
@@ -51,7 +64,17 @@ export type InvitationReplyResult =
   | { ok: true; already: false; ticketId: string; emailed: boolean }
   /** Someone with this email is already on the list. Their ticket is never named here. */
   | { ok: true; already: true; emailed: boolean }
+  /** They have answered, and somebody has to say yes before there is a ticket. */
+  | { ok: true; waiting: true; emailed: boolean }
   | Failure;
+
+const TURNED_DOWN: Failure = {
+  ok: false,
+  status: 409,
+  error: "You're not on the list this time. Reply to my email if that's wrong.",
+};
+
+type SendContext = { origin: string; signal: AbortSignal };
 
 async function openEvent(signal: AbortSignal): Promise<EventRecord | null> {
   const loaded = await runEventsResult(
@@ -64,6 +87,9 @@ async function openEvent(signal: AbortSignal): Promise<EventRecord | null> {
   const event = loaded.value;
   return event && isPubliclyVisible(event) && isUpcoming(event) ? event : null;
 }
+
+const freeTicket = (event: EventRecord) =>
+  event.ticketTypes.find((type) => !type.hidden && type.priceMinor === 0);
 
 async function resendExisting(
   event: EventRecord,
@@ -90,25 +116,48 @@ async function resendExisting(
 /** Puts a guest on the list: ticket, signature for the wall, then the email that shows both. */
 export async function answerInvitation(
   input: InvitationReplyInput,
-  context: { origin: string; signal: AbortSignal },
+  context: SendContext,
 ): Promise<InvitationReplyResult> {
   const event = await openEvent(context.signal);
-  const ticketType = event?.ticketTypes.find((type) => !type.hidden && type.priceMinor === 0);
+  const ticketType = event && freeTicket(event);
   if (!event || !ticketType) return CLOSED;
 
   const existing = await resendExisting(event, input.email, context.origin);
   if (existing) return existing;
 
+  const request = await requestByEmail(event.slug, normaliseEmail(input.email));
+  if (request?.status === "out") return TURNED_DOWN;
+  // The ticket's sales window is the reply-by date. Saying yes to someone can happen after it.
+  if (ticketTypeSalesState(event, ticketType, 0).state !== "on-sale") return CLOSED;
+  if (await readApproval(event.slug)) return askFirst(event, input, request, context);
+
+  const result = await letIn(event, input, context);
+  if (result.ok) {
+    if (request) await setRequestStatus(request.id, "in");
+    await rememberConsent(input, `invitation:${hashEmail(normaliseEmail(input.email))}`);
+  }
+  return result;
+}
+
+/** Issues the ticket, keeps the signature with it and sends the email that shows both. */
+async function letIn(
+  event: EventRecord,
+  guest: Pick<InvitationReplyInput, "design" | "name" | "email" | "phone" | "signature">,
+  context: SendContext,
+): Promise<InvitationReplyResult> {
+  const ticketType = freeTicket(event);
+  if (!ticketType) return CLOSED;
   const issued = await runEventsResult(
     Effect.gen(function* () {
       return yield* (yield* TicketsService).issue({
         eventSlug: event.slug,
         ticketTypeId: ticketType.id,
-        holderName: input.name,
-        email: input.email,
+        holderName: guest.name,
+        email: guest.email,
         quantity: 1,
         kind: "free",
         enforceIdentityAcquisition: true,
+        bypassSalesWindow: true,
       });
     }),
     context.signal,
@@ -117,7 +166,7 @@ export async function answerInvitation(
   if (!issued.value.ok) {
     if (issued.value.status !== 409) return issued.value;
     // Two taps can race past the first check; the loser is already in too.
-    return (await resendExisting(event, input.email, context.origin)) ?? CLOSED;
+    return (await resendExisting(event, guest.email, context.origin)) ?? CLOSED;
   }
 
   const [ticket] = issued.value.value.tickets;
@@ -126,30 +175,14 @@ export async function answerInvitation(
       ticketId: ticket.id,
       orderId: ticket.orderId,
       eventSlug: event.slug,
-      design: input.design,
-      signature: input.signature,
-      phone: input.phone,
+      design: guest.design,
+      signature: guest.signature,
+      phone: guest.phone,
     });
   } catch (error) {
     // The ticket exists, so they are coming. Losing a signature must not say otherwise.
     log.error("invitation.reply", "Signature could not be saved", { slug: event.slug }, error);
   }
-
-  if (input.marketingOptIn) {
-    try {
-      await recordMarketingConsent({
-        email: input.email,
-        displayName: input.name,
-        source: "ticket_purchase",
-        sourceRef: ticket.orderId,
-        consentVersion: TICKET_MARKETING_CONSENT_VERSION,
-        privacyVersion: MARKETING_PRIVACY_NOTICE_VERSION,
-      });
-    } catch (error) {
-      log.error("marketing.consent", "Invitation consent could not be saved", {}, error);
-    }
-  }
-
   const sent = await sendTicketEmail({
     event,
     tickets: [ticket],
@@ -161,12 +194,127 @@ export async function answerInvitation(
   return { ok: true, already: false, ticketId: publicId(ticket), emailed: sent.queued };
 }
 
+async function rememberConsent(input: InvitationReplyInput, sourceRef: string): Promise<void> {
+  if (!input.marketingOptIn) return;
+  try {
+    await recordMarketingConsent({
+      email: input.email,
+      displayName: input.name,
+      source: "ticket_purchase",
+      sourceRef,
+      consentVersion: TICKET_MARKETING_CONSENT_VERSION,
+      privacyVersion: MARKETING_PRIVACY_NOTICE_VERSION,
+    });
+  } catch (error) {
+    log.error("marketing.consent", "Invitation consent could not be saved", {}, error);
+  }
+}
+
+/** Takes the answer without a ticket. Answering twice changes nothing and sends nothing. */
+async function askFirst(
+  event: EventRecord,
+  input: InvitationReplyInput,
+  existing: InvitationRequest | null,
+  context: SendContext,
+): Promise<InvitationReplyResult> {
+  const saved =
+    existing ??
+    (await saveRequest({ ...input, eventSlug: event.slug, email: normaliseEmail(input.email) }));
+  // Null is a second tap that lost the race; the first one is sending the email.
+  if (!saved) return { ok: true, waiting: true, emailed: true };
+  // A ticket cancelled elsewhere leaves 'in' behind. Asking again puts them back in the queue.
+  const again = saved.status === "in" && (await setRequestStatus(saved.id, "waiting"));
+  if (!existing) await rememberConsent(input, `invitation:${saved.id}`);
+  const reference = again ? `${saved.id}:${Date.now()}` : saved.id;
+  const emailed = await sendStanding(event, saved, "waiting", context, reference);
+  return { ok: true, waiting: true, emailed };
+}
+
+async function sendStanding(
+  event: EventRecord,
+  guest: Pick<InvitationRequest, "design" | "name" | "email">,
+  standing: "waiting" | "declined" | "removed",
+  context: SendContext,
+  reference: string,
+): Promise<boolean> {
+  const message = renderStandingEmail({ event, ...guest, standing, origin: context.origin });
+  const sent = await sendEmail(
+    { channel: "tickets", to: guest.email, ...message },
+    {
+      idempotencyKey: `invitation:${standing}:${reference}`,
+      kind: "invitation",
+      source: standing === "waiting" ? "self-service" : "admin",
+      context: { eventSlug: event.slug },
+    },
+  );
+  return sent.ok;
+}
+
+type Decision = { ok: true; emailed: boolean } | Failure;
+
+/** Says yes to someone who is waiting, or changes a no into a yes. */
+export async function approveRequest(id: string, context: SendContext): Promise<Decision> {
+  const event = await openEvent(context.signal);
+  if (!event) return { ok: false, status: 409, error: "The event is not open" };
+  const request = await requestById(event.slug, id);
+  if (!request) return { ok: false, status: 404, error: "They're no longer on the list" };
+  if (request.status === "in") return { ok: true, emailed: true };
+  const result = await letIn(event, { ...request, phone: request.phone ?? undefined }, context);
+  if (!result.ok) {
+    return result === CLOSED
+      ? { ok: false, status: 409, error: "There are no tickets left. Raise the quantity first." }
+      : result;
+  }
+  await setRequestStatus(request.id, "in");
+  return { ok: true, emailed: result.emailed };
+}
+
+/** Says no to someone who is waiting. */
+export async function declineRequest(id: string, context: SendContext): Promise<Decision> {
+  const event = await openEvent(context.signal);
+  if (!event) return { ok: false, status: 409, error: "The event is not open" };
+  const request = await requestById(event.slug, id);
+  if (!request || request.status === "in") {
+    return { ok: false, status: 404, error: "They're not waiting any more" };
+  }
+  if (!(await setRequestStatus(request.id, "out"))) return { ok: true, emailed: true };
+  const reference = `${request.id}:${Date.now()}`;
+  return { ok: true, emailed: await sendStanding(event, request, "declined", context, reference) };
+}
+
+/** Cancels a guest's ticket and tells them. They cannot answer their way back on. */
+export async function removeGuest(replyId: string, context: SendContext): Promise<Decision> {
+  const event = await openEvent(context.signal);
+  if (!event) return { ok: false, status: 409, error: "The event is not open" };
+  const guest = await ticketForReply(event.slug, replyId);
+  if (!guest) return { ok: false, status: 404, error: "They're no longer on the list" };
+  const reply = await replyForTicket(guest.ticketId);
+  const outcome = await runEventsResult(
+    Effect.gen(function* () {
+      return yield* (yield* TicketsService).void(guest.ticketId);
+    }),
+    context.signal,
+  );
+  if (!outcome.ok) return { ok: false, status: outcome.status, error: outcome.error };
+  if (!outcome.value.ok) return outcome.value;
+  await markRemoved(event.slug, replyId);
+  if (!guest.email) return { ok: true, emailed: false };
+  const emailed = await sendStanding(
+    event,
+    { name: guest.name, email: guest.email, design: reply?.design ?? "letter" },
+    "removed",
+    context,
+    guest.ticketId,
+  );
+  return { ok: true, emailed };
+}
+
 const publicId = (ticket: TicketRecord) => ticket.accessReference ?? ticket.id;
 
 /** Sends one invitation on a guest's behalf. The +1 still answers for themselves. */
 export async function invitePlusOne(
   input: { ticketId: string; name: string; email: string },
-  context: { origin: string; signal: AbortSignal },
+  context: SendContext,
 ): Promise<{ ok: true; name: string } | Failure> {
   const [event, ticket] = await Promise.all([
     openEvent(context.signal),
@@ -187,6 +335,7 @@ export async function invitePlusOne(
 
   const message = renderPlusOneEmail({
     event,
+    approval: await readApproval(event.slug),
     design: reply?.design ?? "letter",
     inviterName: ticket.holderName,
     guestName: input.name,

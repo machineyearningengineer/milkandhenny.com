@@ -50,6 +50,12 @@ async function handlePOST(request: Request) {
       { origin: getBaseUrlForRequest(request), signal: request.signal },
     );
     if (!result.ok) return failed(result.status, result.error);
+    if ("waiting" in result) {
+      return Response.json(
+        { waiting: true, emailed: result.emailed },
+        { headers: { "Cache-Control": "private, no-store" } },
+      );
+    }
     return Response.json(
       result.already
         ? { already: true, emailed: result.emailed }

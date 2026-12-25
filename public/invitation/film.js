@@ -1213,7 +1213,7 @@
   /* the drop: the name on the wall, the lights, the song */
   function party(first, delay = 1.1) {
     const h = $("#doneh");
-    h.textContent = h.dataset.t = `You're in, ${first}.`;
+    h.textContent = h.dataset.t = live.title(first, `You're in, ${first}.`);
     h.style.fontSize = first.length > 9 ? (W >= 800 ? "60px" : "32px") : "";
     $("#donep").textContent = live.ticketLine($("#donep").textContent);
     $(".plus").hidden = !live.canBring();

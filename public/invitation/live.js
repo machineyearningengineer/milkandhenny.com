@@ -49,6 +49,10 @@ const live = (() => {
 
   const waiting = new WeakSet();
   let answer = null;
+  /* Until Abel says yes there's no ticket to bring someone on, film or thank anyone for. */
+  const style = document.createElement("style");
+  style.textContent = ".on-hold :is(.after,.clip,.give){display:none!important}";
+  document.head.append(style);
 
   return {
     guest: config.guest || null,
@@ -86,17 +90,24 @@ const live = (() => {
         signature: tidy(signature),
       });
       this.guest = { ticket: answer.ticket, plusOne: null };
+      document.documentElement.classList.toggle("on-hold", Boolean(answer.waiting));
       return answer;
     },
 
-    /* How things stand with their ticket: "back" from the email, on the list "again", email "late", or plain "in". */
+    /* How things stand with their ticket: "waiting" for a yes, "back" from the email, on the list "again", email "late", or plain "in". */
     standing() {
       if (!answer) return this.guest ? "back" : "in";
+      if (answer.waiting) return "waiting";
       if (!answer.emailed) return "late";
       return answer.already ? "again" : "in";
     },
+    /* The big line at the end. `usual` is what it says when they're straight in. */
+    title(name, usual) {
+      return this.standing() === "waiting" ? `I've got you down, ${name}.` : usual;
+    },
     ticketLine(usual) {
       return {
+        waiting: "That's not a ticket yet. I'll email you either way.",
         back: "Your ticket's in your email. Don't forget the shine.",
         late: "You're on the list. Your ticket email is running late.",
         again: "You were already on the list, so I've sent your ticket again.",

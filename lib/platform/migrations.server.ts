@@ -5124,9 +5124,39 @@ const MIGRATIONS: Migration[] = [
       create table invitations (
         event_slug text primary key references events (slug) on update cascade on delete cascade,
         takeover   boolean not null default false,
+        approval   boolean not null default true,
         wall_token text unique check (wall_token ~ '^wal_[A-Za-z0-9_-]{26,}$'),
+        note_token text unique check (note_token ~ '^nte_[A-Za-z0-9_-]{16,}$'),
+        words      text check (char_length(words) <= 4000),
         updated_at timestamptz not null default now()
       );
+
+      -- Someone who has answered but does not hold a ticket: waiting for a yes, or
+      -- turned down. 'in' keeps the row that a ticket was issued from.
+      create table invitation_requests (
+        id         uuid primary key default gen_random_uuid(),
+        event_slug text not null references events (slug) on update cascade on delete cascade,
+        email      text not null check (char_length(email) between 3 and 254),
+        name       text not null check (char_length(name) between 1 and 120),
+        phone      text check (char_length(phone) between 6 and 32),
+        design     text not null check (design in ('letter', 'film', 'player', 'ring', 'cloth')),
+        signature  jsonb not null,
+        status     text not null default 'waiting' check (status in ('waiting', 'in', 'out')),
+        decided_at timestamptz,
+        created_at timestamptz not null default now(),
+        unique (event_slug, email)
+      );
+
+      -- What guests type for the screen at the party.
+      create table invitation_notes (
+        id         uuid primary key default gen_random_uuid(),
+        event_slug text not null references events (slug) on update cascade on delete cascade,
+        name       text not null check (char_length(name) between 1 and 24),
+        body       text not null check (char_length(body) between 1 and 90),
+        hidden_at  timestamptz,
+        created_at timestamptz not null default now()
+      );
+      create index invitation_notes_event_idx on invitation_notes (event_slug, created_at desc);
 
       -- id is what the wall sees. ticket_id is a bearer credential and stays server-side.
       create table invitation_replies (

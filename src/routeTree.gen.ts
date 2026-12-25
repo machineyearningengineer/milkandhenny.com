@@ -45,6 +45,7 @@ import { Route as CreditTokenRouteImport } from './routes/credit/$token'
 import { Route as DropTokenRouteImport } from './routes/drop.$token'
 import { Route as EventsIndexRouteImport } from './routes/events/index'
 import { Route as EventsSlugRouteImport } from './routes/events/$slug'
+import { Route as NoteTokenRouteImport } from './routes/note.$token'
 import { Route as OrganizeTokenRouteImport } from './routes/organize.$token'
 import { Route as PicsIndexRouteImport } from './routes/pics/index'
 import { Route as PlayTokenRouteImport } from './routes/play.$token'
@@ -185,6 +186,7 @@ import { Route as ApiBestDressedVotingOpenRouteRouteImport } from './routes/api/
 import { Route as ApiEmailEventsCloudflareRouteRouteImport } from './routes/api/email/events/cloudflare/route'
 import { Route as ApiEventsSlugIcsRouteRouteImport } from './routes/api/events/$slug/ics/route'
 import { Route as ApiEventsSlugScoreRouteRouteImport } from './routes/api/events/$slug/score/route'
+import { Route as ApiInvitationNoteTokenRouteImport } from './routes/api/invitation/note/$token'
 import { Route as ApiInvitationWallTokenRouteImport } from './routes/api/invitation/wall/$token'
 import { Route as ApiMarketingUnsubscribeTokenRouteRouteImport } from './routes/api/marketing/unsubscribe/$token/route'
 import { Route as ApiTicketsIdIcsRouteRouteImport } from './routes/api/tickets/$id/ics/route'
@@ -429,6 +431,11 @@ const EventsIndexRoute = EventsIndexRouteImport.update({
 const EventsSlugRoute = EventsSlugRouteImport.update({
   id: '/events/$slug',
   path: '/events/$slug',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const NoteTokenRoute = NoteTokenRouteImport.update({
+  id: '/note/$token',
+  path: '/note/$token',
   getParentRoute: () => rootRouteImport,
 } as any)
 const OrganizeTokenRoute = OrganizeTokenRouteImport.update({
@@ -1183,6 +1190,11 @@ const ApiEventsSlugScoreRouteRoute = ApiEventsSlugScoreRouteRouteImport.update({
   path: '/api/events/$slug/score',
   getParentRoute: () => rootRouteImport,
 } as any)
+const ApiInvitationNoteTokenRoute = ApiInvitationNoteTokenRouteImport.update({
+  id: '/api/invitation/note/$token',
+  path: '/api/invitation/note/$token',
+  getParentRoute: () => rootRouteImport,
+} as any)
 const ApiInvitationWallTokenRoute = ApiInvitationWallTokenRouteImport.update({
   id: '/api/invitation/wall/$token',
   path: '/api/invitation/wall/$token',
@@ -1601,6 +1613,7 @@ export interface FileRoutesByFullPath {
   '/credit/$token': typeof CreditTokenRoute
   '/drop/$token': typeof DropTokenRoute
   '/events/$slug': typeof EventsSlugRoute
+  '/note/$token': typeof NoteTokenRoute
   '/organize/$token': typeof OrganizeTokenRoute
   '/play/$token': typeof PlayTokenRoute
   '/polls/$slug': typeof PollsSlugRoute
@@ -1757,6 +1770,7 @@ export interface FileRoutesByFullPath {
   '/api/upload/words/presign': typeof ApiUploadWordsPresignRouteRoute
   '/api/words/$slug/shares': typeof ApiWordsSlugSharesRouteRouteWithChildren
   '/api/words/share/verify': typeof ApiWordsShareVerifyRouteRoute
+  '/api/invitation/note/$token': typeof ApiInvitationNoteTokenRoute
   '/api/invitation/wall/$token': typeof ApiInvitationWallTokenRoute
   '/events/$slug/award/$token': typeof EventsSlugAwardTokenRoute
   '/events/$slug/discoveries/$discoveryId': typeof EventsSlugDiscoveriesDiscoveryIdRoute
@@ -1844,6 +1858,7 @@ export interface FileRoutesByTo {
   '/credit/$token': typeof CreditTokenRoute
   '/drop/$token': typeof DropTokenRoute
   '/events/$slug': typeof EventsSlugRoute
+  '/note/$token': typeof NoteTokenRoute
   '/organize/$token': typeof OrganizeTokenRoute
   '/play/$token': typeof PlayTokenRoute
   '/polls/$slug': typeof PollsSlugRoute
@@ -2000,6 +2015,7 @@ export interface FileRoutesByTo {
   '/api/upload/words/presign': typeof ApiUploadWordsPresignRouteRoute
   '/api/words/$slug/shares': typeof ApiWordsSlugSharesRouteRouteWithChildren
   '/api/words/share/verify': typeof ApiWordsShareVerifyRouteRoute
+  '/api/invitation/note/$token': typeof ApiInvitationNoteTokenRoute
   '/api/invitation/wall/$token': typeof ApiInvitationWallTokenRoute
   '/events/$slug/award/$token': typeof EventsSlugAwardTokenRoute
   '/events/$slug/discoveries/$discoveryId': typeof EventsSlugDiscoveriesDiscoveryIdRoute
@@ -2088,6 +2104,7 @@ export interface FileRoutesById {
   '/credit/$token': typeof CreditTokenRoute
   '/drop/$token': typeof DropTokenRoute
   '/events/$slug': typeof EventsSlugRoute
+  '/note/$token': typeof NoteTokenRoute
   '/organize/$token': typeof OrganizeTokenRoute
   '/play/$token': typeof PlayTokenRoute
   '/polls/$slug': typeof PollsSlugRoute
@@ -2244,6 +2261,7 @@ export interface FileRoutesById {
   '/api/upload/words/presign': typeof ApiUploadWordsPresignRouteRoute
   '/api/words/$slug/shares': typeof ApiWordsSlugSharesRouteRouteWithChildren
   '/api/words/share/verify': typeof ApiWordsShareVerifyRouteRoute
+  '/api/invitation/note/$token': typeof ApiInvitationNoteTokenRoute
   '/api/invitation/wall/$token': typeof ApiInvitationWallTokenRoute
   '/events/$slug_/award/$token': typeof EventsSlugAwardTokenRoute
   '/events/$slug_/discoveries/$discoveryId': typeof EventsSlugDiscoveriesDiscoveryIdRoute
@@ -2333,6 +2351,7 @@ export interface FileRouteTypes {
     | '/credit/$token'
     | '/drop/$token'
     | '/events/$slug'
+    | '/note/$token'
     | '/organize/$token'
     | '/play/$token'
     | '/polls/$slug'
@@ -2489,6 +2508,7 @@ export interface FileRouteTypes {
     | '/api/upload/words/presign'
     | '/api/words/$slug/shares'
     | '/api/words/share/verify'
+    | '/api/invitation/note/$token'
     | '/api/invitation/wall/$token'
     | '/events/$slug/award/$token'
     | '/events/$slug/discoveries/$discoveryId'
@@ -2576,6 +2596,7 @@ export interface FileRouteTypes {
     | '/credit/$token'
     | '/drop/$token'
     | '/events/$slug'
+    | '/note/$token'
     | '/organize/$token'
     | '/play/$token'
     | '/polls/$slug'
@@ -2732,6 +2753,7 @@ export interface FileRouteTypes {
     | '/api/upload/words/presign'
     | '/api/words/$slug/shares'
     | '/api/words/share/verify'
+    | '/api/invitation/note/$token'
     | '/api/invitation/wall/$token'
     | '/events/$slug/award/$token'
     | '/events/$slug/discoveries/$discoveryId'
@@ -2819,6 +2841,7 @@ export interface FileRouteTypes {
     | '/credit/$token'
     | '/drop/$token'
     | '/events/$slug'
+    | '/note/$token'
     | '/organize/$token'
     | '/play/$token'
     | '/polls/$slug'
@@ -2975,6 +2998,7 @@ export interface FileRouteTypes {
     | '/api/upload/words/presign'
     | '/api/words/$slug/shares'
     | '/api/words/share/verify'
+    | '/api/invitation/note/$token'
     | '/api/invitation/wall/$token'
     | '/events/$slug_/award/$token'
     | '/events/$slug_/discoveries/$discoveryId'
@@ -3063,6 +3087,7 @@ export interface RootRouteChildren {
   CreditTokenRoute: typeof CreditTokenRoute
   DropTokenRoute: typeof DropTokenRoute
   EventsSlugRoute: typeof EventsSlugRoute
+  NoteTokenRoute: typeof NoteTokenRoute
   OrganizeTokenRoute: typeof OrganizeTokenRoute
   PlayTokenRoute: typeof PlayTokenRoute
   PollsSlugRoute: typeof PollsSlugRoute
@@ -3159,6 +3184,7 @@ export interface RootRouteChildren {
   ApiUploadTransferResumeRouteRoute: typeof ApiUploadTransferResumeRouteRoute
   ApiUploadWordsFinalizeRouteRoute: typeof ApiUploadWordsFinalizeRouteRoute
   ApiUploadWordsPresignRouteRoute: typeof ApiUploadWordsPresignRouteRoute
+  ApiInvitationNoteTokenRoute: typeof ApiInvitationNoteTokenRoute
   ApiInvitationWallTokenRoute: typeof ApiInvitationWallTokenRoute
   EventsSlugAwardTokenRoute: typeof EventsSlugAwardTokenRoute
   EventsSlugDiscoveriesDiscoveryIdRoute: typeof EventsSlugDiscoveriesDiscoveryIdRoute
@@ -3427,6 +3453,13 @@ declare module '@tanstack/react-router' {
       path: '/events/$slug'
       fullPath: '/events/$slug'
       preLoaderRoute: typeof EventsSlugRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/note/$token': {
+      id: '/note/$token'
+      path: '/note/$token'
+      fullPath: '/note/$token'
+      preLoaderRoute: typeof NoteTokenRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/organize/$token': {
@@ -4409,6 +4442,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof ApiEventsSlugScoreRouteRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/api/invitation/note/$token': {
+      id: '/api/invitation/note/$token'
+      path: '/api/invitation/note/$token'
+      fullPath: '/api/invitation/note/$token'
+      preLoaderRoute: typeof ApiInvitationNoteTokenRouteImport
+      parentRoute: typeof rootRouteImport
+    }
     '/api/invitation/wall/$token': {
       id: '/api/invitation/wall/$token'
       path: '/api/invitation/wall/$token'
@@ -5363,6 +5403,7 @@ const rootRouteChildren: RootRouteChildren = {
   CreditTokenRoute: CreditTokenRoute,
   DropTokenRoute: DropTokenRoute,
   EventsSlugRoute: EventsSlugRoute,
+  NoteTokenRoute: NoteTokenRoute,
   OrganizeTokenRoute: OrganizeTokenRoute,
   PlayTokenRoute: PlayTokenRoute,
   PollsSlugRoute: PollsSlugRoute,
@@ -5468,6 +5509,7 @@ const rootRouteChildren: RootRouteChildren = {
   ApiUploadTransferResumeRouteRoute: ApiUploadTransferResumeRouteRoute,
   ApiUploadWordsFinalizeRouteRoute: ApiUploadWordsFinalizeRouteRoute,
   ApiUploadWordsPresignRouteRoute: ApiUploadWordsPresignRouteRoute,
+  ApiInvitationNoteTokenRoute: ApiInvitationNoteTokenRoute,
   ApiInvitationWallTokenRoute: ApiInvitationWallTokenRoute,
   EventsSlugAwardTokenRoute: EventsSlugAwardTokenRoute,
   EventsSlugDiscoveriesDiscoveryIdRoute: EventsSlugDiscoveriesDiscoveryIdRoute,

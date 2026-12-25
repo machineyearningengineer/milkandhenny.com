@@ -89,8 +89,47 @@ export type InvitationReplyView = {
   plusOne?: string;
 };
 
+/** Someone who has answered but holds no ticket: waiting for a yes, or turned down. */
+export type InvitationRequestView = {
+  id: string;
+  name: string;
+  email: string;
+  phone?: string;
+  design: InvitationDesign;
+  signature: InvitationSignature;
+  status: "waiting" | "out";
+  createdAt: string;
+  /** The guest whose +1 this is. */
+  broughtBy?: string;
+};
+
+export type WallNote = { id: string; name: string; body: string };
+
 export type InvitationAdminView = {
   takeover: boolean;
+  /** When on, an answer waits for a yes before it becomes a ticket. */
+  approval: boolean;
   wallPath?: string;
+  notesOpen: boolean;
+  words: string[];
+  notes: (WallNote & { hidden: boolean })[];
+  requests: InvitationRequestView[];
   replies: InvitationReplyView[];
 };
+
+/** What the wall says between dances until someone changes it. The first six were the boards in 2026. */
+export const WALL_WORDS = [
+  "There is so much pain in the world. But not in this room.",
+  "My ex said I changed but everything changed when the fire nation attacked.",
+  "As a boy I always knew I wanted to grow up and buy shots for the baddies.",
+  "Involve me!",
+  "Lover of tings.",
+  "When I push it in... when I push it in... she say...",
+  "Nice trousers.",
+  "Who came with no shine?",
+  "Put your phone down. Unless you're filming me.",
+  "Gbossa.",
+];
+export const MAX_WALL_WORDS = 40;
+export const MAX_WALL_LINE = 90;
+export const MAX_NOTE = 90;

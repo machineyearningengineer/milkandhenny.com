@@ -3,6 +3,7 @@ import { randomInt } from "node:crypto";
 import { log } from "@/lib/platform/logger.server";
 import { isPaymentsConfigured } from "@/lib/platform/stripe.server";
 import { escapeEmailHtml as escapeHtml } from "@/lib/shared/email-design";
+import { CONTACT_EMAIL } from "@/lib/shared/config";
 import { absoluteUrl } from "@/lib/shared/seo";
 import { getTicketByCurrentReference } from "@/features/tickets/store.server";
 import cloth from "./pages/cloth.html?raw";
@@ -10,8 +11,9 @@ import film from "./pages/film.html?raw";
 import letter from "./pages/letter.html?raw";
 import player from "./pages/player.html?raw";
 import ring from "./pages/ring.html?raw";
+import note from "./pages/note.html?raw";
 import wall from "./pages/wall.html?raw";
-import { plusOneFor, replyForTicket } from "./store.server";
+import { eventForNote, plusOneFor, replyForTicket } from "./store.server";
 import { invitationIsOpen, takeoverIsOn } from "./takeover.server";
 import {
   firstName,
@@ -19,6 +21,7 @@ import {
   INVITATION_EVENT_SLUG,
   INVITATION_PATH,
   isInvitationDesign,
+  MAX_NOTE,
   type InvitationDesign,
   type InvitationSignature,
 } from "./types";
@@ -79,7 +82,7 @@ function head(): string {
   ].join("\n");
 }
 
-const NOSCRIPT = `<noscript><p style="position:relative;z-index:99;margin:0;padding:24px;background:#120d0a;color:#fff;font:18px/1.5 monospace">Shiny Shokoto. Friday 22 January, London. <a style="color:inherit" href="/events/${INVITATION_EVENT_SLUG}">Get a ticket</a> or <a style="color:inherit" href="/?site=1">go to the site</a>.</p></noscript>`;
+const NOSCRIPT = `<noscript><p style="position:relative;z-index:99;margin:0;padding:24px;background:#120d0a;color:#fff;font:18px/1.5 monospace">Shiny Shokoto. Friday 22 January, London. <a style="color:inherit" href="mailto:${CONTACT_EMAIL}">Email me</a> or <a style="color:inherit" href="/?site=1">go to the site</a>.</p></noscript>`;
 
 const html = (body: string, headers: Record<string, string> = {}) =>
   new Response(body, {
@@ -153,6 +156,18 @@ export async function homepageTakeover(request: Request): Promise<Response | nul
     log.error("invitation.takeover", "Falling back to the homepage", {}, error);
     return null;
   }
+}
+
+/** Where a phone in the room sends something to the screen. */
+export async function noteDocument(token: string): Promise<Response> {
+  const open = (await eventForNote(token)) !== null;
+  const page = fill(note, {
+    v: encodeURIComponent(__BUILD_ID__),
+    title: open ? "Say something." : "The screen's closed.",
+    state: open ? "" : "hidden",
+    max: String(MAX_NOTE),
+  });
+  return html(page, { "Referrer-Policy": "no-referrer" });
 }
 
 /** The signature wall. The token stays in the address; the page reads it from there. */

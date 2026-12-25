@@ -1325,7 +1325,7 @@
     sec.classList.toggle("fly", !calm);
     if (name === "in") {
       const f = (guest || "").trim();
-      $("#h-in").textContent = f ? `You're in, ${f}.` : "You're in.";
+      $("#h-in").textContent = f ? live.title(f, `You're in, ${f}.`) : "You're in.";
       $("#h-in").style.setProperty("--n", max(8, Array.from(f).length + 1));
     }
     slot();

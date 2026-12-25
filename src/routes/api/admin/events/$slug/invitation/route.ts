@@ -2,17 +2,27 @@ import { createFileRoute } from "@tanstack/react-router";
 
 import { requireAdminStepUp, requireAuth } from "@/features/auth/auth.server";
 import {
+  approveRequest,
+  declineRequest,
+  removeGuest,
+} from "@/features/event-operations/invitation-reply.server";
+import {
   closeWall,
   readAdminView,
   rotateWallToken,
+  setApproval,
+  setNoteHidden,
+  setNotes,
   setReplyHidden,
   setTakeover,
+  setWords,
 } from "@/features/invitation/store.server";
 import { forgetTakeover, invitationIsOpen } from "@/features/invitation/takeover.server";
-import { INVITATION_EVENT_SLUG } from "@/features/invitation/types";
+import { INVITATION_EVENT_SLUG, MAX_WALL_LINE, MAX_WALL_WORDS } from "@/features/invitation/types";
 import { apiErrorFromRequest } from "@/lib/platform/api-error";
+import { getBaseUrlForRequest } from "@/lib/shared/config";
 
-/** The invitation's controls: who answered, the wall's address, and the homepage switch. */
+/** The invitation's controls: who gets in, what the wall shows, and the homepage switch. */
 async function handleGET(request: Request, slug: string) {
   const authErr = await requireAuth(request, "admin");
   if (authErr) return authErr;
@@ -47,6 +57,47 @@ async function handlePOST(request: Request, slug: string) {
         }
         await setTakeover(slug, body.on);
         forgetTakeover();
+        return Response.json(await readAdminView(slug));
+      case "approval":
+        if (typeof body.on !== "boolean") break;
+        await setApproval(slug, body.on);
+        return Response.json(await readAdminView(slug));
+      case "approve":
+      case "decline":
+      case "remove": {
+        if (typeof body.id !== "string") break;
+        const decide = { approve: approveRequest, decline: declineRequest, remove: removeGuest };
+        const outcome = await decide[body.action](body.id, {
+          origin: getBaseUrlForRequest(request),
+          signal: request.signal,
+        });
+        if (!outcome.ok) return Response.json({ error: outcome.error }, { status: outcome.status });
+        return Response.json({ ...(await readAdminView(slug)), emailed: outcome.emailed });
+      }
+      case "words": {
+        if (!Array.isArray(body.words)) break;
+        const words = body.words
+          .filter((line): line is string => typeof line === "string")
+          .map((line) => line.replace(/\s+/g, " ").trim())
+          .filter(Boolean);
+        if (words.length > MAX_WALL_WORDS || words.some((line) => line.length > MAX_WALL_LINE)) {
+          return Response.json(
+            { error: `Up to ${MAX_WALL_WORDS} lines, ${MAX_WALL_LINE} letters each` },
+            { status: 400 },
+          );
+        }
+        await setWords(slug, words);
+        return Response.json(await readAdminView(slug));
+      }
+      case "notes":
+        if (typeof body.on !== "boolean") break;
+        await setNotes(slug, body.on);
+        return Response.json(await readAdminView(slug));
+      case "hide-note":
+        if (typeof body.id !== "string" || typeof body.hidden !== "boolean") break;
+        if (!(await setNoteHidden(slug, body.id, body.hidden))) {
+          return Response.json({ error: "Note not found" }, { status: 404 });
+        }
         return Response.json(await readAdminView(slug));
       case "open-wall":
         await rotateWallToken(slug);

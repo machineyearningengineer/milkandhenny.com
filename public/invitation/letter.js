@@ -961,7 +961,7 @@ function invite(el, mode) {
       $(".cap").classList.add("gone");
       show(".done", true);
       E = s === "done" ? 1.1 : 0.12;
-      $(".done h2").textContent = s === "done" ? `See you there, ${name}.` : "Next year, then.";
+      $(".done h2").textContent = s === "done" ? live.title(name, `See you there, ${name}.`) : "Next year, then.";
       $(".share").hidden = s === "done" && !live.canBring();
       $(".sg2").hidden = s !== "done";
       $(".done p").textContent =

@@ -1,8 +1,7 @@
-import QRCode from "qrcode";
-
 import { sendEmail, type EmailAttachment } from "@/lib/platform/email.server";
 import type { EmailSource } from "@/lib/shared/email-operations";
 import { log } from "@/lib/platform/logger.server";
+import { qrPng } from "@/lib/platform/qr-image.server";
 import { buildEventUrl, buildTicketIcsUrl, buildTicketUrl } from "@/features/events/routes";
 import { buildEventIcs, buildTicketHolderIcsOptions } from "@/features/events/ics";
 import { formatEventDateTime, formatMoney, threeWordMapUrl } from "@/features/events/types";
@@ -53,16 +52,11 @@ async function renderQrAttachment(
   index: number,
 ): Promise<{ attachment: EmailAttachment; qr: TicketQr } | null> {
   try {
-    const dataUrl = await QRCode.toDataURL(buildTicketQrPayload(publicTicketId(ticket)), {
-      margin: 1,
-      width: 480,
-    });
-    const base64 = dataUrl.split(",")[1];
-    if (!base64) return null;
+    const png = await qrPng(buildTicketQrPayload(publicTicketId(ticket)), 480);
     const contentId = `ticketqr${index}`;
     return {
       attachment: {
-        content: base64,
+        content: png.toString("base64"),
         filename: `ticket-${index + 1}-qr.png`,
         type: "image/png",
         disposition: "inline",

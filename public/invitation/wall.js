@@ -119,9 +119,10 @@
         return;
       }
       if (!response.ok) throw new Error(String(response.status));
-      const { signatures } = await response.json(),
+      const { signatures, words: said = [], notes: told = [], code: at } = await response.json(),
         up = new Set(signatures.map((o) => o.id));
       trouble = "";
+      extras(said, told, at, first);
       sigs = sigs.filter((s) => up.has(s.id));
       queue = queue.filter((s) => up.has(s.id));
       for (const id of seen.keys()) if (!up.has(id)) seen.delete(id);
@@ -146,6 +147,213 @@
     }
     setTimeout(poll, wait, first && Boolean(trouble));
   }
+
+  /* ---------- what goes up between dances ---------- words, notes from the room, and any film dropped on the page */
+  let words = [],
+    notes = [],
+    fresh = [], // notes nobody has seen yet jump the queue
+    films = [],
+    card = null,
+    cardAt = 0,
+    cardsLeft = 2,
+    turn = 0,
+    code = "",
+    qr = null;
+  const known = new Set(),
+    next = { words: 0, note: 0, film: 0 },
+    /* every flood is one of the invitations */
+    FLOODS = [
+      ["#ffce26", "#17120d"],
+      ["#3a0610", "#ff9d97"],
+      ["#f4f4f2", "#0f7a4c"],
+      ["#e3170a", "#fff6ea"],
+      ["#ff9ccb", "#17131a"],
+    ];
+  function extras(said, told, at, first) {
+    words = said;
+    const up = new Set(told.map((q) => q.id));
+    notes = told;
+    fresh = fresh.filter((q) => up.has(q.id));
+    if (card && card.k === "note" && !up.has(card.q.id)) card = null;
+    for (const q of [...told].reverse())
+      if (!known.has(q.id)) {
+        known.add(q.id);
+        if (!first) fresh.push(q);
+      }
+    if (at !== code) {
+      code = at;
+      qr = null;
+      if (at) {
+        fetch(`${door}?code=${at}`)
+          .then((response) => {
+            if (!response.ok) throw new Error(String(response.status));
+            return response.blob();
+          })
+          .then((blob) => {
+            const im = new Image();
+            im.onload = () => code === at && (qr = im);
+            im.src = URL.createObjectURL(blob);
+          })
+          .catch(() => code === at && (code = null)); // the next look at the list tries again
+      }
+    }
+  }
+  /* the biggest type that fits: lines are broken wherever that leaves the most room */
+  function fit(tx, wide, high, most) {
+    const W_ = tx.split(" ");
+    for (let z = most; z > 12; z *= 0.95) {
+      c.font = `800 ${z}px GeistMonoX,monospace`;
+      c.letterSpacing = -z * 0.06 + "px";
+      const sp = c.measureText(" ").width,
+        rows = [[]];
+      let x = 0,
+        ok = true;
+      for (const w of W_) {
+        const m = c.measureText(w).width;
+        if (m > wide) ok = false;
+        if (x && x + m > wide) {
+          rows.push([]);
+          x = 0;
+        }
+        rows.at(-1).push([w, x, m]);
+        x += m + sp;
+      }
+      if (ok && rows.length * z * 1.02 <= high) return { z, rows };
+    }
+    return { z: 12, rows: [W_.map((w, i) => [w, i * 60, 50])] };
+  }
+  const kinds = () =>
+    [words.length && "words", notes.length && "note", films.length && "film"].filter(Boolean);
+  function show(k, q) {
+    if (big || card) return;
+    if (k === "words") {
+      if (!words.length) return;
+      const i = next.words++;
+      const tx = words[i % words.length],
+        q60 = 60 / bpm;
+      card = {
+        k,
+        t: now + (Math.ceil(beat()) - beat()) * q60, // the first word lands on the beat
+        n: tx.split(" ").length,
+        f: FLOODS[i % FLOODS.length],
+        ...fit(tx, W * 0.88, H * 0.8, H * 0.4),
+      };
+      card.d = (card.n + 7) * q60;
+    } else if (k === "note") {
+      q = q || notes[next.note++ % (notes.length || 1)];
+      if (!q) return;
+      card = { k, q, t: now, d: 4.5 + q.body.length * 0.085, ...fit(q.body, W * 0.8, H * 0.5, H * 0.17) };
+    } else {
+      if (!films.length) return;
+      const m = films[next.film++ % films.length];
+      card = { k, m, t: now, d: m.still ? 7 : cl(m.el.duration || 12, 8, 40) };
+      if (!m.still) {
+        m.el.playbackRate = m.beats ? cl(bpm / 121.6, 0.5, 2) : 1;
+        m.el.currentTime = m.beats ? ((((beat() % 1) + 1) % 1) * 60) / 121.6 : 0;
+        m.el.play().catch(() => {});
+      }
+    }
+    cyc = Math.max(cyc, card.t + card.d + 5);
+  }
+  function drawCard() {
+    const e = now - card.t,
+      left = card.d - e;
+    c.setTransform(1, 0, 0, 1, 0, 0);
+    c.globalAlpha = 1;
+    c.textAlign = "left";
+    c.textBaseline = "alphabetic";
+    if (card.k === "words") {
+      const [bg, ink_] = card.f,
+        q60 = 60 / bpm,
+        at = e / q60, // in beats since the first word
+        come = RM ? 1 : ss(-0.55, 0, at),
+        go = RM ? 0 : ss(0.45, 0, left / q60),
+        flip_ = !RM && at >= card.n - 1 && at < card.n; // the last word turns the colours round
+      c.fillStyle = flip_ ? ink_ : bg;
+      c.fillRect(0, H * (1 - come) - H * go, W, H);
+      c.fillStyle = flip_ ? bg : ink_;
+      const top = (H - card.rows.length * card.z * 1.02) / 2 + card.z * 0.8 - H * go;
+      c.font = `800 ${card.z}px GeistMonoX,monospace`;
+      c.letterSpacing = -card.z * 0.06 + "px";
+      let i = 0;
+      card.rows.forEach((row, y) =>
+        row.forEach(([w, x, m]) => {
+          const a = RM ? 9 : at - i++;
+          if (a < 0) return;
+          const k = 1 + 0.32 * Math.exp(-a * 9);
+          c.save();
+          c.translate(W * 0.06 + x + m / 2, top + y * card.z * 1.02 - card.z * 0.35);
+          c.scale(k, k);
+          c.fillText(w, -m / 2, card.z * 0.35);
+          c.restore();
+        }),
+      );
+    } else if (card.k === "note") {
+      const al = ss(0, 0.3, e) * ss(0, 0.5, left),
+        n = RM ? 1e9 : e * 28;
+      c.globalAlpha = al;
+      c.fillStyle = "#fff6ea";
+      c.font = `800 ${card.z}px GeistMonoX,monospace`;
+      c.letterSpacing = -card.z * 0.06 + "px";
+      const h = card.rows.length * card.z * 1.08,
+        top = H * 0.44 - h / 2 + card.z * 0.8;
+      let i = 0;
+      card.rows.forEach((row, y) =>
+        row.forEach(([w, x]) => {
+          c.fillText(w.slice(0, Math.max(0, n - i)), W * 0.1 + x, top + y * card.z * 1.08);
+          i += w.length + 1;
+        }),
+      );
+      const z = Math.max(card.z * 0.42, H * 0.045);
+      c.globalAlpha = al * ss(i / 28, i / 28 + 0.25, RM ? 9 : e);
+      c.fillStyle = "#ffce26";
+      c.font = `800 ${z}px GeistMonoX,monospace`;
+      c.letterSpacing = -z * 0.05 + "px";
+      c.fillText(card.q.name, W * 0.1, top + (card.rows.length - 1) * card.z * 1.08 + z * 1.9);
+    } else {
+      const m = card.m.el,
+        w = m.videoWidth || m.naturalWidth || 1,
+        h = m.videoHeight || m.naturalHeight || 1,
+        wide = w / h > 1.2,
+        k = (wide ? Math.max : Math.min)(W / w, H / h);
+      c.globalAlpha = ss(0, 0.4, e) * ss(0, 0.4, left);
+      c.fillStyle = "#0b0303";
+      c.fillRect(0, 0, W, H);
+      c.drawImage(m, (W - w * k) / 2, (H - h * k) / 2, w * k, h * k);
+    }
+    c.globalAlpha = 1;
+    if (left <= 0) {
+      if (card.k === "note") last = { note: card.q.id };
+      if (card.k === "film" && !card.m.still) card.m.el.pause();
+      card = null;
+      cardAt = now + 5;
+      cardsLeft--;
+    }
+  }
+  /* films and pictures live on this page only: nothing is uploaded, and they need no signal */
+  function addFilms(files) {
+    for (const file of files) {
+      const still = file.type.startsWith("image/");
+      if (!still && !file.type.startsWith("video/")) continue;
+      const el = document.createElement(still ? "img" : "video");
+      if (!still) {
+        el.muted = el.loop = el.playsInline = true;
+        el.preload = "auto";
+      }
+      el.src = URL.createObjectURL(file);
+      films.push({ el, still, beats: /beats/i.test(file.name) });
+    }
+  }
+  const picker = document.querySelector("#films");
+  picker.addEventListener("change", () => {
+    addFilms(picker.files);
+    picker.value = "";
+  });
+  addEventListener("dragover", (e) => e.preventDefault());
+  addEventListener("drop", (e) => {
+    e.preventDefault();
+    addFilms(e.dataTransfer.files);
+  });
 
   /* ---------- the beat ---------- in the room it comes from tapping along to the DJ */
   let bpm = 121.6,
@@ -198,6 +406,8 @@
     flipAt = now;
     danceB = Math.floor(beat());
     cyc = now + (v ? (56 * 60) / bpm + 1 : 18);
+    cardAt = now + 5;
+    cardsLeft = 2;
     if (v && sigs.length > TN) shift += TN;
   }
   let shift = 0;
@@ -278,22 +488,44 @@
   };
   addEventListener("resize", size);
   size();
-  function slot(i, n) {
-    const cols = Math.max(3, Math.ceil(Math.sqrt((n * W) / H / 2.3))),
-      rows = Math.ceil(n / cols),
-      m = H * 0.085,
-      cw = (W - m * 1.2) / cols,
-      ch = (H - m * 2) / rows,
-      r = Math.floor(i / cols),
-      q = i % cols;
-    return [
-      m * 0.6 + (q + 0.5 + (rnd(i + 3) - 0.5) * 0.16) * cw,
-      m + (r + 0.5 + (rnd(i + 9) - 0.5) * 0.2) * ch,
-      Math.min(cw * 0.86, ch * 1.9),
-      ch * 0.8,
-      (rnd(i + 5) - 0.5) * 0.16,
-    ];
+  /* where the code sits, and nobody's name is ever underneath it */
+  const codeBox = () => {
+    const d = H * 0.34;
+    return qr ? [H * 0.035, H - d - H * 0.035, d, d] : null;
+  };
+  let grid = { key: "" };
+  function slots(n) {
+    const box = codeBox(),
+      key = [n, W, H, Boolean(box)].join();
+    if (grid.key === key) return grid.at;
+    const m = H * 0.085;
+    for (let want = n; ; want++) {
+      const cols = Math.max(3, Math.ceil(Math.sqrt((want * W) / H / 2.3))),
+        rows = Math.ceil(want / cols),
+        cw = (W - m * 1.2) / cols,
+        ch = (H - m * 2) / rows,
+        at = [];
+      for (let i = 0; i < cols * rows; i++) {
+        const q = i % cols,
+          r = Math.floor(i / cols),
+          x = m * 0.6 + q * cw,
+          y = m + r * ch;
+        if (box && x < box[0] + box[2] && y + ch > box[1] - H * 0.09) continue;
+        at.push([
+          x + (0.5 + (rnd(i + 3) - 0.5) * 0.16) * cw,
+          y + (0.5 + (rnd(i + 9) - 0.5) * 0.2) * ch,
+          Math.min(cw * 0.86, ch * 1.9),
+          ch * 0.8,
+          (rnd(i + 5) - 0.5) * 0.16,
+        ]);
+      }
+      if (at.length >= n) {
+        grid = { key, at };
+        return at;
+      }
+    }
   }
+  const slot = (i, n) => slots(n)[i];
   let big = null,
     spot = 0,
     last = null;
@@ -310,18 +542,23 @@
     const dt = Math.min(0.05, now - pt);
     pt = now;
     fr++;
-    if (!big && queue.length && (!dance || now - flipAt > 3)) {
+    if (!big && !card && queue.length && (!dance || now - flipAt > 3)) {
       const s = queue.shift();
       big = { s, t: now };
     }
-    if (!big && now > cyc && !src) flip();
+    if (!big && !card && (!dance || now - flipAt > 3)) {
+      if (fresh.length) show("note", fresh.shift());
+      else if (!dance && cardsLeft > 0 && now > cardAt && kinds().length)
+        show(kinds()[turn++ % kinds().length]);
+    }
+    if (!big && !card && now > cyc && !src) flip();
     if (src && !dance && now - flipAt > 12) flip(true);
     const b = beat(),
       pu = RM ? 0 : Math.pow(1 - (((b % 1) + 1) % 1), 2.2),
       B = src ? b : ((((b - danceB) % 56) + 56) % 56) + 8,
       m = dance ? ss(0, 1.7, now - flipAt) : 1 - ss(0, 1.5, now - flipAt),
       e = big ? now - big.t : 0;
-    spot += ((big && e < 5.4 ? 1 : 0) - spot) * (1 - Math.exp(-dt * 5));
+    spot += (((big && e < 5.4) || (card && now > card.t - 0.3) ? 1 : 0) - spot) * (1 - Math.exp(-dt * 5));
     const g = c.createRadialGradient(W / 2, H * 0.42, 0, W / 2, H * 0.42, Math.hypot(W, H) * 0.6);
     const l = mix(0.5, 1, m) * (1 + 0.22 * pu * m) * (1 - 0.6 * spot);
     g.addColorStop(0, `rgb(${(150 * l) | 0},${(16 * l) | 0},${(11 * l) | 0})`);
@@ -468,6 +705,22 @@
         big = null;
       }
     }
+    if (card) drawCard();
+    const flood = card && card.k === "words";
+    document.body.style.color = flood && now - card.t > -0.2 ? card.f[1] : "";
+    const box = codeBox();
+    if (box && !flood && !(card && card.k === "film")) {
+      c.setTransform(1, 0, 0, 1, 0, 0);
+      c.globalAlpha = 1;
+      c.drawImage(qr, ...box);
+      const z = H * 0.026;
+      c.font = `800 ${z}px GeistMonoX,monospace`;
+      c.letterSpacing = -z * 0.05 + "px";
+      c.textAlign = "left";
+      c.fillStyle = "#fff6ea";
+      c.fillText("Say something.", box[0] + z * 0.4, box[1] - z * 2.1);
+      c.fillText("It goes up here.", box[0] + z * 0.4, box[1] - z * 0.85);
+    }
     if (fr % 20 == 1) {
       const count = `${n + queue.length + (big ? 1 : 0)} signed`;
       document.querySelector("#ct").textContent = trouble ? `${count}, ${trouble}` : count;
@@ -546,16 +799,25 @@
         ? document.exitFullscreen()
         : document.documentElement.requestFullscreen?.();
     else if (k == "p") poster();
+    else if (k == "w") show("words");
+    else if (k == "n") show("note");
+    else if (k == "v") films.length ? show("film") : picker.click();
+    else if (k == "+") picker.click();
     else if (k == "x") {
-      const s = big ? big.s : last;
+      const s = big ? big.s : card && card.k === "note" ? { note: card.q.id } : last;
       if (!s) return;
-      if (big) big = null;
+      if (s.note) {
+        notes = notes.filter((q) => q.id !== s.note);
+        if (card && card.k === "note" && card.q.id === s.note) card = null;
+      } else if (big) big = null;
       else sigs = sigs.filter((q) => q !== s);
       last = null;
       fetch(door, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ id: s.id, hidden: true }),
+        body: JSON.stringify(
+          s.note ? { kind: "note", id: s.note, hidden: true } : { id: s.id, hidden: true },
+        ),
       })
         .then((response) => {
           if (!response.ok) throw new Error(String(response.status));
@@ -577,7 +839,7 @@
   addEventListener("keydown", (e) => {
     if (e.metaKey || e.ctrlKey || e.repeat) return;
     const k = e.key.toLowerCase();
-    if ("adsfxp ".includes(k)) {
+    if ("adsfxpwnv+ ".includes(k)) {
       e.preventDefault();
       key(k);
     }
@@ -595,6 +857,7 @@
     clearTimeout(it);
     it = setTimeout(() => document.body.classList.add("idle"), 3500);
   };
+  document.fonts.load("800 100px GeistMonoX");
   addEventListener("pointermove", awake);
   addEventListener("pointerdown", awake);
   awake();
@@ -606,6 +869,11 @@
     },
     get dance() {
       return dance;
+    },
+    show,
+    addFilms,
+    get card() {
+      return card;
     },
     get big() {
       return big;

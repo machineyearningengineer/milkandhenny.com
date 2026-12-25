@@ -297,6 +297,7 @@ export function TicketPage({
             </dt>
             <dd className="font-serif text-sm text-foreground leading-relaxed">
               {event.venueName && <span className="block">{event.venueName}</span>}
+              {!event.venueName && !event.address && (event.area ?? "London")}
               <AddressLink
                 address={event.address}
                 venueName={event.venueName}

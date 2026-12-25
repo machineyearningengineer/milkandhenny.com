@@ -212,9 +212,64 @@ export async function renderInvitationTicketEmail(input: {
   };
 }
 
+/** Sent when an answer is waiting, turned down, or taken back off the list. Replying reaches a person. */
+export function renderStandingEmail(input: {
+  event: EventRecord;
+  design: InvitationDesign;
+  name: string;
+  standing: "waiting" | "declined" | "removed";
+  origin: string;
+}): { subject: string; text: string; html: string } {
+  const l = LOOKS[input.design];
+  const name = firstName(input.name);
+  const date = invitationDateLine(input.event);
+  const { subject, lines, foot } = {
+    waiting: {
+      subject: `I've got you down, ${name}.`,
+      lines: [
+        "This isn't a ticket. I'm going through the list myself, and I'll email you either way.",
+      ],
+      foot: "Need to know sooner? Reply to this.",
+    },
+    declined: {
+      subject: `I can't fit you in, ${name}.`,
+      lines: ["The room only holds so many, and I've run out of it."],
+      foot: "If you think I've got this wrong, reply and tell me.",
+    },
+    removed: {
+      subject: `You're off the list, ${name}.`,
+      lines: ["I've had to cancel your ticket, so it won't work at the door."],
+      foot: "If you think I've got this wrong, reply and tell me.",
+    },
+  }[input.standing];
+  const html = shell(l, subject, lines[0], [
+    input.standing === "waiting" ? picture(input.origin, input.design) : "",
+    row(heading(l, subject), "30px 28px 0"),
+    row(
+      `<p style="margin:0;font-size:17px;line-height:1.5">${escapeHtml(date)}</p>`,
+      "12px 28px 0",
+    ),
+    row(
+      `<p style="margin:0;font-size:17px;line-height:1.5">${lines.map(escapeHtml).join("<br>")}</p>`,
+      "22px 28px 0",
+    ),
+    row(
+      `<p style="margin:0;font-size:15px;line-height:1.6;color:${l.quiet}">${escapeHtml(foot)}</p>`,
+      "18px 28px 44px",
+    ),
+  ]);
+  return {
+    subject,
+    html,
+    text: [subject, "", date, "", ...lines, foot, "", "milk & henny"].join("\n"),
+  };
+}
+
 /** What a +1 receives. They still have to open it and answer for themselves. */
 export function renderPlusOneEmail(input: {
   event: EventRecord;
+  /** When answers wait for a yes, signing is not the same as being on the list. */
+  approval: boolean;
   design: InvitationDesign;
   inviterName: string;
   guestName: string;
@@ -226,6 +281,9 @@ export function renderPlusOneEmail(input: {
   const subject = `${from} wants you there`;
   const date = invitationDateLine(input.event);
   const url = buildAppUrl(input.origin, INVITATION_PATH, { search: { to } });
+  const rule = input.approval
+    ? "Sign for it and Abel will email you back."
+    : "You're only on the list once you've signed for it.";
   const html = shell(l, subject, `${date}. Open it with the sound on.`, [
     picture(input.origin, input.design),
     row(heading(l, `${from} wants you there, ${to}.`), "30px 28px 0"),
@@ -235,7 +293,7 @@ export function renderPlusOneEmail(input: {
     ),
     row(button(l, "Open your invitation", url), "28px 28px 0"),
     row(
-      `<p style="margin:0;font-size:15px;line-height:1.6;color:${l.quiet}">It has sound. You're only on the list once you've signed for it.</p>`,
+      `<p style="margin:0;font-size:15px;line-height:1.6;color:${l.quiet}">It has sound. ${rule}</p>`,
       "18px 28px 44px",
     ),
   ]);
@@ -245,7 +303,7 @@ export function renderPlusOneEmail(input: {
     date,
     "",
     `Open your invitation: ${url}`,
-    "You're only on the list once you've signed for it.",
+    rule,
     "",
     "milk & henny",
   ].join("\n");

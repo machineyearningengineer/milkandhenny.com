@@ -15,6 +15,7 @@ import {
   type ViewableEvent,
 } from "../types";
 import { AppImage } from "@/components/AppImage";
+import { INVITATION_EVENT_SLUG, INVITATION_PATH } from "@/features/invitation/types";
 import { imagePlaceholderStyle, type ResponsiveImageData } from "@/features/media/image";
 import type { TicketTypeAvailability } from "@/features/event-operations/event-page.server";
 import { AddressLink } from "./AddressLink";
@@ -210,6 +211,7 @@ export function EventDetailPage({
             {revealed ? (
               <>
                 {event.venueName && <span className="block">{event.venueName}</span>}
+                {!event.venueName && !event.address && (event.area ?? "London")}
                 <AddressLink
                   address={event.address}
                   venueName={event.venueName}
@@ -270,15 +272,24 @@ export function EventDetailPage({
               Tickets
             </h2>
             <div className="border-t theme-border">
-              {availability.map((entry) => (
-                <ClaimTicketForm
-                  key={entry.type.id}
-                  eventSlug={event.slug}
-                  availability={entry}
-                  hasTicketTerms={Boolean(event.terms)}
-                  hasRefundPolicy={Boolean(event.refundPolicy)}
-                />
-              ))}
+              {event.slug === INVITATION_EVENT_SLUG ? (
+                <a
+                  href={INVITATION_PATH}
+                  className="inline-flex min-h-14 items-center font-serif text-xl underline underline-offset-4 hover:opacity-70"
+                >
+                  Open your invitation
+                </a>
+              ) : (
+                availability.map((entry) => (
+                  <ClaimTicketForm
+                    key={entry.type.id}
+                    eventSlug={event.slug}
+                    availability={entry}
+                    hasTicketTerms={Boolean(event.terms)}
+                    hasRefundPolicy={Boolean(event.refundPolicy)}
+                  />
+                ))
+              )}
             </div>
             <div className="mt-4">
               <ResendTicketForm eventSlug={event.slug} />
