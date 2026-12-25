@@ -1001,6 +1001,10 @@
 .back .seal {
   pointer-events: auto;
 }
+.back:not(.open) :is(.pocket, .flap) {
+  pointer-events: auto;
+  cursor: pointer;
+}
 
 .reply .in {
   padding-top: 22px;

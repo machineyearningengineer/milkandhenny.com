@@ -253,7 +253,7 @@ export function InvitationPanel({
         </div>
         <p className={HELP}>
           {view.approval
-            ? "Everyone who answers, +1s included, waits here and gets an email saying it isn't a ticket yet. Their ticket goes out when you let them in."
+            ? "Everyone who answers, +1s included, waits here and gets an email saying you'll let them know. Their ticket goes out when you let them in."
             : "Anyone who answers gets a ticket straight away, until the tickets run out."}
         </p>
         <div className="flex flex-wrap gap-x-3">

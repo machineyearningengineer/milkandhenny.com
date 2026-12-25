@@ -897,7 +897,7 @@ function invite(el, mode) {
     G.draw();
   };
   function go(s) {
-    lock(RM ? 80 : s === "front" ? 250 : 550);
+    lock(RM ? 80 : s === "front" || s === "back" ? 300 : 550);
     st = s;
     busy = false;
     for (const x of [".letter", ".reply", ".sign", ".done"]) show(x, false);
@@ -1013,6 +1013,10 @@ function invite(el, mode) {
   $(".front").onclick = (e) => {
     if (!e.target.closest(".stamp") && !game.on) go("back");
   };
+  /* Until the seal goes, the envelope can be turned back as often as they like. */
+  $(".scene").addEventListener("click", (e) => {
+    if (st === "back" && !busy && e.target.closest(".pocket, .flap")) go("front");
+  });
   $(".stamp").onclick = (e) => {
     e.stopPropagation();
     hush();

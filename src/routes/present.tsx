@@ -82,7 +82,7 @@ function PresentPage() {
             <>
               <h1 className="font-serif text-5xl leading-none">It is my birthday.</h1>
               <p className="mt-6 font-serif text-lg leading-relaxed">
-                I love a well thought out gift. But genuinely, this is fine too.
+                I love a well thought out gift. But genuinely, this is fine too. 👉🏾👈🏾
               </p>
               {choosing ? (
                 <form

@@ -23,7 +23,7 @@ change them.
 
 | On the invitation tab                | The guest gets                                          |
 | ------------------------------------ | ------------------------------------------------------- |
-| They answer, and have to be let in   | "I've got you down": it says it is not a ticket yet     |
+| They answer, and have to be let in   | "I've got you down": you'll let them know               |
 | **let in**, or **let all in**        | "You're in", with the ticket. They join the wall        |
 | **say no**                           | "I can't fit you in". Answering again changes nothing   |
 | **take off the list**                | "You're off the list". The ticket stops working         |

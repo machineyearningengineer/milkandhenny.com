@@ -227,7 +227,7 @@ export function renderStandingEmail(input: {
     waiting: {
       subject: `I've got you down, ${name}.`,
       lines: [
-        "This isn't a ticket yet. The room only holds so many, so I'm going through the list myself. I'll email you either way.",
+        "I'll let you know when I accept your RSVP. The room only holds so many, so I'm going through the list myself.",
       ],
       foot: "Need to know sooner? Reply to this.",
     },
@@ -282,7 +282,7 @@ export function renderPlusOneEmail(input: {
   const date = invitationDateLine(input.event);
   const url = buildAppUrl(input.origin, INVITATION_PATH, { search: { to } });
   const rule = input.approval
-    ? "The room only holds so many, so say you want to come and Abel will email you if there's space."
+    ? "The room only holds so many, RSVP quick and Abel will let you know if there's still space."
     : "You're only on the list once you've signed for it.";
   const html = shell(l, subject, `${date}. Open it with the sound on.`, [
     picture(input.origin, input.design),

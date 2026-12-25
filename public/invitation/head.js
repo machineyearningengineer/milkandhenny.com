@@ -92,7 +92,7 @@ var HeadEngine = (() => {
     {
       invite: "Last one. Final form.",
       taunts: ["Mm.", "Relax.", "Barely moving.", "Breathe."],
-      caught: "You win. Properly.",
+      caught: "You think you won innit",
     },
   ];
   var FLAMES = [

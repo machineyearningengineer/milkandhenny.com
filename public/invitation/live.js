@@ -107,7 +107,7 @@ const live = (() => {
     },
     ticketLine(usual) {
       return {
-        waiting: "It's not a ticket yet. I'll email you either way.",
+        waiting: "I'll let you know when I accept your RSVP.",
         back: "Your ticket's in your email. Don't forget the shine.",
         late: "You're on the list. Your ticket email is running late.",
         again: "You were already on the list, so I've sent your ticket again.",

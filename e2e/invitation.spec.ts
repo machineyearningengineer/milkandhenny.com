@@ -82,7 +82,7 @@ test("a guest who has to be let in is told so, with no ticket", async ({ page })
   expect(waiting).toBe(true);
   expect(ticket).toBeUndefined();
   await expect(page.getByRole("heading", { name: "I've got you down, Tobi." })).toBeVisible();
-  await expect(page.getByText(/not a ticket yet/i)).toBeVisible();
+  await expect(page.getByText(/when I accept your RSVP/i)).toBeVisible();
   await pool.query("update invitations set approval = false where event_slug = $1", [SLUG]);
 });
 
