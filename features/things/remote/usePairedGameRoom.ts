@@ -17,6 +17,7 @@ import type {
   RemoteSyncedSnapshot,
 } from "./types";
 import { useRemoteSocket } from "./useRemoteSocket";
+import { useRetryAfterFailure } from "./useRetryAfterFailure";
 import { remoteBrowserKeys } from "./remote-keys";
 import { useRoomReconciler } from "../shared/useRoomReconciler";
 import { buildPairedGameJudgeInviteUrl, pairedGameJudgeFragment } from "./paired-game-invite";
@@ -56,6 +57,7 @@ export function usePairedGameRoom(
     initialSession ? playerRoom(initialSession) : null,
   );
   const [judgeConnected, setJudgeConnected] = useState(false);
+  const [failedSyncs, setFailedSyncs] = useState(0);
   const [syncing, setSyncing] = useState(false);
   const [message, setMessage] = useState<string | null>(null);
   const snapshotRef = useRef(snapshot);
@@ -68,7 +70,9 @@ export function usePairedGameRoom(
   const roundIdRef = useRef<string | null>(null);
   const lastSyncedPhaseRef = useRef<RemoteGameSnapshot["phase"] | null>(null);
   const lastRevisionSignatureRef = useRef("");
-  const revisionRef = useRef(0);
+  // The room keeps the highest revision it has seen, so a refreshed page must not restart at zero.
+  const revisionRef = useRef(Date.now());
+  const notifiedRevisionRef = useRef<number | null>(null);
   const syncNowRef = useRef<(() => Promise<void>) | null>(null);
   useEffect(() => {
     snapshotRef.current = snapshot;
@@ -119,6 +123,11 @@ export function usePairedGameRoom(
       void syncNowRef.current?.();
     },
   });
+
+  // The judge may have missed a hint around a dropped connection, so a new one always sends again.
+  useEffect(() => {
+    notifiedRevisionRef.current = null;
+  }, [transportState]);
 
   useEffect(() => {
     if (initialSession) return;
@@ -258,6 +267,7 @@ export function usePairedGameRoom(
           },
         });
         if (!isCurrent()) return;
+        setFailedSyncs(0);
         if (!result.ok) {
           setMessage(result.error ?? "Remote room ended. Local play continues.");
           setRoom(null);
@@ -341,11 +351,14 @@ export function usePairedGameRoom(
         if (processedCommands.current.size > 500) {
           processedCommands.current = new Set([...processedCommands.current].slice(-250));
         }
-        notifySocket();
+        // The hint wakes this page too, so sending one after every sync would never stop.
+        if (currentSnapshot.revision !== notifiedRevisionRef.current && notifySocket())
+          notifiedRevisionRef.current = currentSnapshot.revision;
         if (received) void syncNowRef.current?.();
       } catch {
         if (isCurrent()) {
           setJudgeConnected(false);
+          setFailedSyncs((count) => count + 1);
           setMessage("Judge reconnecting. Your game keeps working.");
         }
       }
@@ -359,6 +372,7 @@ export function usePairedGameRoom(
     roomKey: room ? `${room.roomId}:${room.connectionEpoch}` : null,
     reconcile,
   });
+  useRetryAfterFailure(failedSyncs, reconcileNow);
   useEffect(() => {
     syncNowRef.current = reconcileNow;
     return () => {
