@@ -8,6 +8,7 @@ import {
   finalizePostgresTransferReservation,
   getPostgresTransfer,
   getPostgresTransferForWorker,
+  getPostgresTransferMediaFile,
   listPostgresTransferSummaries,
   removePostgresTransferFile,
   tombstoneAllPostgresTransfers,
@@ -107,6 +108,30 @@ describeWithDatabase("Postgres transfer catalogue", () => {
     await expect(getPostgresTransfer(transfer.id)).rejects.toThrow(
       "DATA_ENCRYPTION_KEY unavailable",
     );
+  });
+
+  it("reads one file for media signing without its siblings", async () => {
+    await createPostgresTransfer(transfer);
+    const { groupId: _groupId, groupRole: _groupRole, ...photo } = transfer.files[0];
+    const source = { id: transfer.id, expiresAt: transfer.expiresAt };
+    expect(await getPostgresTransferMediaFile(transfer.id, "photo")).toEqual({
+      ...source,
+      files: [photo],
+    });
+    expect(await getPostgresTransferMediaFile(transfer.id, "missing")).toEqual({
+      ...source,
+      files: [],
+    });
+    await query("update transfers set deleted_at=now()");
+    expect(await getPostgresTransferMediaFile(transfer.id, "photo")).toBeNull();
+  });
+
+  it("does not read a file from an expired transfer", async () => {
+    await createPostgresTransfer(transfer);
+    await query("update transfers set expires_at=now()-interval '1 second' where id=$1", [
+      transfer.id,
+    ]);
+    expect(await getPostgresTransferMediaFile(transfer.id, "photo")).toBeNull();
   });
 
   it("validates only a live transfer's delete capability", async () => {
