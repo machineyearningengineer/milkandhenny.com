@@ -207,6 +207,43 @@ test("saving a new survey keeps its identity and clears only the saved draft", a
   }
 });
 
+test("survey choices can be typed one per line", async ({ page }) => {
+  test.setTimeout(120_000);
+  const database = new Pool({ connectionString: process.env.TEST_DATABASE_URL });
+  const slug = `survey-choices-${Date.now()}`;
+  try {
+    await unlock(page);
+    await page.goto("/admin?view=communications&communicationTab=feedback");
+    await waitForAppHydration(page);
+    await page.getByRole("button", { name: "new survey", exact: true }).click();
+    await page.getByLabel("title", { exact: true }).fill("Survey choices QA");
+    await page.getByLabel("slug", { exact: true }).fill(slug);
+    await page.getByLabel("prompt", { exact: true }).fill("Which room?");
+    await page.getByRole("button", { name: "answer shape", exact: true }).click();
+    await page.getByRole("option", { name: "one choice", exact: true }).click();
+    const choices = page.getByLabel("choices", { exact: true });
+    await choices.click();
+    await page.keyboard.type("Main room");
+    await page.keyboard.press("Enter");
+    await page.keyboard.type("The garden ");
+    await page.keyboard.press("Enter");
+    await expect(choices).toHaveValue("Main room\nThe garden \n");
+    await page.getByRole("button", { name: "save survey", exact: true }).click();
+    await expect(page.getByText("edit survey", { exact: true })).toBeVisible();
+    expect(
+      (
+        await database.query(
+          "select questions->0->'options' as options from surveys where slug=$1",
+          [slug],
+        )
+      ).rows,
+    ).toEqual([{ options: ["Main room", "The garden"] }]);
+  } finally {
+    await database.query("delete from surveys where slug=$1", [slug]);
+    await database.end();
+  }
+});
+
 test("stage edits preserve UTC seconds and reject a newer server version", async ({
   browser,
 }, testInfo) => {

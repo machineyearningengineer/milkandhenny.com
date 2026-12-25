@@ -745,7 +745,14 @@ export function CommunicationsPanel({
       const response = await authFetch("/api/admin/surveys", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify(surveyDraft),
+        body: JSON.stringify({
+          ...surveyDraft,
+          // The editor keeps lines as typed; blank ones and stray spaces are dropped here.
+          questions: surveyDraft.questions.map((question) => ({
+            ...question,
+            options: question.options?.map((option) => option.trim()).filter(Boolean),
+          })),
+        }),
       });
       const data = (await response.json().catch(() => ({}))) as { survey?: Survey; error?: string };
       if (!response.ok) throw new Error(data.error || "Could not save survey");
