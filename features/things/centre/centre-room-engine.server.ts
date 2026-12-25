@@ -63,6 +63,7 @@ import type {
   CentreActionResult,
   CentreDifficulty,
   CentreJoinResult,
+  CentreMaze,
   CentrePlayerCredentials,
   CentreReplayPlayer,
   CentreReplayResult,
@@ -422,9 +423,23 @@ function snapshot(room: RoomState, playerId: string, now = Date.now()): CentreSn
   };
 }
 
+// Every racer posts their route every few seconds and generating the maze blocks the event loop for
+// tens of milliseconds, so keep the mazes of recent races. The same course always gives the same maze.
+const MAX_CACHED_MAZES = 32;
+const mazes = new Map<string, CentreMaze>();
+
+function courseMaze(course: Pick<CourseState, "seed" | "difficulty" | "playerCount">): CentreMaze {
+  const key = `${course.seed}:${course.difficulty}:${course.playerCount}`;
+  const maze = mazes.get(key) ?? generateCentreMaze(course);
+  mazes.delete(key);
+  mazes.set(key, maze);
+  if (mazes.size > MAX_CACHED_MAZES) mazes.delete(mazes.keys().next().value!);
+  return maze;
+}
+
 function startCourse(room: RoomState, seed = randomSeed(), now = Date.now()) {
   const players = activePlayers(room);
-  const maze = generateCentreMaze({
+  const maze = courseMaze({
     seed,
     difficulty: room.difficulty,
     playerCount: players.length,
@@ -772,11 +787,7 @@ export async function applyCentreAction(
                 "action_unavailable",
               );
             if (player.elapsedMs !== null) return accept(player.id);
-            const maze = generateCentreMaze({
-              seed: room.course.seed,
-              difficulty: room.course.difficulty,
-              playerCount: room.course.playerCount,
-            });
+            const maze = courseMaze(room.course);
             const validation = validateCentreRoute(maze, player.entranceIndex, action.route);
             if (
               action.courseHash !== room.course.hash ||
@@ -840,11 +851,7 @@ export async function applyCentreAction(
               );
             if (player.elapsedMs !== null || player.retired || existingReplay?.finished)
               return accept(player.id);
-            const maze = generateCentreMaze({
-              seed: room.course.seed,
-              difficulty: room.course.difficulty,
-              playerCount: room.course.playerCount,
-            });
+            const maze = courseMaze(room.course);
             const validation = validateCentreRouteProgress(
               maze,
               player.entranceIndex,
