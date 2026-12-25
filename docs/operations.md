@@ -144,7 +144,9 @@ Socket input is bounded by message size, message rate, wake frequency, per-room 
 2. Check `/api/health`.
 3. Inspect recent structured error logs by request ID/scope.
 4. Use `/api/debug` to distinguish database, object-storage, lock contention, and realtime fan-out failure.
-5. Roll back DNS or the deployment if a required flow is broken.
+5. Roll back DNS or the deployment if a required flow is broken. First check that the rollback does
+   not [cross a migration](./deployment.md#safe-railway-release). If it does, fix forward: the older web
+   service fails its health check, but an older media worker passes its own and keeps processing jobs.
 6. Rotate credentials only if exposure is suspected; rotation makes rollback harder.
 
 ## Media worker

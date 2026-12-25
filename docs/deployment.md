@@ -101,10 +101,16 @@ to tests, browser configuration, CI, or documentation do not trigger a web
 service deployment. The previous successful deployment remains available for
 rollback; do not delete it as part of a normal release.
 
-**A rollback cannot cross a migration.** On boot, a release refuses a database that holds a migration
-it does not know. `/api/health` then returns 503 and scheduled jobs (event email, reminders, cleanup)
-stay off, so on Railway the older deployment fails its health check. Before rolling back, check
-whether any release since the target changed `lib/platform/migrations.server.ts`:
+**A rollback cannot cross a migration.** On boot, a web release refuses a database that holds a
+migration it does not know. The web service's `/api/health` then returns 503 and scheduled jobs (event
+email, reminders, cleanup) stay off, so on Railway the older deployment fails its health check.
+
+The media worker has no such guard. Rolled back past a migration, it logs the failed migration check
+but still passes its health check and keeps processing jobs, with old code on the newer database.
+Nothing stops it for you, so do not roll it back past a migration either.
+
+Before rolling back either service, check whether any release since the target changed
+`lib/platform/migrations.server.ts`:
 
 ```bash
 git diff --stat <target-commit> <live-commit> -- lib/platform/migrations.server.ts
