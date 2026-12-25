@@ -22,7 +22,7 @@ and historical evidence.
 
 | Area                     | Contracts                                                                                                                                                                                                               |
 | ------------------------ | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Events and tickets       | [Platform](events-platform.md) · [Transfer and refund policy](ticket-transfer-and-refund-policy.md)                                                                                                                     |
+| Events and tickets       | [Platform](events-platform.md) · [Transfer and refund policy](ticket-transfer-and-refund-policy.md) · [Invitation](invitation.md)                                                                                       |
 | Operational UI           | [Admin workspace map](admin-ux-map.md) · [CLI and control](admin-control.md)                                                                                                                                            |
 | Media and sharing        | [Pipeline](media-pipeline.md) · [Object operations](media-object-operations.md) · [Worker](media-worker.md)                                                                                                             |
 | Party line-up            | [Board, claims and edit links](lineup.md)                                                                                                                                                                               |

@@ -22,6 +22,7 @@ const PRIVATE_PATH_PREFIXES = [
   "/exam",
   "/health",
   "/my",
+  "/note",
   "/organize",
   "/play",
   "/scan",
@@ -30,6 +31,7 @@ const PRIVATE_PATH_PREFIXES = [
   "/ticket",
   "/upload",
   "/vault",
+  "/wall",
 ] as const;
 
 const SENSITIVE_QUERY_KEYS = new Set([
@@ -141,7 +143,7 @@ function setPrivateNoStore(response: Response): void {
 }
 
 function isVersionedStaticPath(pathname: string): boolean {
-  return ["/_build/", "/assets/", "/audio/", "/fonts/", "/og/"].some((prefix) =>
+  return ["/_build/", "/assets/", "/audio/", "/fonts/", "/invitation/", "/og/"].some((prefix) =>
     pathname.startsWith(prefix),
   );
 }

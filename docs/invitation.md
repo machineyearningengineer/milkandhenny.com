@@ -1,0 +1,85 @@
+# The Shiny Shokoto invitation
+
+Five playable invitations for one event, `shiny-shokoto`. Each visitor gets one at random and keeps
+it. Answering puts someone on a waiting list; letting them in issues a normal free ticket, so capacity, the door scanner, transfers and refunds all
+work as they do for any event.
+
+## Going live
+
+1. Create an event with the slug `shiny-shokoto`, status **published**, with one free ticket type
+   that has a quantity and a limit of 1 per person. Until it exists, `/shiny-shokoto` is a 404.
+2. Look at each one from **admin → events → Shiny Shokoto → invitation**.
+3. Press **make the invitation the homepage** when it should replace `/`. The switch is off by
+   default and other servers notice within 10 seconds. It stops applying when the event ends or is
+   unpublished.
+
+4. Let people in from the same tab. Set the ticket type's **sales end** to stop taking new answers on
+   a date; people already waiting can still be let in after it.
+
+The date, city and dress code are written into the drawings and pages. Changing the event does not
+change them.
+
+## Who gets in
+
+| On the invitation tab                | The guest gets                                          |
+| ------------------------------------ | ------------------------------------------------------- |
+| They answer, and have to be let in   | "I've got you down": it says it is not a ticket yet     |
+| **let in**, or **let all in**        | "You're in", with the ticket. They join the wall        |
+| **say no**                           | "I can't fit you in". Answering again changes nothing   |
+| **take off the list**                | "You're off the list". The ticket stops working         |
+| **let in after all**                 | "You're in", with a new ticket                          |
+| **let everyone straight in instead** | Answers get a ticket at once, until the tickets run out |
+
+Asking first is the default. Replies to these emails reach a person. The ordinary ticket form is
+closed for this event, so the invitation is the only way on. An issued ticket can still be passed on
+with the site's normal transfer.
+
+## Where things are
+
+| Part                                               | Place                                                  |
+| -------------------------------------------------- | ------------------------------------------------------ |
+| Markup for the five, and the wall                  | `features/invitation/pages/`                           |
+| Drawing, sound and dancing                         | `public/invitation/`                                   |
+| What every invitation shares (reply, +1, presents) | `public/invitation/live.js`, `after.js`, `dance.js`    |
+| Choosing one, and the homepage switch              | `features/invitation/document.server.ts`               |
+| Reply, ticket, +1                                  | `features/event-operations/invitation-reply.server.ts` |
+| Emails                                             | `features/invitation/email.server.ts`                  |
+| Tables                                             | `invitations` and the `invitation_*` tables            |
+
+## Rules
+
+- `mh-invitation` remembers the design for 60 days. `mh-site` means "just the site" for a week.
+- `?design=ring` shows one without dealing it. `?ticket=…` reopens a guest's own, already signed.
+- A second reply from the same email sends the first ticket again. The page never shows that ticket.
+- A guest has one +1. The +1 gets an email, signs for themselves, and is let in like anyone else.
+- The clip is made in the browser. Nothing is uploaded.
+- A fault in the invitation falls back to the ordinary homepage.
+
+## The wall
+
+`/wall/<token>` is for the screen at the party. The token is the only credential: it shows first
+names and signatures, and can hide one. Making a new link stops the old one. Cancelled and hidden
+guests do not appear. Move the mouse on the page to see the controls.
+
+Between dances it shows three other things:
+
+- **Words**, one at a time on the beat. Edit them on the invitation tab, one line each.
+- **Notes** from the room, once **open notes** is pressed. That puts a code on the wall which opens
+  `/note/<token>`. Notes go straight up. Press X at the wall, or **take down** on the tab.
+- **Films and pictures** dropped on the page. They stay in that browser and are gone on a reload. A
+  file with `beats` in its name should start on a beat at 121.6 BPM; it is kept in time with the
+  tapped tempo.
+
+It keeps running without a signal, but new names and notes wait for one. Tap the space bar along to
+the DJ to set the tempo.
+
+## The QR code
+
+`lib/shared/qr-art.ts` draws every Milk & Henny code: tickets, emails, prints and the wall. Pass
+`round` for the sticker. The two-factor setup code stays plain.
+
+## Presents
+
+`/present` opens Stripe for £1 to £500. It issues nothing. The webhook recognises these by
+`metadata.kind = birthday-present` and ignores them; refund one from Stripe. Without Stripe keys the
+buttons and the line in the email are left out.

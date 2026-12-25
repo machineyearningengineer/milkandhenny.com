@@ -50,6 +50,7 @@ export function TicketPage({
   previewIdentityControls,
   embedded = false,
   attendeeIdentity,
+  invitationHref,
 }: {
   ticket: TicketPageTicket;
   event: TicketHolderEvent;
@@ -70,6 +71,8 @@ export function TicketPage({
   previewIdentityControls?: ReactNode;
   embedded?: boolean;
   attendeeIdentity?: AttendeeTicketIdentity;
+  /** Back into the invitation this guest answered, for their +1 and their clip. */
+  invitationHref?: string;
 }) {
   const { dataUrl: qr, failed } = useQrCode(qrPayload, 512);
   const eventCancelled = event.status === "cancelled";
@@ -294,6 +297,7 @@ export function TicketPage({
             </dt>
             <dd className="font-serif text-sm text-foreground leading-relaxed">
               {event.venueName && <span className="block">{event.venueName}</span>}
+              {!event.venueName && !event.address && (event.area ?? "London")}
               <AddressLink
                 address={event.address}
                 venueName={event.venueName}
@@ -388,6 +392,14 @@ export function TicketPage({
             >
               add to calendar
             </a>
+            {invitationHref && !invalid && (
+              <a
+                href={invitationHref}
+                className="inline-flex min-h-11 items-center font-mono text-xs theme-muted hover:text-foreground transition-colors underline"
+              >
+                bring a +1, or make a clip
+              </a>
+            )}
             {!preview && !isManagerTicket && (
               <ShareTicketButton
                 ticketId={ticketReference}

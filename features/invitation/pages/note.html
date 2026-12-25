@@ -1,0 +1,25 @@
+<!doctype html>
+<html lang="en-GB">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover" />
+    <title>Say something — Milk &amp; Henny</title>
+    <meta name="robots" content="noindex,nofollow" />
+    <link rel="stylesheet" href="/invitation/note.css?v={{v}}" />
+  </head>
+  <body>
+    <main>
+      <p class="mk">milk &amp; henny</p>
+      <h1 id="h" tabindex="-1">{{title}}</h1>
+      <form id="f" novalidate {{state}}>
+        <label for="b">It goes up on the wall</label>
+        <textarea id="b" rows="3" maxlength="{{max}}" enterkeyhint="done"></textarea>
+        <label for="n">Your name</label>
+        <input id="n" maxlength="24" autocomplete="given-name" enterkeyhint="send" />
+        <p id="e" role="alert"></p>
+        <button>Put it up</button>
+      </form>
+    </main>
+    <script src="/invitation/note.js?v={{v}}"></script>
+  </body>
+</html>

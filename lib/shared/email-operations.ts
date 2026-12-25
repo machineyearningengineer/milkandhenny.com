@@ -52,6 +52,7 @@ export const EMAIL_KINDS = [
   "pitch-published",
   "pitch-recovery",
   "pitch-reminder",
+  "invitation",
 ] as const;
 export type EmailKind = (typeof EMAIL_KINDS)[number];
 

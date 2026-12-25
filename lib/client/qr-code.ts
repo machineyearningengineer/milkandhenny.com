@@ -1,18 +1,14 @@
 export interface QrCodeOptions {
   width: number;
-  margin?: number;
 }
 
-type QrCodeModule = typeof import("qrcode");
+type QrArtModule = typeof import("@/lib/shared/qr-art");
 
-let qrCodeModule: Promise<QrCodeModule> | null = null;
+let qrArtModule: Promise<QrArtModule> | null = null;
 
-function loadQrCode() {
-  qrCodeModule ??= import("qrcode");
-  return qrCodeModule;
-}
-
+/** The code as an SVG data URL. The generator loads with the first code anyone asks for. */
 export async function generateQrCode(value: string, options: QrCodeOptions): Promise<string> {
-  const module = await loadQrCode();
-  return module.default.toDataURL(value, { margin: options.margin ?? 1, width: options.width });
+  qrArtModule ??= import("@/lib/shared/qr-art");
+  const { qrArtSvg, svgDataUrl } = await qrArtModule;
+  return svgDataUrl(qrArtSvg(value, { size: options.width }));
 }

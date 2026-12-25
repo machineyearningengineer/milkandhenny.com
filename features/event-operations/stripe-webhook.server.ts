@@ -24,6 +24,7 @@ import {
 import { log } from "@/lib/platform/logger.server";
 import { retrievePaymentMetadata } from "@/lib/platform/payment-provider-context.server";
 import { constructWebhookEvent } from "@/lib/platform/stripe.server";
+import { isPresentPayment } from "./present.server";
 import { recordWaitlistConversionForCheckout } from "./waitlist-conversion.server";
 
 export type StripeWebhookEvent = ReturnType<typeof constructWebhookEvent>;
@@ -33,6 +34,11 @@ export async function handleStripeWebhookEvent(
   event: StripeWebhookEvent,
   origin: string,
 ): Promise<void> {
+  // A present buys nothing, so there is no order to fulfil, expire or cancel.
+  if (isPresentPayment(event.data.object)) {
+    log.info("stripe.webhook", "Present payment event", { type: event.type });
+    return;
+  }
   switch (event.type) {
     case "checkout.session.completed":
     case "checkout.session.async_payment_succeeded": {

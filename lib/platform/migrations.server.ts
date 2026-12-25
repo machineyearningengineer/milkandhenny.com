@@ -5117,6 +5117,82 @@ const MIGRATIONS: Migration[] = [
     `,
   },
   {
+    id: "0123_invitation_replies",
+    sql: `
+      -- One row per event that has a playable invitation. wall_token opens the
+      -- signature wall; replacing it closes every wall that used the old one.
+      create table invitations (
+        event_slug text primary key references events (slug) on update cascade on delete cascade,
+        takeover   boolean not null default false,
+        approval   boolean not null default true,
+        wall_token text unique check (wall_token ~ '^wal_[A-Za-z0-9_-]{26,}$'),
+        note_token text unique check (note_token ~ '^nte_[A-Za-z0-9_-]{16,}$'),
+        words      text check (char_length(words) <= 4000),
+        updated_at timestamptz not null default now()
+      );
+
+      -- Someone who has answered but does not hold a ticket: waiting for a yes, or
+      -- turned down. 'in' keeps the row that a ticket was issued from.
+      create table invitation_requests (
+        id         uuid primary key default gen_random_uuid(),
+        event_slug text not null references events (slug) on update cascade on delete cascade,
+        email      text not null check (char_length(email) between 3 and 254),
+        name       text not null check (char_length(name) between 1 and 120),
+        phone      text check (char_length(phone) between 6 and 32),
+        design     text not null check (design in ('letter', 'film', 'player', 'ring', 'cloth')),
+        signature  jsonb not null,
+        status     text not null default 'waiting' check (status in ('waiting', 'in', 'out')),
+        decided_at timestamptz,
+        created_at timestamptz not null default now(),
+        unique (event_slug, email)
+      );
+
+      -- What guests type for the screen at the party.
+      create table invitation_notes (
+        id         uuid primary key default gen_random_uuid(),
+        event_slug text not null references events (slug) on update cascade on delete cascade,
+        name       text not null check (char_length(name) between 1 and 24),
+        body       text not null check (char_length(body) between 1 and 90),
+        hidden_at  timestamptz,
+        created_at timestamptz not null default now()
+      );
+      create index invitation_notes_event_idx on invitation_notes (event_slug, created_at desc);
+
+      -- id is what the wall sees. ticket_id is a bearer credential and stays server-side.
+      create table invitation_replies (
+        id         uuid primary key default gen_random_uuid(),
+        ticket_id  text not null unique references tickets (id) on delete cascade,
+        event_slug text not null references events (slug) on update cascade on delete cascade,
+        order_id   text not null,
+        design     text not null check (design in ('letter', 'film', 'player', 'ring', 'cloth')),
+        signature  jsonb not null,
+        phone      text check (char_length(phone) between 6 and 32),
+        hidden_at  timestamptz,
+        created_at timestamptz not null default now()
+      );
+      create index invitation_replies_event_idx on invitation_replies (event_slug, created_at);
+      create index invitation_replies_order_idx on invitation_replies (order_id);
+
+      create table invitation_plus_ones (
+        ticket_id   text primary key references tickets (id) on delete cascade,
+        guest_name  text not null check (char_length(guest_name) between 1 and 120),
+        guest_email text not null,
+        created_at  timestamptz not null default now()
+      );
+
+      alter table email_outbox drop constraint if exists email_outbox_kind_check;
+      alter table email_outbox add constraint email_outbox_kind_check check (kind in (
+        'ticket-issued','ticket-resend','ticket-refund','ticket-exchange',
+        'ticket-exchange-payment','attendee-access','ticket-assignment',
+        'ticket-transfer','ticket-return','event-team','staff-access','admin-access',
+        'security-notice','operations-alert','operations-digest','event-broadcast',
+        'communication','communication-stage','communication-test','waitlist-confirmation',
+        'waitlist-availability','pitch-welcome','pitch-published','pitch-recovery',
+        'pitch-reminder','invitation'
+      ));
+    `,
+  },
+  {
     id: "0124_lineup_board",
     sql: `
       -- The Shiny Shokoto line-up and song board. Times are minutes after midnight at the start of

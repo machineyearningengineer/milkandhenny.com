@@ -1,0 +1,176 @@
+<!doctype html>
+<html lang="en-GB">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover" />
+    <meta name="theme-color" content="#120d0a" />
+    {{head}}
+    <link rel="stylesheet" href="/invitation/letter.css?v={{v}}" />
+  </head>
+  <body>
+    {{noscript}}
+    <div class="ph" id="p"></div>
+    <template id="letter-markup">
+      <canvas class="bg" aria-hidden="true"></canvas>
+      <div class="brand mono">milk &amp; henny</div>
+      <div class="scene">
+        <div class="float">
+          <div class="env">
+            <div class="lay inside"></div>
+            <i class="lay ed" style="--z: -1px"></i><i class="lay ed" style="--z: -2px"></i
+            ><i class="lay ed" style="--z: -3px"></i><i class="lay ed" style="--z: -4px"></i
+            ><i class="lay ed" style="--z: -5px"></i>
+            <div class="note"></div>
+            <div class="lay pocket">
+              <i class="l"></i><i class="r"></i><i class="b"></i><canvas></canvas>
+            </div>
+            <div class="flap">
+              <i class="sh"></i><i class="o"><canvas></canvas></i><i class="n"></i
+              ><canvas class="hw"></canvas>
+            </div>
+            <button class="lay seal" aria-label="Hold to break the seal"><canvas></canvas></button>
+            <div class="lay front">
+              <canvas class="ff" aria-hidden="true"></canvas>
+              <div class="to">You</div>
+              <span class="dare" role="status"></span
+              ><button class="stamp" aria-label="A stamp with Abel's face on it">
+                <b><span class="head"></span></b>
+              </button>
+            </div>
+          </div>
+        </div>
+      </div>
+      <div class="cap" aria-live="polite">
+        <p></p>
+        <span class="mono"></span>
+      </div>
+      <button class="skip mono">take me to the site</button>
+      <section class="sheet letter" inert>
+        <div class="in">
+          <svg class="crown" viewBox="0 0 300 64" aria-hidden="true"></svg>
+          <p class="ln host">Abel</p>
+          <p class="ln req">
+            requests the pleasure of your company<br />and your shiniest trousers
+          </p>
+          <h2 class="vh">We go again</h2>
+          <svg class="ttl" viewBox="0 0 364 132" aria-hidden="true">
+            <text
+              x="180"
+              y="82"
+              text-anchor="middle"
+              textLength="298"
+              lengthAdjust="spacingAndGlyphs"
+            >
+              We go again
+            </text>
+          </svg>
+          <p class="ln">
+            Last January about 400 of you turned up to outdress me. A few of you actually did. I'm
+            still not over it.
+          </p>
+          <svg class="tail" viewBox="0 0 300 40" aria-hidden="true"></svg>
+          <p class="ln this">The theme is</p>
+          <p class="foil">Shiny Shokoto</p>
+          <p class="ln">
+            Wear one properly shiny thing and be ready to dance. Otherwise you're not coming in.
+          </p>
+          <p class="ln aside">Trousers, a shirt, boots. Earrings don't count.</p>
+          <p class="ln when">Friday 22 January<br />London</p>
+          <p class="ln">
+            The room only holds so many, so tell me you want to come and I'll email you if there's
+            space.
+          </p>
+          <p class="ln aside">It's free. Spend it on the outfit.</p>
+          <div class="ln sig">
+            Abel<svg class="sw" viewBox="0 0 180 34" aria-hidden="true"></svg>
+          </div>
+          <div class="acts">
+            <svg class="more" viewBox="0 0 40 18" aria-hidden="true">
+              <path d="M3 4C10 6 16 10 20 15C24 10 30 6 37 4" /></svg
+            ><button class="go yes"><span>Involve me</span></button>
+          </div>
+          <button class="no nah">Not this year</button>
+        </div>
+      </section>
+      <section class="sheet reply" inert>
+        <div class="in">
+          <button class="no bk">Back</button>
+          <h2 class="ask who">Who's this?</h2>
+          <form class="form" novalidate>
+            <label><span>Full name</span><input name="n" autocomplete="name" /></label>
+            <label
+              ><span>Email, so I can tell you</span
+              ><input name="e" type="email" inputmode="email" autocomplete="email"
+            /></label>
+            <label
+              ><span>Number, if you want texts</span><input name="t" type="tel" autocomplete="tel"
+            /></label>
+            <label class="ck"
+              ><input type="checkbox" name="s" /><span
+                >I'll wear something shiny and I will dance.</span
+              ></label
+            >
+            <label class="ck"
+              ><input type="checkbox" name="m" /><span>Invite me to the next one too.</span></label
+            >
+            <p class="err" role="alert"></p>
+            <button class="go"><span>Now sign it</span></button>
+          </form>
+        </div>
+      </section>
+      <section class="sheet sign" inert>
+        <div class="in">
+          <button class="no bk2">Back</button>
+          <div class="padw">
+            <h2 class="ask hint">Sign here</h2>
+            <canvas
+              class="pad"
+              role="img"
+              aria-label="Signature pad. Draw with a finger or mouse, or use the type it button."
+            ></canvas>
+          </div>
+          <p class="keep">It goes up on the wall at the party, so do your best one.</p>
+          <div class="tools">
+            <button class="no clr">Start again</button
+            ><button class="no typ">Type it instead</button>
+          </div>
+          <p class="err" role="alert"></p>
+          <button class="go sealit" disabled><span>Seal it</span></button>
+        </div>
+      </section>
+      <div class="press">
+        <div class="card"><canvas class="sg1"></canvas></div>
+        <canvas class="wax"></canvas>
+      </div>
+      <section class="done" inert>
+        <canvas class="tr" aria-label="Empty gold trousers, dancing"></canvas>
+        <div class="txt">
+          <canvas class="sg2" role="img" aria-label="Your signature"></canvas>
+          <h2></h2>
+          <p></p>
+          <button class="go share"><span>Add a +1</span></button>
+        </div>
+      </section>
+      <button class="mono mute gone" aria-pressed="true">sound on</button>
+      <section class="plus" inert role="dialog" aria-label="Add a plus one">
+        <form class="form" novalidate>
+          <label><span>Their name</span><input name="pn" autocomplete="off" /></label
+          ><label
+            ><span>Their email</span
+            ><input name="pe" type="email" inputmode="email" autocomplete="off"
+          /></label>
+          <p class="err" role="alert"></p>
+          <button class="go"><span>Send their invite</span></button
+          ><button type="button" class="no nvm">Never mind</button>
+        </form>
+      </section>
+      <div class="shield" hidden></div>
+    </template>
+    {{config}}
+    <script src="/invitation/live.js?v={{v}}"></script>
+    <script src="/invitation/dance.js?v={{v}}"></script>
+    <script src="/invitation/after.js?v={{v}}"></script>
+    <script src="/invitation/head.js?v={{v}}"></script>
+    <script src="/invitation/letter.js?v={{v}}"></script>
+  </body>
+</html>

@@ -24,6 +24,8 @@ import {
   readManagedTicketOrders,
   rememberManagedTicketOrder,
 } from "@/features/tickets/order-cookie.server";
+import { replyForTicket } from "@/features/invitation/store.server";
+import { INVITATION_PATH } from "@/features/invitation/types";
 import { resolveTicketOrderAccess } from "@/features/tickets/order-access";
 import { buildTicketQrPayload } from "@/features/tickets/qr.server";
 import { TicketsService } from "@/features/tickets/tickets-service.server";
@@ -57,6 +59,7 @@ export type TicketPageResult =
       };
       preview?: true;
       attendeeIdentity?: AttendeeTicketIdentity;
+      invitationHref?: string;
     };
 
 export const getTicketPageFn = createServerFn({ method: "GET" })
@@ -126,10 +129,11 @@ export const getTicketPageFn = createServerFn({ method: "GET" })
       if (isPrimaryTicket) rememberManagedTicketOrder(ticket.orderId);
     }
 
-    const [album, checkpoints, participant] = await Promise.all([
+    const [album, checkpoints, participant, invitation] = await Promise.all([
       getEventAlbumView(event.slug),
       listCheckpoints(event.slug),
       participantForTicket(ticket.id),
+      data.preview ? null : replyForTicket(ticket.id).catch(() => null),
     ]);
     const attendeeIdentity = data.preview
       ? undefined
@@ -176,5 +180,8 @@ export const getTicketPageFn = createServerFn({ method: "GET" })
         : undefined,
       preview: data.preview ? true : undefined,
       attendeeIdentity,
+      invitationHref: invitation
+        ? `${INVITATION_PATH}?ticket=${encodeURIComponent(publicTicketId)}`
+        : undefined,
     };
   });
