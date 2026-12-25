@@ -1149,6 +1149,21 @@ export async function requestTransferredTicketReturn(input: {
   }
 }
 
+/**
+ * Close a confirmed return whose refund never began. The consent link is spent
+ * by then, so an open request would block every later one. A refund that did
+ * begin has already moved the request on from `confirmed`.
+ */
+async function closeUnstartedReturn(requestId: string): Promise<void> {
+  await query(
+    `update ticket_return_requests
+        set status = 'failed',resolved_at = now(),updated_at = now(),
+            resolution_reason = 'refund-not-started'
+      where id = $1 and status = 'confirmed'`,
+    [requestId],
+  );
+}
+
 export async function acceptRefundConsent(token: string): Promise<
   TicketOperationResult<{
     state: "succeeded" | "pending";
@@ -1158,6 +1173,7 @@ export async function acceptRefundConsent(token: string): Promise<
     mfaRequired: boolean;
   }>
 > {
+  let confirmedRequestId: string | undefined;
   try {
     const consumed = await consumeActionLink(token, async (client, link) => {
       if (link.purpose !== "refund-consent")
@@ -1198,6 +1214,7 @@ export async function acceptRefundConsent(token: string): Promise<
       };
     });
     if (!consumed.ok) return consumed;
+    confirmedRequestId = consumed.value.requestId;
     const authentication = await establishEmailAuthenticatedSession({
       personId: consumed.value.personId,
       verifiedEmailHash: consumed.value.verifiedEmailHash,
@@ -1209,6 +1226,7 @@ export async function acceptRefundConsent(token: string): Promise<
       actorId: consumed.value.personId,
       returnRequestId: consumed.value.requestId,
     });
+    if (!refunded.ok) await closeUnstartedReturn(confirmedRequestId);
     await sendReturnLifecycle({
       requestId: consumed.value.requestId,
       state: refunded.ok ? "confirmed" : "failed",
@@ -1220,6 +1238,7 @@ export async function acceptRefundConsent(token: string): Promise<
     });
     return refunded.ok ? { ok: true, value: { ...refunded.value, ...authentication } } : refunded;
   } catch (error) {
+    if (confirmedRequestId) await closeUnstartedReturn(confirmedRequestId).catch(() => undefined);
     return error instanceof TicketOperationError
       ? { ok: false, status: error.status, error: error.message }
       : { ok: false, status: 503, error: "Refund consent could not be completed" };

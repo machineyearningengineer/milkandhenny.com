@@ -240,7 +240,7 @@ async function handlePOST(request: Request, slug: string) {
           Effect.gen(function* () {
             const operations = yield* EventOperationsService;
             return yield* operations.refundTicket({
-              ticketId,
+              ticketId: ticket.id,
               reason: "admin",
               actorId: auth.actorId ?? "root-owner",
             });
