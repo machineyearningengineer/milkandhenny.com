@@ -171,6 +171,46 @@ button {
   letter-spacing: -0.06em;
   pointer-events: none;
 }
+/* the WhatsApp link shares the row below; while they wait it stands there alone */
+.wa.aft {
+  color: inherit;
+  font-size: 15px;
+  min-height: 44px;
+  text-decoration: underline;
+  text-underline-offset: 4px;
+  text-decoration-thickness: 1px;
+}
+.after:has(.wa) button span,
+.after .wa i {
+  display: none;
+}
+.after .wa span {
+  display: inline;
+}
+@media (max-width: 359px) {
+  .after.pl:has(.wa) {
+    gap: 0 12px;
+  }
+  .after.pl:has(.wa) > * {
+    font-size: 13px;
+  }
+}
+.wa.solo {
+  position: absolute;
+  z-index: 2;
+  left: 50%;
+  bottom: calc(14px + var(--sb));
+  transform: translateX(-50%);
+  height: 52px;
+  padding: 0 22px;
+  border-radius: 3px;
+  white-space: nowrap;
+  letter-spacing: -0.03em;
+  background: #0c0d10;
+  color: #fff;
+  font-size: 17px;
+  font-weight: 700;
+}
 .after.pl {
   position: absolute;
   left: 50%;

@@ -3,6 +3,7 @@ import { createFileRoute } from "@tanstack/react-router";
 import { answerInvitation } from "@/features/event-operations/invitation-reply.server";
 import { cleanName, failed, readRecord, tooMany } from "@/features/invitation/request.server";
 import { isInvitationDesign, parseInstagram, parseSignature } from "@/features/invitation/types";
+import { whatsappGroupUrl } from "@/features/invitation/whatsapp.server";
 import { apiErrorFromRequest } from "@/lib/platform/api-error";
 import { getBaseUrlForRequest } from "@/lib/shared/config";
 import { assessEmailAddress } from "@/lib/shared/email-address";
@@ -54,16 +55,17 @@ async function handlePOST(request: Request) {
       { origin: getBaseUrlForRequest(request), signal: request.signal },
     );
     if (!result.ok) return failed(result.status, result.error);
+    const whatsapp = whatsappGroupUrl();
     if ("waiting" in result) {
       return Response.json(
-        { waiting: true, emailed: result.emailed },
+        { waiting: true, emailed: result.emailed, whatsapp },
         { headers: { "Cache-Control": "private, no-store" } },
       );
     }
     return Response.json(
       result.already
-        ? { already: true, emailed: result.emailed }
-        : { already: false, emailed: result.emailed, ticket: result.ticketId },
+        ? { already: true, emailed: result.emailed, whatsapp }
+        : { already: false, emailed: result.emailed, ticket: result.ticketId, whatsapp },
       { headers: { "Cache-Control": "private, no-store" } },
     );
   } catch (error) {

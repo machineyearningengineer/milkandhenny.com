@@ -53,6 +53,10 @@ with the site's normal transfer.
 - `?design=ring` shows one without dealing it. `?ticket=…` reopens a guest's own, already signed.
 - A second reply from the same email sends the first ticket again. The page never shows that ticket.
 - Instagram is optional and only admins see it: it links to their profile beside each name in the admin.
+- `INVITATION_WHATSAPP_URL` is the group's join link. It shows once somebody has answered, waiting or
+  not, and in the ticket email, so don't put the address in the group. This repository is public:
+  keep the link in the web service's variables. Unset, the button is left out. If it leaks, reset it
+  in WhatsApp and change the variable.
 - A guest has one +1. The +1 gets an email, signs for themselves, and is let in like anyone else.
 - The clip is made in the browser. Nothing is uploaded.
 - A fault in the invitation falls back to the ordinary homepage.

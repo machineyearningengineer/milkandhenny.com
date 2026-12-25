@@ -85,6 +85,10 @@ test("a guest who has to be let in is told so, with no ticket", async ({ page })
   expect(ticket).toBeUndefined();
   await expect(page.getByRole("heading", { name: "I've got you down, Tobi." })).toBeVisible();
   await expect(page.getByText(/when I accept your RSVP/i)).toBeVisible();
+  await expect(page.getByRole("link", { name: "Join the WhatsApp" })).toHaveAttribute(
+    "href",
+    "https://chat.whatsapp.com/PlaywrightGroup",
+  );
   await pool.query("update invitations set approval = false where event_slug = $1", [SLUG]);
 });
 

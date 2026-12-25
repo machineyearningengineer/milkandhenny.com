@@ -570,3 +570,14 @@ section:not(.fly) .tick i {
   grid-column: 1 / -1;
   margin: 4px 0 0;
 }
+
+#in .pair {
+  gap: 24px;
+}
+#in.plus .pair {
+  display: none;
+}
+#in .wa {
+  color: inherit;
+  text-transform: lowercase;
+}

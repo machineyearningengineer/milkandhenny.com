@@ -1959,3 +1959,12 @@ body {
     margin: 6px 0;
   }
 }
+
+.done .pair {
+  justify-content: center;
+}
+.done .pair > .go {
+  flex: 0 1 236px;
+  min-width: 0;
+  padding: 0 14px;
+}

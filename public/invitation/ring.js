@@ -1497,6 +1497,7 @@
       plus = "";
       pf.hidden = true;
       $("#add").hidden = !live.canBring();
+      live.whatsapp($("#add"), "yes");
       const say = $("#in .say");
       say.textContent = live.ticketLine((say.dataset.usual ??= say.textContent));
       sec.classList.remove("plus");

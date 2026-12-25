@@ -146,6 +146,26 @@ describeWithDatabase("invitation (postgres)", () => {
     });
   });
 
+  it("puts the WhatsApp link in the ticket email and on a guest's own page, nowhere else", async () => {
+    const group = "https://chat.whatsapp.com/TestGroup123";
+    vi.stubEnv("INVITATION_WHATSAPP_URL", group);
+    try {
+      await seed();
+      const ticket = await signIn();
+      expect(sendEmail.mock.calls[0][0].html).toContain(`href="${group}"`);
+      expect(sendEmail.mock.calls[0][0].text).toContain(group);
+      const body = async (path: string) => (await invitationDocument(page(path)))?.text();
+      expect(await body(`/shiny-shokoto?ticket=${ticket}`)).toContain(group);
+      expect(await body("/shiny-shokoto")).not.toContain("chat.whatsapp.com");
+
+      vi.stubEnv("INVITATION_WHATSAPP_URL", "javascript:alert(1)");
+      await signIn("tobi@example.com", "Tobi B");
+      expect(sendEmail.mock.calls[1][0].html).not.toContain("WhatsApp");
+    } finally {
+      vi.unstubAllEnvs();
+    }
+  });
+
   it("sends the ticket again for the same email without naming it or adding another", async () => {
     await seed();
     await signIn();

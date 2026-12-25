@@ -25,6 +25,7 @@ import {
   type InvitationDesign,
   type InvitationSignature,
 } from "./types";
+import { whatsappGroupUrl } from "./whatsapp.server";
 
 const PAGES: Record<InvitationDesign, string> = { letter, film, player, ring, cloth };
 
@@ -39,6 +40,7 @@ type Guest = {
   ticket: string;
   signature: InvitationSignature;
   plusOne: string | null;
+  whatsapp?: string;
 };
 
 type InvitationConfig = {
@@ -108,6 +110,7 @@ async function readGuest(reference: string) {
     ticket: ticket.accessReference ?? ticket.id,
     signature: reply.signature,
     plusOne: await plusOneFor(ticket.id),
+    whatsapp: whatsappGroupUrl(),
   };
   return { design: reply.design, guest };
 }
