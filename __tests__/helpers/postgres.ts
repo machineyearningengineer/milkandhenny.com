@@ -72,8 +72,10 @@ export async function applySchema(): Promise<void> {
 /** Fast per-test cleanup that keeps the schema in place. */
 export async function truncateAll(): Promise<void> {
   const { query } = await import("@/lib/platform/postgres.server");
+  // A test's email can still be sending. That locks email_outbox before
+  // email_suppressions, so this must too or the two can deadlock.
   await query(
-    `truncate application_scheduled_jobs, email_delivery_events, email_suppressions, email_outbox, communication_links, survey_responses, survey_invitations, surveys, poll_votes, polls, pitch_decks,
+    `truncate application_scheduled_jobs, email_outbox, email_delivery_events, email_suppressions, communication_links, survey_responses, survey_invitations, surveys, poll_votes, polls, pitch_decks,
               attendee_credit_claim_links, attendee_credit_grants, attendee_credit_campaigns,
               event_waitlist_inventory, event_waitlist_entries, checkout_sessions, tickets,
               ticket_types, events restart identity cascade`,
