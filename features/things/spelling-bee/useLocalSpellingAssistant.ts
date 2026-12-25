@@ -232,7 +232,19 @@ export function useLocalSpellingAssistant() {
     setMessage(`Getting spoken-letter following ready—${estimatedWhisperDownload()}.`);
     const worker = new Worker(new URL("./whisper.worker.ts", import.meta.url), { type: "module" });
     workerRef.current = worker;
+    // A failed worker cannot be used again, so let go of it and let “try again” start a new one.
+    const fail = (error: string) => {
+      if (workerRef.current !== worker) return;
+      stop();
+      worker.terminate();
+      workerRef.current = null;
+      setBackend(null);
+      setProgress(0);
+      setStatus("error");
+      setMessage(error);
+    };
     worker.onmessage = (event: MessageEvent<WorkerEvent>) => {
+      if (workerRef.current !== worker) return;
       const data = event.data;
       if (data.type === "progress") {
         const next = data.progress?.progress;
@@ -248,9 +260,7 @@ export function useLocalSpellingAssistant() {
         return;
       }
       if (data.type === "error") {
-        busyRef.current = false;
-        setStatus("error");
-        setMessage(data.error ?? "Spoken-letter following could not start.");
+        fail(data.error ?? "Spoken-letter following could not start.");
         return;
       }
       busyRef.current = false;
@@ -259,14 +269,11 @@ export function useLocalSpellingAssistant() {
       transcriptRef.current = `${transcriptRef.current} ${text}`.trim();
       setMatch(matchSpellingTranscript(transcriptRef.current, targetRef.current));
     };
-    worker.onerror = () => {
-      setStatus("error");
-      setMessage("Spoken-letter following could not start.");
-    };
+    worker.onerror = () => fail("Spoken-letter following could not start.");
     // Worker.postMessage has no targetOrigin argument.
     // oxlint-disable-next-line unicorn/require-post-message-target-origin
     worker.postMessage({ type: "load" });
-  }, []);
+  }, [stop]);
 
   const enable = useCallback(async () => {
     const Constructor = recognitionConstructor();
@@ -487,10 +494,13 @@ export function useLocalSpellingAssistant() {
 
   const retry = useCallback(() => {
     stop();
-    if (!backend) return;
+    if (!backend) {
+      loadWhisper();
+      return;
+    }
     setStatus("ready");
     setMessage("Ready to listen again.");
-  }, [backend, stop]);
+  }, [backend, loadWhisper, stop]);
 
   useEffect(
     () => () => {
