@@ -3,11 +3,13 @@ import { afterAll, beforeAll, beforeEach, expect, it, vi } from "vitest";
 import {
   deleteAlbumManifest,
   listAlbumManifests,
+  listAlbumSummaries,
   readAlbumManifest,
   writeAlbumManifest,
 } from "@/features/media/album-repository.server";
 import { AlbumWriteConflictError } from "@/features/media/album-postgres.server";
 import type { Photo } from "@/features/media/albums";
+import { getAlbumSummaries, getAllAlbums } from "@/features/media/albums.server";
 import { query } from "@/lib/platform/postgres.server";
 import { applySchema, closeDatabase, describeWithDatabase } from "../helpers/postgres";
 
@@ -55,6 +57,45 @@ describeWithDatabase("Postgres album manifests", () => {
     expect(await listAlbumManifests()).toEqual([published]);
     await deleteAlbumManifest("jazz-night");
     expect(await readAlbumManifest("jazz-night")).toBeNull();
+  });
+
+  it("summarises published albums with their cover and photo count only", async () => {
+    const album = { slug: "a-night", title: "A Night", date: "2026-08-24" };
+    const cover = { ...photo, id: "photo-2", focalPoint: "top" as const };
+    await writeAlbumManifest({
+      ...album,
+      photos: [photo, cover],
+      cover: cover.id,
+      status: "published",
+    });
+    await writeAlbumManifest({
+      ...album,
+      slug: "b-draft",
+      photos: [photo],
+      cover: photo.id,
+      status: "draft",
+    });
+    expect(await listAlbumSummaries()).toEqual([{ ...album, photoCount: 2, cover }]);
+  });
+
+  it("lists album summaries in the same order as the full albums", async () => {
+    for (const [slug, date] of [
+      ["c-same-day", "2026-08-24"],
+      ["a-same-day", "2026-08-24"],
+      ["b-oldest", "2025-01-02"],
+      ["d-newest", "2026-09-01"],
+    ])
+      await writeAlbumManifest({
+        slug,
+        title: slug,
+        date,
+        photos: [photo],
+        cover: photo.id,
+        status: "published",
+      });
+    const summaries = (await getAlbumSummaries()).map(({ slug }) => slug);
+    expect(summaries).toEqual(["d-newest", "a-same-day", "c-same-day", "b-oldest"]);
+    expect(summaries).toEqual((await getAllAlbums()).map(({ slug }) => slug));
   });
 
   it("rejects stale edits and two concurrent creates of one slug", async () => {

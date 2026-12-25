@@ -7,7 +7,7 @@ import {
 import { query, transaction } from "@/lib/platform/postgres.server";
 import { privatePhotoKeys, publicObjectMetadata, publicPhotoKeys } from "./album-object-keys";
 import { enqueueMediaObjectOperation } from "./object-operations.server";
-import type { Album, Photo } from "./albums";
+import type { Album, AlbumSummary, Photo } from "./albums";
 
 type AlbumRow = {
   slug: string;
@@ -37,12 +37,15 @@ type AlbumRow = {
 /** Long enough for a slow but healthy group; other edits to the album wait until it ends. */
 const ALBUM_STORE_TIMEOUT_MS = 60_000;
 
-const SELECT_ALBUMS = `
-  select a.slug, a.title, a.album_date::text, a.description, a.cover_photo_id,
+const ALBUM_COLUMNS = `
+         a.slug, a.title, a.album_date::text, a.description, a.cover_photo_id,
          a.status, a.updated_at, a.revision,
          p.photo_id, p.position, p.width, p.height, p.version, p.widths,
          p.placeholder, p.title as photo_title, p.alt, p.caption, p.size_bytes,
-         p.taken_at, p.focal_point, p.auto_focal
+         p.taken_at, p.focal_point, p.auto_focal`;
+
+const SELECT_ALBUMS = `
+  select ${ALBUM_COLUMNS}
     from gallery_albums a
     left join gallery_album_photos p on p.album_slug = a.slug
 `;
@@ -158,6 +161,27 @@ async function storeUnderAlbumLock(
     // A dropped connection can report more than one error, so a dead client keeps its listener.
     if (!connection.signal.aborted) client.off("error", onError);
   }
+}
+
+/** Published, non-empty albums with only their cover photo loaded. */
+export async function listPostgresAlbumSummaries(): Promise<AlbumSummary[]> {
+  const rows = await query<AlbumRow & { photo_count: number }>(
+    `select ${ALBUM_COLUMNS}, counts.photo_count
+       from gallery_albums a
+       join (select album_slug, count(*)::integer as photo_count
+               from gallery_album_photos group by album_slug) counts on counts.album_slug = a.slug
+       left join gallery_album_photos p
+         on p.album_slug = a.slug and p.photo_id = a.cover_photo_id
+      where a.status = 'published'
+      order by a.slug`,
+  );
+  return rows.map((row) => ({
+    slug: row.slug,
+    title: row.title,
+    date: row.album_date,
+    photoCount: row.photo_count,
+    cover: albumsFromRows([row])[0]?.photos[0],
+  }));
 }
 
 export async function writePostgresAlbum(

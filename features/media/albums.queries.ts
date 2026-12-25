@@ -1,9 +1,9 @@
 import { queryOptions } from "@tanstack/react-query";
-import { getAlbumPageFn, getAlbumsPageFn } from "./albums.functions";
+import { getAlbumPageFn, getAlbumSummariesPageFn } from "./albums.functions";
 
 export const albumsPageQuery = queryOptions({
   queryKey: ["albums", "public", "index"] as const,
-  queryFn: () => getAlbumsPageFn(),
+  queryFn: () => getAlbumSummariesPageFn(),
   staleTime: 15_000,
 });
 
