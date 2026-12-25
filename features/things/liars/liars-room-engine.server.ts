@@ -187,6 +187,8 @@ export interface LiarsGameState {
   lineup: LiarsLineup;
   /** Set once a host edits it, so joins stop reflowing it back to the standard one. */
   lineupCustom: boolean;
+  /** How many imposters the host chose. Absent means the usual number for however many join. */
+  imposterCount?: number;
   toggles: LiarsToggles;
   timings: LiarsTimings;
   players: PlayerState[];
@@ -1458,6 +1460,7 @@ export async function createLiarsRoom(input: {
   roomMode: LiarsRoomMode;
   toggles?: Partial<LiarsToggles>;
   timings?: Partial<LiarsTimings>;
+  imposterCount?: number;
   managed?: boolean;
   officialResultChannelId?: string;
 }): Promise<LiarsRoomCredentials> {
@@ -1488,8 +1491,13 @@ export async function createLiarsRoom(input: {
     reportAt: null,
     pausedAt: null,
     lastActiveAt: Date.now(),
-    lineup: liarsDefaultLineup(input.mode, LIARS_PLAYER_LIMITS[input.mode].min),
+    lineup: liarsDefaultLineup(
+      input.mode,
+      LIARS_PLAYER_LIMITS[input.mode].min,
+      input.imposterCount,
+    ),
     lineupCustom: false,
+    imposterCount: input.imposterCount,
     toggles,
     timings: { ...liarsDefaultTimings(input.roomMode), ...input.timings },
     players: [],
@@ -1620,7 +1628,7 @@ export async function joinLiarsRoom(input: {
         if (!room.lineupCustom || liarsLineupTotal(room.lineup) !== room.players.length) {
           room.lineup = room.toggles.firstGame
             ? liarsFirstGameLineup(room.mode, room.players.length)
-            : liarsDefaultLineup(room.mode, room.players.length);
+            : liarsDefaultLineup(room.mode, room.players.length, room.imposterCount);
           room.lineupCustom = false;
         }
         const nextReceipt: JoinReceipt = {
@@ -1717,7 +1725,7 @@ export async function joinLiarsRoom(input: {
     if (!room.lineupCustom || liarsLineupTotal(room.lineup) !== room.players.length) {
       room.lineup = room.toggles.firstGame
         ? liarsFirstGameLineup(room.mode, room.players.length)
-        : liarsDefaultLineup(room.mode, room.players.length);
+        : liarsDefaultLineup(room.mode, room.players.length, room.imposterCount);
       room.lineupCustom = false;
     }
 
@@ -1922,13 +1930,14 @@ export async function applyLiarsHostAction(
             if (action.toggles.firstGame !== undefined)
               room.lineup = action.toggles.firstGame
                 ? liarsFirstGameLineup(room.mode, room.players.length)
-                : liarsDefaultLineup(room.mode, room.players.length);
+                : liarsDefaultLineup(room.mode, room.players.length, room.imposterCount);
           }
           if (action.timings) room.timings = { ...room.timings, ...action.timings };
           if (action.resetLineup) {
+            room.imposterCount = undefined;
             room.lineup = room.toggles.firstGame
               ? liarsFirstGameLineup(room.mode, room.players.length)
-              : liarsDefaultLineup(room.mode, room.players.length);
+              : liarsDefaultLineup(room.mode, room.players.length, room.imposterCount);
             room.lineupCustom = false;
             changed(room);
           }
@@ -1937,6 +1946,8 @@ export async function applyLiarsHostAction(
             if (!check.ok) return reject(view(), "lineup_invalid", check.problem.message);
             room.lineup = action.lineup;
             room.lineupCustom = true;
+            // Otherwise the next person to join would bring back the number picked at setup.
+            if (room.imposterCount !== undefined) room.imposterCount = action.lineup.roles.imposter;
           }
           changed(room);
         } else if (action.type === "game.start") {
@@ -1982,7 +1993,7 @@ export async function applyLiarsHostAction(
             room.players = remainingPlayers;
             room.lineup = room.toggles.firstGame
               ? liarsFirstGameLineup(room.mode, room.players.length)
-              : liarsDefaultLineup(room.mode, room.players.length);
+              : liarsDefaultLineup(room.mode, room.players.length, room.imposterCount);
             room.lineupCustom = false;
             changed(room);
           }
@@ -2013,7 +2024,11 @@ export async function applyLiarsHostAction(
           if (!target) return reject(view(), "invalid_target", "No such player");
           if (room.phase === "lobby") {
             room.players = room.players.filter(({ id }) => id !== action.playerId);
-            room.lineup = liarsDefaultLineup(room.mode, Math.max(1, room.players.length));
+            room.lineup = liarsDefaultLineup(
+              room.mode,
+              Math.max(1, room.players.length),
+              room.imposterCount,
+            );
           } else if (target.alive) {
             // Someone actually leaving, not dropping. Removing a player can end the game outright.
             kill(room, target, "left");
@@ -2043,7 +2058,7 @@ export async function applyLiarsHostAction(
           room.recentNarrationIds = [];
           room.lineup = room.toggles.firstGame
             ? liarsFirstGameLineup(room.mode, room.players.length)
-            : liarsDefaultLineup(room.mode, room.players.length);
+            : liarsDefaultLineup(room.mode, room.players.length, room.imposterCount);
           room.lineupCustom = false;
           if (action.type === "game.replay") dealGame(room, now, undefined, pick);
           else {
@@ -2116,7 +2131,11 @@ export async function applyLiarsPlayerAction(
         if (action.type === "room.leave") {
           if (room.phase === "lobby") {
             room.players = room.players.filter(({ id }) => id !== player.id);
-            room.lineup = liarsDefaultLineup(room.mode, Math.max(1, room.players.length));
+            room.lineup = liarsDefaultLineup(
+              room.mode,
+              Math.max(1, room.players.length),
+              room.imposterCount,
+            );
             if (room.players.length === 0) room.expiresAt = now;
           } else {
             if (player.alive) {

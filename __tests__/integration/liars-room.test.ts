@@ -34,9 +34,12 @@ import {
 } from "../../features/things/liars/liars-room.server";
 import { liarsRoleSide } from "../../features/things/liars/liars-rules";
 import { LIARS_GRAVEYARD_BOARD_MAX } from "../../features/things/liars/liars-rules";
-import { parseLiarsPlayerAction } from "../../features/things/liars/liars-room.functions";
+import {
+  parseLiarsCreateInput,
+  parseLiarsPlayerAction,
+} from "../../features/things/liars/liars-room.functions";
 import { LIARS_CONNECTED_WINDOW_MS } from "../../features/things/liars/liars-rules";
-import { liarsRolesForMode } from "../../features/things/liars/liars-rules";
+import { liarsDefaultLineup, liarsRolesForMode } from "../../features/things/liars/liars-rules";
 import { LIARS_SCENARIOS } from "../../features/things/liars/liars-scenarios";
 import { startLiarsScenario } from "../../features/things/liars/liars-room-engine.server";
 import type {
@@ -2129,5 +2132,63 @@ describe("liars custom lineups", () => {
       resetLineup: true,
     });
     expect(reset.snapshot!.lineup).toEqual(standard);
+  });
+  async function imposterRoom(imposterCount: number | undefined, names: string[]) {
+    const created = await createLiarsRoom({
+      mode: "imposter",
+      roomMode: "same-room",
+      imposterCount,
+    });
+    const seats: Seat[] = [];
+    const join = async (name: string) => {
+      const joined = await joinLiarsRoom({
+        roomId: created.roomId,
+        joinToken: created.joinToken,
+        name,
+        joinId: `join-${name}`,
+      });
+      if (!joined.ok) throw new Error(joined.error);
+      seats.push({ playerId: joined.playerId, playerToken: joined.playerToken, name });
+      return joined.snapshot.lineup;
+    };
+    for (const name of names) await join(name);
+    const lineup = async () => (await view(created.roomId, seats[0])).lineup;
+    return { ...created, seats, join, lineup };
+  }
+
+  it("deals the number of imposters the host picked at setup", async () => {
+    const created = await imposterRoom(2, NAMES.slice(0, 8));
+    expect((await created.lineup()).roles.imposter).toBe(2);
+
+    await host(created.roomId, created.hostToken, { type: "game.start" });
+    const dealt: string[] = [];
+    for (const seat of created.seats) dealt.push((await view(created.roomId, seat)).player!.role);
+    expect(dealt.filter((role) => role === "imposter")).toHaveLength(2);
+  });
+
+  it("follows the host when they change the number of imposters in the lobby", async () => {
+    const created = await imposterRoom(2, NAMES.slice(0, 8));
+    await host(created.roomId, created.hostToken, {
+      type: "game.configure",
+      lineup: liarsDefaultLineup("imposter", 8, 1),
+    });
+    expect((await created.join("Nina")).roles.imposter).toBe(1);
+  });
+
+  it("carries the count from the setup screen only when it is not the usual one", () => {
+    const chosen = (expected: number, imposters: number) =>
+      parseLiarsCreateInput({
+        mode: "imposter",
+        lineup: liarsDefaultLineup("imposter", expected, imposters),
+      }).imposterCount;
+    expect(chosen(8, 2)).toBe(2);
+    expect(chosen(12, 1)).toBe(1);
+    expect(chosen(9, 1)).toBeUndefined();
+    expect(parseLiarsCreateInput({ mode: "mafia" }).imposterCount).toBeUndefined();
+  });
+
+  it("still grows the imposter count with the room when the host kept the usual number", async () => {
+    const created = await imposterRoom(undefined, [...NAMES, "Cleo"]);
+    expect(await created.lineup()).toEqual(liarsDefaultLineup("imposter", 10));
   });
 });
