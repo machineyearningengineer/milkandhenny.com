@@ -1219,6 +1219,7 @@
     h.style.fontSize = first.length > 9 ? (W >= 800 ? "60px" : "32px") : "";
     $("#donep").textContent = live.ticketLine($("#donep").textContent);
     $(".plus").hidden = !live.canBring();
+    live.checkEmail($("#donep"), "in");
     live.whatsapp($(".plus"), "big in");
     $(".give").hidden = !live.presents;
     S.fit = fitInk();

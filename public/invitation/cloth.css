@@ -699,3 +699,9 @@ button {
   font-size: 15px;
   margin: -4px 0 12px;
 }
+
+/* the address they gave, to check */
+.done .chk {
+  margin-top: 10px;
+  font-size: 15px;
+}

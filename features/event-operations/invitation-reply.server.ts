@@ -1,6 +1,9 @@
 import { Effect } from "effect";
 
-import { recordMarketingConsent } from "@/features/communications/marketing-consent.server";
+import {
+  moveMarketingConsent,
+  recordMarketingConsent,
+} from "@/features/communications/marketing-consent.server";
 import {
   MARKETING_PRIVACY_NOTICE_VERSION,
   TICKET_MARKETING_CONSENT_VERSION,
@@ -14,6 +17,11 @@ import {
   type EventRecord,
 } from "@/features/events/types";
 import { renderPlusOneEmail, renderStandingEmail } from "@/features/invitation/email.server";
+import {
+  createFixToken,
+  isFixTokenFor,
+  requestIdFromFixToken,
+} from "@/features/invitation/fix-token.server";
 import {
   cameAsPlusOne,
   markRemoved,
@@ -68,7 +76,13 @@ export type InvitationReplyResult =
   /** Someone with this email is already on the list. Their ticket is never named here. */
   | { ok: true; already: true; emailed: boolean }
   /** They have answered, and somebody has to say yes before there is a ticket. */
-  | { ok: true; waiting: true; emailed: boolean }
+  | {
+      ok: true;
+      waiting: true;
+      emailed: boolean;
+      /** Only for a new answer, so knowing somebody's email is never enough to change it. */
+      check?: { email: string; fix: string };
+    }
   | Failure;
 
 const TURNED_DOWN: Failure = {
@@ -234,7 +248,8 @@ async function askFirst(
   if (!existing) await rememberConsent(input, `invitation:${saved.id}`);
   const reference = again ? `${saved.id}:${Date.now()}` : saved.id;
   const emailed = await sendStanding(event, saved, "waiting", context, reference);
-  return { ok: true, waiting: true, emailed };
+  const fix = existing ? undefined : createFixToken(saved);
+  return { ok: true, waiting: true, emailed, check: fix ? { email: saved.email, fix } : undefined };
 }
 
 async function sendStanding(
@@ -311,9 +326,49 @@ export async function correctRequestEmail(
   if (!saved) {
     return { ok: false, status: 409, error: "Somebody has already answered with that email" };
   }
+  try {
+    await moveMarketingConsent({
+      from: request.email,
+      to: saved.email,
+      displayName: saved.name,
+      sourceRef: `invitation:${saved.id}`,
+    });
+  } catch (error) {
+    log.error("marketing.consent", "Invitation consent could not be moved", {}, error);
+  }
   if (saved.status !== "waiting") return { ok: true, emailed: true };
   const reference = `${saved.id}:${Date.now()}`;
   return { ok: true, emailed: await sendStanding(event, saved, "waiting", context, reference) };
+}
+
+/** A guest who has just answered spots a mistake in their own email. */
+export async function fixOwnEmail(
+  input: { fix: string; email: unknown },
+  context: SendContext,
+): Promise<{ ok: true; email: string; fix?: string; emailed: boolean } | Failure> {
+  const tooLate: Failure = {
+    ok: false,
+    status: 409,
+    error: "It's too late to change that here. Message me instead.",
+  };
+  const request = await requestById(INVITATION_EVENT_SLUG, requestIdFromFixToken(input.fix));
+  if (request?.status !== "waiting" || !isFixTokenFor(input.fix, request)) return tooLate;
+  const { valid, normalized: email, suggestion } = assessEmailAddress(input.email);
+  if (!valid) {
+    const hint = suggestion ? ` Did you mean ${suggestion}?` : "";
+    return { ok: false, status: 400, error: `That email doesn't look right.${hint}` };
+  }
+  if (email === request.email) {
+    return { ok: false, status: 400, error: "That's the one I've already got." };
+  }
+  const result = await correctRequestEmail(request.id, email, context);
+  if (!result.ok) return result.status === 404 ? tooLate : result;
+  return {
+    ok: true,
+    email,
+    fix: createFixToken({ id: request.id, email }),
+    emailed: result.emailed,
+  };
 }
 
 /** Cancels a guest's ticket and tells them. They cannot answer their way back on. */

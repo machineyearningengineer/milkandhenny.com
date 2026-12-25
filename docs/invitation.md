@@ -68,6 +68,8 @@ with the site's normal transfer.
   leads to the ordinary site. `/?site=1` still opens it.
 - `?design=ring` shows one without dealing it. `?ticket=…` reopens a guest's own, already signed.
 - A second reply from the same email sends the first ticket again. The page never shows that ticket.
+- Somebody waiting sees the address they gave on the last screen, with **Fix it** beside it. That works only in the
+  browser that just answered, and until they're let in or turned down.
 - Instagram is optional and only admins see it: it links to their profile beside each name in the admin.
 - `INVITATION_WHATSAPP_URL` is the group's join link. It shows once somebody has answered, waiting or
   not, and in the ticket email, so don't put the address in the group. This repository is public:

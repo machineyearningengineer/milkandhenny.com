@@ -982,7 +982,10 @@ function invite(el, mode) {
         s === "done"
           ? live.ticketLine("Your ticket's in your email. Start practising.")
           : "Shame. The link still works if you change your mind.";
-      if (s === "done") live.whatsapp($(".share"), "go");
+      if (s === "done") {
+        live.checkEmail($(".done p"));
+        live.whatsapp($(".share"), "go");
+      }
       $(".share span").textContent = s === "done" ? "Add a +1" : "Actually, I'm coming";
     }
   }

@@ -1968,3 +1968,15 @@ body {
   min-width: 0;
   padding: 0 14px;
 }
+
+/* the address they gave, to check */
+.done .chk {
+  margin-top: -8px;
+  font-size: 15px;
+}
+.done:has(.chk) .tr {
+  height: 48cqh;
+}
+.done:has(.chk):has(.wa) .tr {
+  height: 41cqh;
+}

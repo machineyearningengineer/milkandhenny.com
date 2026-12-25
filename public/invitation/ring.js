@@ -1500,6 +1500,7 @@
       live.whatsapp($("#add"), "yes");
       const say = $("#in .say");
       say.textContent = live.ticketLine((say.dataset.usual ??= say.textContent));
+      if (live.checkEmail(say)) slot(); // more words, so less room for the trousers
       sec.classList.remove("plus");
       $(".said").textContent = "";
       setBody(true);
