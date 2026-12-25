@@ -118,7 +118,7 @@ async function settle(): Promise<void> {
   for (let quiet = 0; quiet < 10;) {
     await new Promise<void>((resolve) => setImmediate(resolve));
     const pool = getPool()!;
-    quiet = pool.totalCount - pool.idleCount === 1 && pool.waitingCount === 0 ? quiet + 1 : 0;
+    quiet = pool.totalCount === pool.idleCount && pool.waitingCount === 0 ? quiet + 1 : 0;
   }
 }
 

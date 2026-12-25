@@ -21,27 +21,17 @@ evidence. Do not repeatedly run the full suite while iterating.
 
 ## CI
 
-[CI](../.github/workflows/ci.yml) runs on pull requests, pushes to `main`, and
-manual dispatch. For code changes, two jobs run at the same time: `test` runs
-`pnpm check`, `pnpm test`, and `pnpm build`; `browser` migrates its own database
-and runs the Chromium journeys. Each has its own Postgres, Redis, and media
-tools. `verify` runs last and is the required check: it fails if a job failed,
-was cancelled, or was skipped for a code change. Browser runs stop after the
-first failed test (including its retry) and have a twenty-minute global limit,
-leaving time to upload failure evidence before the job limit. Browser failures
-retain screenshots and traces for seven days.
+[CI](../.github/workflows/ci.yml) aims to take about two minutes. Three jobs run at the same time:
 
-Only changes entirely within `README.md`, `AGENTS.md`, Markdown files under
-`docs/`, or rule files under `.cursor/rules/` skip code verification. The `scope`
-job decides this and checks diff whitespace. The `test` and `browser` jobs are
-then skipped, and `verify` still completes. Content, unknown paths,
-configuration, and workflow changes receive full verification. Renames include
-both old and new paths. Manual runs and unavailable comparison commits default to
-full verification.
+- `build` runs `pnpm check` and `pnpm build`.
+- `test` runs Vitest. A pull request runs only the tests its changes can reach, found by following
+  imports with `vitest --changed`. A change to the lockfile, the migrations or the test helpers runs
+  them all. `main` runs them all after each merge, without holding up the deploy, so look there if a
+  test reads a file rather than importing it.
+- `browser` runs the Chromium journeys in two parts, each with its own database.
 
-Changed Hot & Cold assets also run the judging-version guard. The full Git
-history supports PR merge-base comparisons and multi-commit pushes. Generated
-asset behaviour remains covered by Vitest.
+`verify` is the required check: it passes only when all three do. Browser failures keep screenshots
+and traces for seven days. Changed Hot & Cold assets also run the judging-version guard.
 
 Date-dependent puzzle approvals and whole-dependency vulnerability audits do
 not block PR verification. Run `pnpm check:hot-and-cold-quality` for editorial
@@ -86,9 +76,9 @@ The tests use the real application code. External services use the local
 fallback or a focused test server where that is the contract being exercised.
 Point `TEST_DATABASE_URL` at a disposable Postgres database named `mah_test`
 or `mah_test_<suffix>`. The runner defaults to the local `mah_test` database.
-Vitest database suites take an advisory lock, rebuild the application schemas
-from migrations, and release the lock when the suite ends. Use a separate
-database for concurrent Vitest and Playwright runs.
+Vitest migrates one template database, then gives each worker its own copy (`mah_test_w<n>`), so
+database suites run side by side. Use a separate server for concurrent Vitest runs, and a separate
+database for Playwright.
 
 Effect service-boundary tests use deterministic Layers or focused adapters. Test pure policy before
 the wrapper, then cover the execution guarantees the workflow actually owns: typed failure,
@@ -99,10 +89,10 @@ production contract.
 ### Browser tests
 
 Browser tests live in `e2e/` and use Playwright. Keep these flows few and
-high-value because they are slower and more sensitive to infrastructure. The
-current journeys cover pitch creation and presentation, attendee access, staff
-operations, admin draft recovery, transfers, and multiplayer identity, privacy,
-refresh, and reveal.
+high-value because they are slower and more sensitive to infrastructure. They cover what would hurt
+most on the night: answering an invitation, opening a ticket, the door, an event in the admin, the
+public pages, and the DJ line-up. Everything else, the games included, is covered by Vitest and by
+playing it. Adding a journey makes every change wait longer, so replace one rather than add one.
 
 Add a browser test when a failure would be hard to see from server tests alone:
 
