@@ -1589,7 +1589,9 @@ void main(){float cd=1.;if(cutM>.5)cd=sd(C);if(cutM>1.5&&cd<0.)discard;
       cx = A - 0.15 - 0.42 * S;
       fl = -0.64;
     } else {
-      const t = ($(".done .after") || $("#share")).getBoundingClientRect(),
+      // Someone still waiting has no buttons, so the trousers start under the words.
+      const under = live.standing() === "waiting" ? $("#dt") : $(".done .after") || $("#share"),
+        t = under.getBoundingClientRect(),
         top = 1 - (t.bottom + (H < 620 ? 0 : 6)) / (H / 2);
       fl = -1 + 44 / (H / 2) + 0.075;
       S = Math.min(top - fl, (A * 2) / 1.02);
