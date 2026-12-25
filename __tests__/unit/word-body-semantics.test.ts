@@ -12,4 +12,28 @@ describe("word body semantics", () => {
     expect(html).not.toContain("<h1");
     expect(html).toContain('<h2 id="imported-title">Imported title</h2>');
   });
+
+  it.each([false, true])("keeps email and site links intact (private word: %s)", (privateMedia) => {
+    const html = renderToStaticMarkup(
+      React.createElement(WordBody, {
+        content: "[mail](mailto:hi@example.com) [calendar](/events/party.ics)",
+        wordSlug: "my-word",
+        privateMedia,
+      }),
+    );
+
+    expect(html).toContain('<a href="mailto:hi@example.com"');
+    expect(html).toContain('<a href="/events/party.ics"');
+  });
+
+  it("still drops links that run scripts", () => {
+    const html = renderToStaticMarkup(
+      React.createElement(WordBody, {
+        content: "[run](JavaScript:alert(1)) [data](data:text/html,hi)",
+        wordSlug: "my-word",
+      }),
+    );
+
+    expect(html).not.toContain("href");
+  });
 });

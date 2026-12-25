@@ -131,6 +131,7 @@ type ListWordOptions = {
 };
 
 const SINGLE_SEGMENT_IMAGE_REF = /^\/[^/]+\.[a-z0-9]{1,8}$/i;
+const URI_SCHEME = /^[a-z][a-z0-9+.-]*:/i;
 const LEADING_WORDS_REF = /^\/words\/(?:media|assets)\//i;
 const LEADING_ASSETS_REF = /^\/assets\//i;
 const TYPED_SLUG_IMAGE_REF = /^\/?(?:blog|note|recipe|review)\/([a-z0-9]+(?:-[a-z0-9]+)*)\/(.+)$/i;
@@ -188,9 +189,8 @@ function isLikelyFilePath(value: string): boolean {
 function normaliseMarkdownRefPath(ref: string, slug: string): string {
   const trimmed = ref.trim();
   if (!trimmed) return ref;
-  if (trimmed.startsWith("http://") || trimmed.startsWith("https://")) return ref;
+  if (URI_SCHEME.test(trimmed)) return ref;
   if (trimmed.startsWith("#") || trimmed.startsWith("?")) return ref;
-  if (/^(javascript|vbscript|data):/i.test(trimmed)) return ref;
   if (trimmed.includes("..")) return ref;
 
   const normalized = trimmed.replace(/^\/+/, "");
@@ -209,9 +209,11 @@ function normaliseMarkdownRefPath(ref: string, slug: string): string {
     return `words/media/${typedSlug}/${rest}`;
   }
 
+  // Only a lone file name, such as /hero.webp, is shorthand for the word's own media.
   if (
     trimmed.startsWith("/") &&
-    INTERNAL_ROUTE_PREFIXES.some((prefix) => trimmed.startsWith(prefix))
+    (!SINGLE_SEGMENT_IMAGE_REF.test(trimmed) ||
+      INTERNAL_ROUTE_PREFIXES.some((prefix) => trimmed.startsWith(prefix)))
   ) {
     return trimmed;
   }
