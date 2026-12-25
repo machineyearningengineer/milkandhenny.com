@@ -184,7 +184,7 @@ export function CentreRoom({
           if (!quiet) setMessage(result.error);
           if (result.ok && result.errorCode === "players_not_ready" && result.snapshot) {
             const removable = result.snapshot.players.filter(
-              ({ id, ready }) => !ready && id !== credentials.playerId,
+              ({ id, ready, withdrawn }) => !ready && !withdrawn && id !== credentials.playerId,
             );
             if (result.snapshot.ready && removable.length > 0) {
               const ids = removable.map(({ id }) => id);
@@ -229,10 +229,21 @@ export function CentreRoom({
     void send({ type: "race.retire", courseHash, route }, true);
   }, [courseHash, me?.elapsedMs, me?.retired, route, send, snapshotPhase]);
 
-  const everyoneReady = snapshot?.players.every(({ ready }) => ready) ?? true;
+  const everyoneReady =
+    snapshot?.players.every(({ ready, withdrawn }) => ready || withdrawn) ?? true;
+  const canControl = snapshot?.canControl ?? false;
   useEffect(() => {
-    if (snapshotPhase !== "lobby" || everyoneReady) setNudgedIds(null);
-  }, [everyoneReady, snapshotPhase]);
+    if (snapshotPhase !== "lobby" || everyoneReady || !canControl) setNudgedIds(null);
+  }, [canControl, everyoneReady, snapshotPhase]);
+
+  const playersToRemove =
+    snapshot?.players.filter(
+      ({ id, ready, withdrawn }) => !ready && !withdrawn && removePlayerIds?.includes(id),
+    ) ?? [];
+  const canRemove = snapshotPhase === "lobby" && canControl && playersToRemove.length > 0;
+  useEffect(() => {
+    if (!canRemove) setRemovePlayerIds(null);
+  }, [canRemove]);
 
   const startRequestId = snapshot?.startRequestId ?? null;
   useEffect(() => {
@@ -365,6 +376,25 @@ export function CentreRoom({
 
   if (!snapshot) return <RoomLoadingState gamePath="/things/centre" />;
 
+  const startDialog =
+    canRemove && removePlayerIds ? (
+      <GameActionDialog
+        tone="dark"
+        eyebrow="players not ready"
+        title="Start without them?"
+        description={`${playersToRemove.map(({ name }) => name).join(" and ")} will leave this race.`}
+        cancelLabel="keep waiting"
+        confirmLabel="remove & start"
+        pending={pending}
+        pendingLabel="starting…"
+        onCancel={() => setRemovePlayerIds(null)}
+        onConfirm={() => {
+          setPending(true);
+          void send({ type: "game.start", removePlayerIds }).finally(() => setPending(false));
+        }}
+      />
+    ) : null;
+
   if (snapshot.phase === "lobby") {
     const token = sessionStorage.getItem(centreBrowserKeys.invite(roomId));
     const invite = snapshot.managed
@@ -408,6 +438,7 @@ export function CentreRoom({
           onLeave={leaveRoom}
         />
         {dialog}
+        {startDialog}
       </>
     );
   }
@@ -636,26 +667,7 @@ export function CentreRoom({
           <CentreReportButton phase={snapshot.phase} roomId={roomId} />
         </main>
       </GameFrame>
-      {removePlayerIds ? (
-        <GameActionDialog
-          tone="dark"
-          eyebrow="players not ready"
-          title="Start without them?"
-          description={`${snapshot.players
-            .filter(({ id }) => removePlayerIds.includes(id))
-            .map(({ name }) => name)
-            .join(" and ")} will leave this race.`}
-          cancelLabel="keep waiting"
-          confirmLabel="remove & start"
-          pending={pending}
-          pendingLabel="starting…"
-          onCancel={() => setRemovePlayerIds(null)}
-          onConfirm={() => {
-            setPending(true);
-            void send({ type: "game.start", removePlayerIds }).finally(() => setPending(false));
-          }}
-        />
-      ) : null}
+      {startDialog}
     </>
   );
 }
@@ -717,10 +729,10 @@ function CentreLobby({
               <button type="button" className="centre-button centre-button--go" onClick={onStart}>
                 {nudged
                   ? `start without ${snapshot.players
-                      .filter(({ ready, id }) => !ready && id !== playerId)
+                      .filter(({ id, ready, withdrawn }) => !ready && !withdrawn && id !== playerId)
                       .map(({ name }) => name)
                       .join(" and ")}`
-                  : `start · ${snapshot.players.length} racing`}
+                  : `start · ${snapshot.players.filter(({ withdrawn }) => !withdrawn).length} racing`}
               </button>
             ) : (
               <p className="centre-note">waiting for the host</p>
