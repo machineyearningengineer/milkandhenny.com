@@ -17,6 +17,7 @@ import { applySchema, closeDatabase, describeWithDatabase, truncateAll } from ".
 import {
   answerInvitation,
   approveRequest,
+  correctRequestEmail,
   declineRequest,
   invitePlusOne,
   removeGuest,
@@ -380,6 +381,31 @@ describeWithDatabase("invitation (postgres)", () => {
       ]);
       expect(requests.filter((request) => request.status === "waiting")).toHaveLength(0);
       expect(await answer()).toMatchObject({ already: true });
+    });
+
+    it("corrects a mistyped address and sends the email again", async () => {
+      const id = await ask();
+      const fix = (email: string) => correctRequestEmail(id, email, context);
+      await query(
+        `insert into email_outbox (id, idempotency_key, channel, recipient_hash, status, kind)
+         values (gen_random_uuid(), $1, 'tickets', repeat('a', 64), 'failed', 'invitation')`,
+        [`invitation:waiting:${id}`],
+      );
+      expect((await readAdminView(SLUG)).requests[0].emailFailed).toBe(true);
+
+      expect(await fix("ada@")).toMatchObject({ ok: false, status: 400 });
+      expect(await fix("ada@example.com")).toMatchObject({ ok: false, status: 409 });
+      await answer("tobi@example.com", "Tobi B");
+      expect(await fix("tobi@example.com")).toMatchObject({ ok: false, status: 409 });
+      sendEmail.mockClear();
+
+      expect(await fix(" Ada.L@example.com")).toEqual({ ok: true, emailed: true });
+      expect(sendEmail.mock.calls.map(([message]) => [message.to, message.subject])).toEqual([
+        ["ada.l@example.com", "I've got you down, Ada."],
+      ]);
+      expect(await approveRequest(id, context)).toMatchObject({ ok: true });
+      expect((await readAdminView(SLUG)).replies[0].email).toBe("ada.l@example.com");
+      expect(await fix("new@example.com")).toMatchObject({ ok: false, status: 404 });
     });
 
     it("gives one ticket when they are let in twice at once", async () => {

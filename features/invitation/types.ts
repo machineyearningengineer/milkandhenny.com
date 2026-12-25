@@ -118,6 +118,8 @@ export type InvitationRequestView = {
   signature: InvitationSignature;
   status: "waiting" | "out";
   createdAt: string;
+  /** The last email to them came back, so the address is probably wrong. */
+  emailFailed: boolean;
   /** The guest whose +1 this is. */
   broughtBy?: string;
 };

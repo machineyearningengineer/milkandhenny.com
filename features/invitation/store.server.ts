@@ -118,6 +118,18 @@ export async function setRequestStatus(
   return row !== null;
 }
 
+/** Puts right the address of someone who holds no ticket yet. Null when somebody else has answered with it. */
+export function setRequestEmail(id: string, email: string): Promise<InvitationRequest | null> {
+  return queryOne<InvitationRequest>(
+    `update invitation_requests q set email = $2
+      where id = $1 and status <> 'in'
+        and not exists (select 1 from invitation_requests o
+                         where o.event_slug = q.event_slug and o.email = $2)
+      returning ${REQUEST_COLUMNS}`,
+    [id, email],
+  );
+}
+
 export type ReplyTicket = { ticketId: string; name: string; email: string | null };
 
 /** The live ticket behind a reply. */
@@ -394,13 +406,19 @@ export async function readAdminView(eventSlug: string): Promise<InvitationAdminV
         status: InvitationRequestView["status"];
         created_at: Date;
         brought_by: string | null;
+        email_failed: boolean | null;
       }
     >(
       `select q.id, q.email, q.name, q.phone, q.instagram, q.design, q.signature, q.status, q.created_at,
               (select t.holder_name
                  from invitation_plus_ones p join tickets t on t.id = p.ticket_id
                 where p.guest_email = q.email and t.event_slug = q.event_slug
-                order by p.created_at limit 1) as brought_by
+                order by p.created_at limit 1) as brought_by,
+              (select o.status = 'failed'
+                 from email_outbox o
+                where o.kind = 'invitation'
+                  and o.idempotency_key like 'invitation:%:' || q.id || '%'
+                order by o.created_at desc limit 1) as email_failed
          from invitation_requests q
         where q.event_slug = $1 and q.status <> 'in'
         order by q.created_at, q.id`,
@@ -451,6 +469,7 @@ export async function readAdminView(eventSlug: string): Promise<InvitationAdminV
       status: request.status,
       createdAt: request.created_at.toISOString(),
       broughtBy: request.brought_by ?? undefined,
+      emailFailed: request.email_failed ?? false,
     })),
     wallPath: settings?.wall_token ? wallPath(settings.wall_token) : undefined,
     replies: rows.map((row) => ({
