@@ -125,11 +125,11 @@ export const WALL_WORDS = [
   "Involve me!",
   "Lover of tings.",
   "When I push it in... when I push it in... she say...",
-  "It's giving tin foil.",
+  "My mum thinks I'm at Bible study.",
   "I came with no shine.",
   "DJ, reload it.",
   "Put your phone down. Unless you're filming me.",
-  "Your ex came shiny. Unlucky.",
+  "My therapist said open up. So I opened a tab.",
 ];
 export const MAX_WALL_WORDS = 40;
 export const MAX_WALL_LINE = 90;
