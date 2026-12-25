@@ -6,6 +6,11 @@ export type InvitationDesign = (typeof INVITATION_DESIGNS)[number];
 export const INVITATION_EVENT_SLUG = "shiny-shokoto";
 export const INVITATION_PATH = "/shiny-shokoto";
 export const PRESENT_PATH = "/present";
+/** While the date is provisional. The invitation pages say it in their own words; see docs/invitation.md. */
+export const DATE_MIGHT_CHANGE = true;
+
+export const dateNote = (eventSlug: string): string =>
+  DATE_MIGHT_CHANGE && eventSlug === INVITATION_EVENT_SLUG ? " (date might change)" : "";
 
 export function isInvitationDesign(value: unknown): value is InvitationDesign {
   return typeof value === "string" && (INVITATION_DESIGNS as readonly string[]).includes(value);

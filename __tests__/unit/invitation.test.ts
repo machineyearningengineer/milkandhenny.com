@@ -2,8 +2,14 @@ import { describe, expect, it } from "vitest";
 
 import { isPresentPayment, startPresent } from "@/features/event-operations/present.server";
 import { formatEventHours, type EventRecord } from "@/features/events/types";
-import { invitationDateLine } from "@/features/invitation/email.server";
 import {
+  GUEST_EMAILS,
+  invitationDateLine,
+  renderGuestEmail,
+} from "@/features/invitation/email.server";
+import {
+  DATE_MIGHT_CHANGE,
+  dateNote,
   firstName,
   isPresentAmount,
   parseInstagram,
@@ -29,6 +35,49 @@ describe("when the night is", () => {
   it("puts the hours on the ticket until there's a doors time", () => {
     expect(formatEventHours(night)).toBe("22:00 – 3:00");
     expect(formatEventHours({ ...night, doorsAt: "2027-01-22T21:30:00Z" })).toBe("Doors 21:30");
+  });
+});
+
+describe("the party's emails", () => {
+  const draw = (index: number, event: Partial<EventRecord>) =>
+    renderGuestEmail({
+      event: {
+        startsAt: "2027-01-22T22:00:00Z",
+        endsAt: "2027-01-23T03:00:00Z",
+        timezone: "Europe/London",
+        area: "London",
+        ...event,
+      } as EventRecord,
+      design: "film",
+      subject: GUEST_EMAILS[index]!.subject,
+      body: GUEST_EMAILS[index]!.body,
+      recipientName: "Ada <b>Lovelace",
+      ticketUrl: "https://example.com/ticket/ABC",
+      origin: "https://example.com",
+    });
+
+  it("says when, where, and links the ticket", () => {
+    const email = draw(0, { venueName: "The Hall", address: "1 Example Road, London E1 1AA" });
+    expect(email.subject).toBe("It's next Friday, Ada.");
+    expect(email.html).toContain("Friday 22 January, 10pm to 3am<br>");
+    expect(email.html).toContain("<strong>The Hall</strong>");
+    expect(email.html).toContain("query=1%20Example%20Road%2C%20London%20E1%201AA");
+    expect(email.html).toContain('href="https://example.com/ticket/ABC"');
+    expect(email.text).toContain("Open your ticket (https://example.com/ticket/ABC)");
+  });
+
+  it("leaves nothing unfilled, even without a venue", () => {
+    for (const index of GUEST_EMAILS.keys()) {
+      const { html, text } = draw(index, {});
+      expect(html + text).not.toMatch(/\{\{|\*\*|undefined/);
+    }
+  });
+});
+
+describe("while the date might move", () => {
+  it("says so for the party and nothing else", () => {
+    expect(dateNote("shiny-shokoto")).toBe(DATE_MIGHT_CHANGE ? " (date might change)" : "");
+    expect(dateNote("after-school-club-2026-09-01")).toBe("");
   });
 });
 

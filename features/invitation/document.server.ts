@@ -70,7 +70,7 @@ function fill(page: string, values: Record<string, string>): string {
 
 function head(): string {
   const title = "We go again";
-  const description = "Friday 22 January, London. Wear something shiny.";
+  const description = "Friday 22 January (date might change), London. Wear something shiny.";
   const image = absoluteUrl(`/og/shiny-shokoto.jpg?v=${encodeURIComponent(__BUILD_ID__)}`);
   return [
     `<title>${title} — Milk &amp; Henny</title>`,
@@ -86,7 +86,7 @@ function head(): string {
   ].join("\n");
 }
 
-const NOSCRIPT = `<noscript><p style="position:relative;z-index:99;margin:0;padding:24px;background:#120d0a;color:#fff;font:18px/1.5 monospace">Shiny Shokoto. Friday 22 January, London. <a style="color:inherit" href="mailto:${CONTACT_EMAIL}">Email me</a> or <a style="color:inherit" href="/?site=1">go to the site</a>.</p></noscript>`;
+const NOSCRIPT = `<noscript><p style="position:relative;z-index:99;margin:0;padding:24px;background:#120d0a;color:#fff;font:18px/1.5 monospace">Shiny Shokoto. Friday 22 January (date might change), London. <a style="color:inherit" href="mailto:${CONTACT_EMAIL}">Email me</a> or <a style="color:inherit" href="/?site=1">go to the site</a>.</p></noscript>`;
 
 const html = (body: string, headers: Record<string, string> = {}) =>
   new Response(body, {

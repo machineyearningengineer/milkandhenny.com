@@ -15,7 +15,7 @@ import {
   type ViewableEvent,
 } from "../types";
 import { AppImage } from "@/components/AppImage";
-import { INVITATION_EVENT_SLUG, INVITATION_PATH } from "@/features/invitation/types";
+import { dateNote, INVITATION_EVENT_SLUG, INVITATION_PATH } from "@/features/invitation/types";
 import { imagePlaceholderStyle, type ResponsiveImageData } from "@/features/media/image";
 import type { TicketTypeAvailability } from "@/features/event-operations/event-page.server";
 import { AddressLink } from "./AddressLink";
@@ -191,6 +191,7 @@ export function EventDetailPage({
         <dl className="mt-8 divide-y theme-border border-y theme-border py-2">
           <Fact label="When">
             {formatEventDate(event.startsAt, event.timezone)}
+            {dateNote(event.slug)}
             <br />
             <span className="theme-subtle">
               {doorsDifferFromStart ? `Doors ${formatEventTime(doorsAt, event.timezone)} · ` : ""}

@@ -18,7 +18,7 @@
   const LINES = [
     [0.05, "Come in. You're early."],
     [0.17, "Last January I said outdress me or go home. A few hundred of you tried."],
-    [0.37, "It's my birthday, so we go again. Friday 22 January, London."],
+    [0.37, "It's my birthday, so we go again. Friday 22 January (date might change), London."],
     [0.55, "This one's theme is Shiny Shokoto. Shokoto is Yoruba for trousers."],
     [0.71, "Wear one shiny piece. Trouser, shirt, boot. Tiny accessories don't count."],
     [0.87, "And be ready to dance, or you're not getting in."],
