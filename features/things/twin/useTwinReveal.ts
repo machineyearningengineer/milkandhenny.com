@@ -39,21 +39,3 @@ export function useTwinReveal(heatId: string | null, revealAt: number | null, cl
 
   return revealedAt;
 }
-
-/** A countdown that ticks against the server clock rather than a local one. */
-export function useTwinCountdown(endsAt: number | null, clockOffset: number, active: boolean) {
-  const [remainingMs, setRemainingMs] = useState(0);
-
-  useEffect(() => {
-    if (!active || endsAt === null) {
-      setRemainingMs(0);
-      return;
-    }
-    const tick = () => setRemainingMs(Math.max(0, endsAt - (Date.now() + clockOffset)));
-    tick();
-    const timer = window.setInterval(tick, 100);
-    return () => window.clearInterval(timer);
-  }, [active, clockOffset, endsAt]);
-
-  return remainingMs;
-}

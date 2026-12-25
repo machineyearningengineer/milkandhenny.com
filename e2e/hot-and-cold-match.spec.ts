@@ -28,7 +28,7 @@ test("Hot & Cold completes a shared hunt with submitted-guess recovery and repla
       const path = "/features/things/hot-and-cold/hot-and-cold.functions.ts";
       const api = await import(/* @vite-ignore */ path);
       const created = await api.createHotAndColdRoomFn({
-        data: { hostName: "Host", rounds: 1, guessesPerPlayer: 2, turnSeconds: 0 },
+        data: { hostName: "Host", rounds: 1, guessesPerPlayer: 2, turnSeconds: 30 },
       });
       const joined = await api.joinHotAndColdRoomFn({
         data: { roomId: created.roomId, joinToken: created.joinToken, name: "Guest" },
@@ -86,6 +86,13 @@ test("Hot & Cold completes a shared hunt with submitted-guess recovery and repla
         ];
       const input = active.page.getByPlaceholder("guess any word", { exact: true });
       await expect(input).toBeEnabled();
+      if (index === 1) {
+        const turn = active.page.getByText(/your turn · \d+s/);
+        const left = async () =>
+          Number((await turn.textContent())?.match(/your turn · (\d+)s/)?.[1]);
+        const before = await left();
+        await expect.poll(left).toBeLessThanOrEqual(before - 2);
+      }
       await input.fill(word);
       await input.press("Enter");
       await expect(host.page.getByText(word, { exact: true }).first()).toBeVisible({
