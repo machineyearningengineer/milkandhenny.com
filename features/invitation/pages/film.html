@@ -1,0 +1,367 @@
+<!doctype html>
+<html lang="en-GB">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover" />
+    <meta name="theme-color" content="#000000" />
+    {{head}}
+    <link rel="stylesheet" href="/invitation/film.css?v={{v}}" />
+  </head>
+  <body>
+    {{noscript}}
+    <main id="app">
+      <div id="flat" aria-hidden="true"><b></b></div>
+      <canvas class="wait" aria-hidden="true"></canvas>
+      <h1 class="vh">Shiny Shokoto. Abel's birthday party.</h1>
+      <div class="mark">milk &amp; henny</div>
+      <button class="skip" type="button" hidden>Skip</button>
+      <button class="mute" type="button" aria-label="Mute" aria-pressed="false" hidden>
+        <svg viewBox="0 0 24 24" aria-hidden="true">
+          <path d="M4 9.5v5h3.5L12 18.5v-13L7.500 9.500z" />
+          <path class="w" d="M15.500 9a4.200 4.200 0 0 1 0 6M18 6.500a7.800 7.800 0 0 1 0 11" />
+          <path class="x" d="M16 9.500l5 5M21 9.500l-5 5" />
+        </svg>
+      </button>
+
+      <section class="panel on" id="film" data-at="start" aria-label="Invitation">
+        <p id="sub" aria-live="polite"><span></span></p>
+        <button class="go" type="button"><i></i><span>Tap to play</span></button>
+        <button class="site" type="button">Just here for the site</button>
+      </section>
+
+      <section class="panel" id="ask" aria-labelledby="askh">
+        <h2 id="askh" tabindex="-1">So, are you coming?</h2>
+        <p class="small">
+          Shiny Shokoto, my birthday party. Friday 22 January, London. It's free. Wear one shiny
+          piece and be ready to dance. The room only holds so many, so tell me you want to come and
+          I'll email you if there's space.
+        </p>
+        <button class="big yes" type="button">INVOLVE ME</button>
+        <button class="quiet nope" type="button">Not this year</button>
+      </section>
+
+      <section class="panel" id="reply" aria-label="Your reply">
+        <form novalidate>
+          <div class="cr">
+            <label for="n">Full name</label
+            ><input
+              id="n"
+              name="name"
+              autocomplete="name"
+              autocapitalize="words"
+              enterkeyhint="next"
+              aria-describedby="en"
+            />
+            <p class="er" id="en"></p>
+          </div>
+          <div class="cr">
+            <label for="e">Email</label
+            ><input
+              id="e"
+              name="email"
+              type="email"
+              inputmode="email"
+              autocomplete="email"
+              enterkeyhint="next"
+              aria-describedby="ee"
+            />
+            <p class="er" id="ee"></p>
+          </div>
+          <div class="cr">
+            <label for="t">Phone <small>optional</small></label
+            ><input
+              id="t"
+              name="tel"
+              type="tel"
+              autocomplete="tel"
+              enterkeyhint="done"
+              aria-describedby="et"
+            />
+            <p class="er" id="et"></p>
+          </div>
+          <label class="tk first"
+            ><input id="s" type="checkbox" aria-describedby="es" /><span
+              >I'll wear something shiny and I will dance</span
+            ></label
+          >
+          <p class="er" id="es"></p>
+          <label class="tk"
+            ><input id="x" type="checkbox" /><span>Invite me to the next one too</span></label
+          >
+          <button class="big" type="submit">NOW SIGN IT</button>
+        </form>
+      </section>
+
+      <section class="panel" id="sign" aria-labelledby="signh">
+        <h2 id="signh" tabindex="-1">Lights off. Sign the wall.</h2>
+        <p class="small tip">Use your finger. It goes up on the wall at the party.</p>
+        <div class="cr" hidden>
+          <label for="ty">Your name</label
+          ><input id="ty" autocomplete="off" maxlength="24" enterkeyhint="done" />
+        </div>
+        <p class="er" id="ei" role="alert"></p>
+        <button class="big sent" type="button">THAT'S ME</button>
+        <div class="row">
+          <button class="quiet again" type="button">Start again</button
+          ><button class="quiet typed" type="button">Type it</button>
+        </div>
+      </section>
+
+      <section class="panel" id="done" aria-labelledby="doneh">
+        <h2 id="doneh" tabindex="-1"></h2>
+        <p class="in" id="donep">Your ticket's in your email. Go and find something shiny.</p>
+        <button class="big in plus" type="button">ADD A +1</button>
+        <div class="in lk">
+          <button class="quiet clip" type="button">Make a clip<span> to post</span></button
+          ><button class="quiet give" type="button">Get me a present</button>
+        </div>
+        <form novalidate id="pf">
+          <div class="cr">
+            <label for="pn">Their name</label
+            ><input
+              id="pn"
+              autocomplete="off"
+              autocapitalize="words"
+              enterkeyhint="next"
+              aria-describedby="epn"
+            />
+            <p class="er" id="epn"></p>
+          </div>
+          <div class="cr">
+            <label for="pe">Their email</label
+            ><input
+              id="pe"
+              type="email"
+              inputmode="email"
+              autocomplete="off"
+              enterkeyhint="send"
+              aria-describedby="epe"
+            />
+            <p class="er" id="epe"></p>
+          </div>
+          <button class="big" type="submit">SEND THEIRS</button>
+          <button class="quiet cancel" type="button">Leave it</button>
+        </form>
+        <div class="gift">
+          <p>I love a well thought out gift. But genuinely, this is fine too.</p>
+          <div class="amts">
+            <button class="big" type="button">£5</button
+            ><button class="big" type="button">£10</button
+            ><button class="big" type="button">OTHER</button>
+          </div>
+          <p class="gm" role="status"></p>
+          <button class="quiet nogift" type="button">Just bring myself</button>
+        </div>
+      </section>
+
+      <section class="panel" id="no" aria-labelledby="noh">
+        <h2 id="noh" tabindex="-1"></h2>
+        <p class="small"></p>
+        <button class="quiet back" type="button"></button>
+      </section>
+    </main>
+    <script id="fs" type="x-shader/x-fragment">
+      precision highp float;
+      uniform vec4 R;uniform float T,F,O,SP,YW,RL,AL,AIM,PW,FL,GR,PIT,YAW,SG,BT,WR,PT,KB;uniform vec3 C,TP,J[7];uniform vec4 FT;uniform sampler2D W,Z;
+      const vec3 L=vec3(1.9,6.1,18.4),K=vec3(0.,1.42,14.6);const float RH0=9.4;
+      float gIn;vec3 gE;vec3 gA;
+      float h1(vec2 p){vec3 q=fract(vec3(p.xyx)*.1031);q+=dot(q,q.yzx+33.33);return fract((q.x+q.y)*q.z);}
+      float vn(vec2 p){vec2 i=floor(p),f=fract(p);f=f*f*(3.-2.*f);return mix(mix(h1(i),h1(i+vec2(1,0)),f.x),mix(h1(i+vec2(0,1)),h1(i+1.),f.x),f.y);}
+      mat2 rot(float a){float c=cos(a),s=sin(a);return mat2(c,-s,s,c);}
+
+      /* ---- the trousers ---- a waist and two jointed legs. J: hip, then socket, knee, ankle for each side, in world space */
+      float rad(float y){float k=clamp(1.-y/1.05,0.,1.);return .175+.115*k*k+.065*smoothstep(.75,1.4,y)-.1*smoothstep(1.4,1.72,y);}
+      float hw(float y){return mix(.452,.36,smoothstep(1.3,2.05,y))+.022*smoothstep(1.97,1.98,y);}
+      float sg(vec3 p,vec3 a,vec3 b,float y){vec3 v=b-a;p-=a;float h=clamp(dot(p,v)/dot(v,v),0.,1.);return length(p-v*h)-rad(y+.8*h);}
+      float shin(vec3 p,vec3 k,vec3 a){return max(sg(p,a,k,0.),dot(a-p,normalize(k-a)));}
+      float legD(vec3 p,vec3 s,vec3 k,vec3 a){float d=shin(p,k,a),e=sg(p,k,s,.8),h=clamp(.5+.5*(e-d)/.08,0.,1.);return mix(e,d,h)-.08*h*(1.-h);}
+      vec3 loc(vec3 p){p-=J[0];p.xz=rot(YW)*p.xz;float c=cos(RL),n=sin(RL);p.xy=vec2(p.x*c-p.y*n,p.x*n+p.y*c);p.yz=rot(-PT)*p.yz;p.y+=1.6;return p;}
+      vec3 unl(vec3 n){n.yz=rot(PT)*n.yz;float c=cos(RL),k=sin(RL);n.xy=vec2(n.x*c+n.y*k,n.y*c-n.x*k);n.xz=rot(-YW)*n.xz;return n;}
+      float hips(vec3 q){float y=q.y,b=clamp(PT*4.,0.,1.)*smoothstep(1.86,1.50,y);float u=(length(vec2(q.x/(hw(y)-.03*b),q.z/(.25-.02*b)))-1.)*.24;return max(u,max(mix(1.36,1.60,clamp(PT*4.,0.,1.))-y,y-2.13));}
+      float map(vec3 p){float u=hips(loc(p)),d=min(legD(p,J[1],J[2],J[3]),legD(p,J[4],J[5],J[6]));
+       float w=clamp(PT*4.,0.,1.),h=clamp(.5+.5*(u-d)/mix(.16,.30,w),0.,1.);return mix(u,d,h)-mix(.05,.13,w)*h*(1.-h);}
+      float s2(vec2 p,vec2 a,vec2 b,float y){vec2 v=b-a;p-=a;float h=clamp(dot(p,v)/max(dot(v,v),.01),0.,1.);return length(p-v*h)-rad(y+.8*h);}
+      float sil(vec2 q){ // flat silhouette, for shadows in the haze and on the floor
+       vec2 l=q-J[0].xy;float c=cos(RL),n=sin(RL);l=vec2(l.x*c-l.y*n,l.x*n+l.y*c);float y=l.y+1.6;
+       float d=max(abs(l.x)-hw(y)*max(.62,abs(cos(YW))),max(1.4-y,y-2.13));
+       d=min(d,min(s2(q,J[3].xy,J[2].xy,0.),s2(q,J[2].xy,J[1].xy,.8)));d=min(d,min(s2(q,J[6].xy,J[5].xy,0.),s2(q,J[5].xy,J[4].xy,.8)));
+       return smoothstep(.045,-.045,d)*smoothstep(-.03,.05,q.y-min(J[3].y,J[6].y));}
+
+      /* ---- light ---- one lamp */
+      float shade1(vec3 s){vec3 v=s-L;float k=(K.z-L.z)/v.z;if(k<0.||k>1.)return 1.;return 1.-sil((L+v*k).xy);}
+      float cone(vec3 s){vec3 v=s-L;float a=dot(v,gA);if(a<.05)return 0.;float r=length(v-gA*a)/(a*.2+.05);return (1.-.9*SG)*smoothstep(1.05,.5,r)*(.6+.4*exp(-r*r*3.))/(.35+.045*a*a);}
+      float dots(vec3 p){
+       vec3 v=p-K;float d2=dot(v,v);v=v/sqrt(d2);v.xz=rot(SP)*v.xz;
+       float la=asin(clamp(v.y,-1.,1.))/.16,i=floor(la);float n=floor(38.*cos((i+.5)*.16))+1.;
+       float lo=(atan(v.z,v.x)/6.28318+.5)*n,j=floor(lo);float h=h1(vec2(i,j)+7.);
+       vec2 q=vec2(lo-j-.5,la-i-.5)+(vec2(h,fract(h*17.))-.5)*.5;
+       return smoothstep(.2,.1,max(abs(q.x),abs(q.y)))*step(.35,h)*(.4+h)*9./(3.+d2);}
+      float room(vec3 p,vec3 n){
+       vec3 l=L-p;float d=length(l);l/=d;
+       float e=cone(p)*max(dot(n,l),0.)*shade1(p)*2.6;
+       vec2 f=p.xz-vec2(-1.1,11.6);
+       e+=.022/(1.+.16*dot(f,f)+.4*p.y*p.y)+.5*max(dot(n,l),.1)/(1.+d*d*.55);if(n.y<-.5)e*=.12;
+       e*=1.-.55*SG;e+=dots(p)*(.035+.5*AL*BT+.5*TP.z);
+       return e*(1.+AL*.5);}
+      vec2 env(vec3 p,vec3 r){
+       vec3 s=sign(r+1e-5);vec3 t=(vec3(5.*s.x,s.y>0.?RH0:0.,s.z>0.?20.:9.)-p)/(r+1e-5*s);
+       float m=min(t.x,min(t.y,t.z));vec3 q=p+r*m;vec3 n=m==t.x?vec3(-s.x,0,0):m==t.y?vec3(0,-s.y,0):vec3(0,0,-s.z);
+       float e=room(q,n)*.55;
+       float c=.95*smoothstep(.16,.05,abs(r.x-.66))*smoothstep(-.5,.1,r.y)+.42*smoothstep(.1,.04,abs(r.x+.62))*smoothstep(-.7,.0,r.y)+.13*smoothstep(.1,.9,r.y);
+       return vec2(e,c*(.85+.5*AL)*(1.-.72*SG)+14.*(1.-.8*SG)*pow(max(dot(r,normalize(L-p)),0.),70.)+TP.z*5.*pow(max(dot(r,normalize(vec3(TP.x*.8,TP.y*.9-1.,11.)-p)),0.),9.));}
+      bool pants(vec3 ro,vec3 rd,float mx,out float t,out vec2 o){
+       o=vec2(0);t=0.;
+       vec3 c=ro-K,iv=1./(rd+1e-6),b=vec3(1.5,1.36,1.15),a1=(-b-c)*iv,a2=(b-c)*iv,mn=min(a1,a2),mxv=max(a1,a2);
+       float n=max(max(mn.x,mn.y),max(mn.z,0.)),f=min(min(mxv.x,mxv.y),min(mxv.z,mx));if(n>f)return false;
+       t=n;float d=1.;vec3 q;
+       for(int i=0;i<44;i++){d=map(ro+rd*t);if(d<.0025||t>f)break;t+=d*.82;}
+       if(d>.012||t>f)return false;
+       // mirror tiles: each one is flat, so each one sees one thing
+
+       vec3 p=ro+rd*t;q=loc(p);float y=q.y,n1,an,id,h2,h;vec3 N;const float RH=.062;
+       float l1=legD(p,J[1],J[2],J[3]),l2=legD(p,J[4],J[5],J[6]);bool top=hips(q)<min(l1,l2);
+       vec3 e1,e2,ax;float sl=0.;
+       if(top){n1=40.;an=atan(q.z/.25,q.x/hw(y));id=0.;}
+       else{vec3 s=J[1],k=J[2],a=J[3];id=9.;if(l2<l1){s=J[4];k=J[5];a=J[6];id=-9.;}
+        float y0=0.;if(sg(p,k,s,.8)<shin(p,k,a)){y0=length(k-a);a=k;k=s;}
+        ax=normalize(k-a);vec3 w=p-a;float al=dot(w,ax);y=y0+al;
+        e1=normalize(cross(ax,vec3(sin(YW),0.,-cos(YW))));e2=cross(e1,ax);n1=24.;an=atan(dot(w,e2),dot(w,e1));
+        float ry=(floor(y/RH)+.5)*RH;sl=(rad(ry+.03)-rad(ry-.03))/.06;}
+       float u=an/6.28318*n1,ci=floor(u),ac=(ci+.5)/n1*6.28318;
+       h=h1(vec2(ci+id*3.,floor(y/RH)+id)+3.);h2=fract(h*31.7);vec3 jt=(vec3(h,h2,fract(h*77.))-.5)*.17;
+       vec2 g=abs(vec2(u-ci,fract(y/RH))-.5);float px=t/(F*R.w*.5)/RH;
+       float gr=1.-smoothstep(.5-.07-px,.5-.02,max(g.x,g.y))*(1.-smoothstep(.3,1.,px)*.6);
+       if(top){
+        if(y>1.97){gr=1.-.8*smoothstep(.012,.004,abs(y-1.98));N=normalize(vec3(cos(an)/hw(y),0.,sin(an)/.25));h2=.5;}
+        else{N=normalize(vec3(cos(ac)/hw(y),.12,sin(ac)/.25))+jt;if(y>1.5&&q.z<0.)gr*=1.-.85*smoothstep(.014,.006,abs(q.x));}
+        N=normalize(unl(N));}
+       else N=normalize(normalize(e1*cos(ac)+e2*sin(ac)-ax*sl)+jt);
+       o=env(p,reflect(rd,N))*(.55+.7*h2+1.5*step(.965,h))*gr;
+       o.y+=.5*pow(1.-max(dot(-rd,N),0.),4.)*gr;
+       if(!top&&y<.02)o*=.05;return true;}
+
+      /* ---- outside, lit only by what gets under the door ---- */
+      float seg(float x,float a,float b,float d){return (atan((b-x)/d)-atan((a-x)/d))/d;}
+      vec2 feet(){float w=.12*sin(T*.45);return vec2(-.19+w*.7,.17+w);}
+      float gap(vec2 q){float d=max(-q.y,.02);vec2 f=feet();
+       float e=seg(q.x,-.54,.54,d)-seg(q.x,f.x-.085,f.x+.085,d)-seg(q.x,f.y-.075,f.y+.075,d);return max(e,0.);}
+      float open(){return smoothstep(.02,.5,O);}
+      float outF(vec3 p){float d=-p.z;float e=gap(p.xz)*.2/(1.+d*.2);
+       float xg=-.55+1.1*max(cos(O),0.),s=1.+d/14.,w=.015+d*.03;
+       e+=open()*.75*smoothstep(-w,w,p.x-xg*s)*smoothstep(w,-w,p.x-.55*s)/(1.+d*d*.12);return e*PW;}
+      float outW(vec3 q){float e=.085*exp(-q.y*2.6)*exp(-max(abs(q.x)-.5,0.)*2.4);
+       e*=.6+.8*vn(q.xy*9.);
+       float j=min(abs(abs(q.x)-.62),abs(q.y-2.32));if(abs(q.x)<.7&&q.y<2.4)e+=.006;
+       return e*PW+open()*.012*exp(-abs(q.x)*.9)*PW;}
+
+      vec2 scene(vec3 ro,vec3 rd,bool prim,out vec3 hp,out float fl,out float t){
+       fl=0.;vec3 p=ro;t=0.;hp=ro;vec3 s=sign(rd+1e-6);float tt;
+       if(ro.z<0.){
+        float tf=rd.y<0.?-ro.y/rd.y:1e5,tz=rd.z>0.?-ro.z/rd.z:1e5;
+        t=min(tf,tz);hp=ro+rd*min(t,60.);
+        if(tf<tz){fl=1.;return vec2(outF(hp),0.);}
+        if(tz>1e4)return vec2(0.);
+        if(abs(hp.x)>.55||hp.y>2.25){
+         if(!prim)return vec2(outW(hp),0.);
+         return vec2(outW(hp),0.);}
+        if(O<.25){float sh=1.-O*4.;
+         if(hp.y<.03){vec2 f=feet();float m=smoothstep(.07,.095,abs(hp.x-f.x))*smoothstep(.06,.085,abs(hp.x-f.y));return vec2(.25,2.6)*(.04+.96*m)*PW;}
+         float hr=smoothstep(.014,.002,.55-hp.x)*(.3+.7*exp(-hp.y*1.4))*.5;if(hr>.01)return vec2(hr*PW);}
+        p=hp;}
+       if(p.z<1.2&&O<3.){
+        vec3 dn=vec3(-sin(O),0.,cos(O)),q=p-vec3(-.55,0.,0.);float de=dot(rd,dn),td=abs(de)<1e-4?-1.:-dot(q,dn)/de;
+        if(td>-1e-3){vec3 z=q+rd*td;float u=z.x*cos(O)+z.z*sin(O);
+         if(u>-.001&&u<1.1&&z.y<2.25&&(z.y>.03||O>.25)){hp=p+rd*td;t+=td;
+          // two recessed panels, just enough to say "door"
+          vec2 k=vec2(abs(u-.55)-.36,abs(abs(z.y-1.14)-.52)-.4);float e=max(k.x,k.y);
+          float v=.095*exp(-z.y*1.9)+.007;v*=.75+.5*vn(vec2(u*60.,z.y*3.));v+=.02*smoothstep(.02,.0,abs(e))*exp(-z.y*1.2);
+          v+=.02*smoothstep(1.06,1.1,u)*O;
+          float kb=length(vec2(u-1.,z.y-1.03)*vec2(1.,1.));v+=.09*smoothstep(.035,.02,length(vec2(u-1.,z.y-1.05)))*(.3+smoothstep(.0,-.03,z.y-1.05));
+          return vec2(v*PW,0.);}}}
+       if(p.z<9.){
+        vec3 b=(vec3(.9*s.x,s.y>0.?2.6:0.,s.z>0.?9.:0.)-p)/(rd+1e-6*s);tt=min(b.x,min(b.y,b.z));p+=rd*tt;t+=tt;hp=p;
+        if(tt!=b.z){float d=9.-p.z,e=.95/(1.+d*d*.16);float fw=smoothstep(5.,1.,t*.18);
+         if(tt==b.x){float rb=sin(p.z*21.),st=fract(p.z/1.5);e*=mix(.42,.12+1.15*max(rb,0.)*max(rb,0.),fw);e*=smoothstep(0.,.02,st)*(1.-.7*smoothstep(.93,.95,st));e*=.45+.55*smoothstep(2.6,.2,p.y);}
+         else if(s.y>0.){ // a plain low ceiling: plaster, a beam every three metres, one pipe
+          float g=1.-smoothstep(.55,.9,abs(p.x))*.55,bz=fract(p.z/3.+.35),px=(p.x-.52)/.055;
+          e*=.115*g*(.72+.5*vn(p.xz*vec2(3.,1.6)))*(.9+.2*vn(p.xz*23.));
+          e*=1.-.55*smoothstep(.0,.02,bz)*smoothstep(.12,.10,bz);e+=.055/(1.+d*d*.10)*smoothstep(.985,1.,bz)*g; // the edge that faces the light
+          if(abs(px)<1.){float r=sqrt(1.-px*px);e=.95/(1.+d*d*.16)*(.05+.30*pow(max(r*.55-px*.6,0.),3.))*(1.-.5*smoothstep(.03,.02,abs(fract(p.z/1.7)-.5)));}
+          else e*=1.-.55*smoothstep(1.9,1.,abs(px+.35));}
+         else{ // worn concrete. light from the room spills over it and dies out towards you
+          fl=1.;float w=vn(p.xz*vec2(2.3,1.1)),f=vn(p.xz*vec2(31.,17.)),ao=smoothstep(.9,.62,abs(p.x));
+          e=(.42/(1.+d*d*.20)+.035/(1.+d*.25))*(.50+.45*w+.22*f)*(.35+.65*ao);
+          e*=1.-.45*smoothstep(.012,.004,abs(fract(p.z/2.4+.2)-.5)*2.4);}
+         e*=1.+KB*(.25+.55*exp(-d*.35)); // the kick drum comes down the corridor before you do
+         return vec2(e*PW*(1.+.4*AL),0.);}
+        if(rd.z<0.)return vec2(0.);}
+       // the room
+       gIn=1.;if(prim)gE=vec3(t);
+       vec3 b=(vec3(5.*s.x,s.y>0.?RH0:0.,s.z>0.?20.:9.)-p)/(rd+1e-6*s);tt=min(b.x,min(b.y,b.z));
+       float tp;vec2 o;if(pants(p,rd,tt,tp,o)){t+=tp;hp=p+rd*tp;return o*PW;}
+       // the wire it hangs from
+       vec2 wd=normalize(rd.xz),wj=J[0].xz;float wt=dot(wj-p.xz,wd),wx=length(p.xz+wd*wt-wj);float wy=p.y+rd.y*wt/length(rd.xz);
+       float wire=smoothstep(.012,.004,wx)*step(J[0].y+.51,wy)*step(0.,wt)*(1.-AL)*(1.-SG)*WR;
+       vec3 n=tt==b.x?vec3(-s.x,0,0):tt==b.y?vec3(0,-s.y,0):vec3(0,0,-s.z);p+=rd*tt;t+=tt;hp=p;
+       float e=room(p,n);
+       if(n.y>.5){fl=1.;float w=vn(p.xz*vec2(2.3,1.1)),f=vn(p.xz*vec2(31.,17.)),k=.50+.45*w+.22*f; // the same concrete carries on in
+        e=e*.62*mix(.8+.3*k,1.,AL)+(.17*exp(-max(p.z-9.,0.)*.42)*exp(-p.x*p.x*.16)+.05)*k*(1.-.75*AL)*(1.-.8*SG);}
+       float sp=0.;if(n.z<-.5){vec2 tl=texture2D(W,vec2(p.x/6.9+.5,1.-(p.y-.03)/6.9)).rg;float a=prim?max(tl.r*(1.-FT.w),tl.g)*(1.-SG):0.;e=e*(.6+.4*vn(p.xy*4.))+a*(.1+.16*AL+e*2.2);
+        // the name, written in light on the wall
+        vec2 v=vec2((p.x+4.8)/9.6,1.-(p.y-3.5)/4.8);if(FT.w>.5)v=vec2(FT.x+(p.x)/9.6/FT.z,FT.y-(p.y-6.3)/4.8/FT.z);float d=dot(p.xy-TP.xy,p.xy-TP.xy);
+        if(v.x>0.&&v.x<1.&&v.y>0.&&v.y<1.){vec3 g=texture2D(Z,v).rgb;float hot=1.+TP.z*2.5*exp(-d*3.);
+         sp=g.r*g.r*(1.7+1.5*vn(p.xy*11.+vec2(T*2.3,-T*1.7)))*hot;e+=g.g*g.g*.42*hot+g.b*.1*SG;}
+        e+=TP.z*.07/(.16+d);sp+=TP.z*4.*exp(-d*70.);}
+       return vec2(e*(1.-wire)+wire*.5,sp)*PW;}
+
+      void main(){
+       vec2 px=gl_FragCoord.xy-R.xy,uv=(px*2.-R.zw)/R.w;
+       gA=normalize(mix(vec3(K.x,1.35,K.z),C+vec3(0,.0,.6),AIM)-L);gIn=0.;
+       vec3 rd=normalize(vec3(uv,F));rd.yz=rot(-PIT)*rd.yz;rd.xz=rot(YAW)*rd.xz;
+       vec3 hp;float fl,t;vec2 c=scene(C,rd,true,hp,fl,t);float inRoom=gIn,ent=gE.x;
+       float z=h1(px+GR*61.);
+       if(fl>.5){ // polished floor, a little wet outside
+        float o=hp.z<0.?1.:0.,co=(1.-o)*step(hp.z,9.),pu=o>.5?smoothstep(.35,.62,vn(hp.xz*vec2(1.3,2.1)+4.)):.7;
+        vec3 n=normalize(vec3((vn(hp.xz*vec2(26.,9.))-.5)*mix(.012+.02*co,.03,o)*(1.6-pu)+(z-.5)*(.02+.10*co),1.,(vn(hp.xz*vec2(19.,7.)+9.)-.5)*mix(.014+.02*co,.05,o)*(1.6-pu)+(fract(z*37.)-.5)*mix(.018+.16*co,.06,o)));
+        float fr=mix(mix(.2,.03,co),.1,o)+mix(.75,.30,co)*pow(1.-max(dot(-rd,n),0.),3.5);vec3 rr=reflect(rd,n),h2;rr.y=abs(rr.y);
+        float f2,t2;vec2 r=scene(hp+vec3(0,.002,0),rr,false,h2,f2,t2);
+        c+=r*fr*mix(.5,1.,pu)*mix(mix(exp(-t2*.55)*1.15,1.,max(AL,o)),exp(-t2*.16),co);
+        if(o>.5&&hp.z<0.){ // long smear of the gap, wide in y
+         float k=-hp.z/max(rr.z,.05);vec2 q=hp.xy+rr.xy*k;vec2 f=feet();float w=.05+.05*k;
+         float m=smoothstep(.55+w,.55-w,abs(q.x))*(1.-.95*smoothstep(.09+w,.09-w*.6,abs(q.x-f.x)))*(1.-.95*smoothstep(.08+w,.08-w*.6,abs(q.x-f.y)));
+         c.x+=m*exp(-q.y*q.y/(.012+.03*pu))*2.*fr*(.35+pu)*PW;}
+       }
+       // haze: the beam
+       float hz=0.;
+       if(inRoom>.5&&(fl<.5||hp.z>9.||hp.z<9.)&&t>ent){
+        vec3 w=C-L;float b=dot(rd,gA),d=dot(rd,w),e=dot(gA,w),dn=max(1.-b*b,.002);
+        float tm=(b*e-d)/dn,ax=max(dot(C+rd*tm-L,gA),.3),ha=(ax*.26+.1)/sqrt(max(dn,.05));
+        float a0=max(ent,tm-ha*1.5),a1=min(t,tm+ha*1.5);
+        if(a1>a0){float st=(a1-a0)/9.;for(int i=0;i<9;i++){vec3 q=C+rd*(a0+(float(i)+z)*st);
+         float k=cone(q);if(k>0.)hz+=k*shade1(q)*(.35+1.*vn(q.xy*1.7+vec2(T*.12,q.z-T*.07)))*st;}}
+        vec3 lv=normalize(L-C);float a=1.-dot(rd,lv);
+        c.y+=(.0011/(a+.00035)+.012/(a+.05))*(.5+AIM*1.6)*(1.-.92*SG)*PW*step(ent,length(L-C));
+        if(AL>.01){vec2 k=vec2(K.xy-C.xy)/(K.z-C.z);vec2 v=rd.xy/rd.z-k;float an=atan(v.y,v.x*1.0)*9.;float g=vn(vec2(an+SP*4.,3.))*vn(vec2(an*2.3-SP*6.,8.));
+         hz+=AL*.55*smoothstep(.22,.6,g)*exp(-length(v)*2.2)*smoothstep(.05,.3,length(v));}
+       }
+       // light hanging in the corridor air
+       if(C.z<9.5&&(hp.z>.02)){vec3 v=vec3(0,1.5,9.6)-C;float b=dot(rd,v),h=sqrt(max(dot(v,v)-b*b,.05)+.12);float s0=C.z<0.?-C.z/rd.z:0.;
+        hz+=.1*(atan((t-b)/h)-atan((s0-b)/h))/h*smoothstep(.0,.5,O)*smoothstep(8.6,3.,C.z);}
+       if(C.z<0.){vec2 q=C.xy+rd.xy*(-C.z/max(rd.z,.05));float s=max(abs(q.x)-.5,0.);hz+=.035*exp(-abs(q.y)*7.-s*5.)*step(0.,rd.z);}
+       c.x+=hz*.42*PW;
+       c+=FL*vec2(.5,1.)*(.12+.55/(.12+dot(uv-vec2(.22,.5),uv-vec2(.22,.5))));
+       vec3 mono=vec3(.80,.97,.96);
+       vec3 col=c.x*mix(mono,vec3(1.15,.035,.022),AL)+c.y*mix(vec3(.93,1.,.99),vec3(1.,.80,.74),AL);
+       vec2 vg=px/R.zw-.5;col*=1.-AL*.8*smoothstep(.42,.05,px.y/R.w);col*=1.-.75*dot(vg,vg);
+       col=1.-exp(-col*2.5);col=pow(col,vec3(.62));col=mix(col*col*1.06,col,.4);
+       float lu=dot(col,vec3(.3,.6,.1));float g=h1(px*1.0+vec2(GR*17.3,GR*9.1))+h1(px+vec2(GR*5.7,31.+GR))-1.;
+       col+=g*(.018+.085*sqrt(clamp(lu,0.,1.))*(1.-lu*.75));
+       gl_FragColor=vec4(col,1.);}
+    </script>
+    {{config}}
+    <script src="/invitation/live.js?v={{v}}"></script>
+    <script src="/invitation/dance.js?v={{v}}"></script>
+    <script src="/invitation/after.js?v={{v}}"></script>
+    <script src="/invitation/film.js?v={{v}}"></script>
+  </body>
+</html>

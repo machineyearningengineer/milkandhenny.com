@@ -25,6 +25,8 @@ import {
 } from "@/features/tickets/checkpoint-types";
 import type { DoorTicketView } from "@/features/tickets/types";
 import { AdminFormAction } from "./AdminFormAction";
+import { INVITATION_EVENT_SLUG } from "@/features/invitation/types";
+import { InvitationPanel } from "./InvitationPanel";
 import { EventWaitlistPanel } from "./EventWaitlistPanel";
 import { EventStaffAccessPanel } from "./EventStaffAccessPanel";
 import type { AdminStaffAssignment, AdminStaffRole, StaffAccessAction } from "./staff-access-types";
@@ -52,7 +54,14 @@ type AdminTicket = DoorTicketView & {
 
 type TicketListFilter = "all" | "valid" | "checked-in" | "not-checked-in" | "refunded" | "void";
 type TicketListSort = "newest" | "oldest" | "name" | "status";
-type EventOperationsTool = "overview" | "tickets" | "waitlist" | "door" | "messages" | "uploads";
+type EventOperationsTool =
+  | "overview"
+  | "tickets"
+  | "invitation"
+  | "waitlist"
+  | "door"
+  | "messages"
+  | "uploads";
 const TICKET_FILTER_OPTIONS = [
   { value: "all", label: "all tickets" },
   { value: "valid", label: "live tickets" },
@@ -2098,6 +2107,9 @@ export function EventOperations({
   const operationTools: Array<{ value: EventOperationsTool; label: string }> = [
     { value: "overview", label: "overview" },
     { value: "tickets", label: "tickets" },
+    ...(permissions.manageEvents && event.slug === INVITATION_EVENT_SLUG
+      ? [{ value: "invitation" as const, label: "invitation" }]
+      : []),
     ...(permissions.manageEvents ? [{ value: "waitlist" as const, label: "waitlist" }] : []),
     ...(permissions.manageEvents ? [{ value: "door" as const, label: "staff" }] : []),
     ...(permissions.manageCommunications
@@ -2745,6 +2757,16 @@ export function EventOperations({
           onError={onError}
           onStatus={onStatus}
           confirmAction={confirmAction}
+        />
+      ) : null}
+
+      {activeTool === "invitation" && permissions.manageEvents ? (
+        <InvitationPanel
+          eventSlug={event.slug}
+          authFetch={authFetch}
+          stepUp={stepUp}
+          onError={onError}
+          onStatus={onStatus}
         />
       ) : null}
 

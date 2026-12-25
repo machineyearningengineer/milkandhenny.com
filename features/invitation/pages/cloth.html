@@ -1,0 +1,218 @@
+<!doctype html>
+<html lang="en-GB">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover" />
+    <meta name="theme-color" content="#a8700f" />
+    {{head}}
+    <link rel="stylesheet" href="/invitation/cloth.css?v={{v}}" />
+  </head>
+  <body data-s="cloth">
+    {{noscript}}
+    <main>
+      <section class="pg invite" id="invite" inert aria-labelledby="h1">
+        <div class="in">
+          <p class="brand">milk &amp; henny</p>
+          <h1 id="h1" tabindex="-1">Shiny<br />Shokoto</h1>
+          <div class="tx">
+            <p>Shokoto is Yoruba for trousers. The shiny part is your job.</p>
+            <p>
+              <span class="last"
+                >About 400 of you came to outdress me last January, so I've made it harder. </span
+              ><b>Wear one properly shiny thing and be ready to dance, or you're not getting in.</b>
+              Trousers, shirt, boots. Earrings don't count.
+            </p>
+            <p>
+              <b>Friday 22 January, London.</b> It's free. The room only holds so many, so tell me
+              you want to come and I'll email you if there's space.
+            </p>
+            <div class="acts">
+              <button class="go" id="yes">Involve me</button
+              ><button class="q" id="nah">Not this year</button>
+            </div>
+          </div>
+        </div>
+      </section>
+      <section class="pg reply" id="reply" inert aria-labelledby="h2">
+        <div class="in">
+          <p class="brand">milk &amp; henny</p>
+          <h2 id="h2" tabindex="-1">Who's <br />asking?</h2>
+          <form class="tx" novalidate>
+            <div class="f">
+              <label for="n">Full name</label
+              ><input id="n" name="n" autocomplete="name" aria-describedby="en" />
+              <p class="er" id="en"></p>
+            </div>
+            <div class="f">
+              <label for="e">Email</label
+              ><input
+                id="e"
+                name="e"
+                type="email"
+                inputmode="email"
+                autocomplete="email"
+                autocapitalize="none"
+                spellcheck="false"
+                aria-describedby="ee"
+              />
+              <p class="er" id="ee"></p>
+            </div>
+            <div class="f">
+              <label for="t">Phone <span>if you like</span></label
+              ><input id="t" name="t" type="tel" autocomplete="tel" aria-describedby="et" />
+              <p class="er" id="et"></p>
+            </div>
+            <div class="f k">
+              <label class="ck"
+                ><input type="checkbox" id="s" name="s" aria-describedby="es" /><span
+                  >I'll wear something shiny and I will dance</span
+                ></label
+              >
+              <p class="er" id="es"></p>
+              <label class="ck"
+                ><input type="checkbox" name="m" /><span>Invite me to the next one too</span></label
+              >
+            </div>
+            <div class="acts">
+              <button class="go">Next, sign it</button
+              ><button type="button" class="q" id="back">Back</button>
+            </div>
+          </form>
+        </div>
+      </section>
+      <section class="pg sign" id="sign" inert aria-labelledby="h5">
+        <div class="in">
+          <p class="brand">milk &amp; henny</p>
+          <h2 id="h5" tabindex="-1">Sign for it</h2>
+          <div class="tx" id="how">
+            <p>Your finger's the needle, so go big. It goes up at the party.</p>
+            <button class="q" id="typeit">Type it instead</button>
+          </div>
+          <div class="tx off" id="typed">
+            <div class="f">
+              <label for="ty">Type your name</label
+              ><input id="ty" autocomplete="off" maxlength="18" />
+            </div>
+            <button class="q" id="drawit">Use my finger</button>
+          </div>
+        </div>
+      </section>
+      <section class="pg done" id="done" inert aria-labelledby="h3">
+        <div class="in">
+          <p class="brand">milk &amp; henny</p>
+          <h2 id="h3" tabindex="-1">
+            You're in,<span class="sr" id="fn"></span><canvas id="sig" aria-hidden="true"></canvas>
+          </h2>
+          <div class="tx">
+            <p id="dt"></p>
+            <div class="acts"><button class="go" id="share">Add a +1</button></div>
+            <i id="aft" hidden></i>
+          </div>
+        </div>
+        <div
+          class="spin"
+          id="spin"
+          role="button"
+          tabindex="0"
+          aria-label="Your shiny gold trousers, dancing with nobody in them. Press to change the step."
+        >
+          <svg viewBox="0 0 200 260" aria-hidden="true">
+            <defs>
+              <linearGradient id="g" x1="0" x2="1">
+                <stop offset="0" stop-color="#5a3700" />
+                <stop offset=".25" stop-color="#e0a42c" />
+                <stop offset=".4" stop-color="#9a6408" />
+                <stop offset=".62" stop-color="#ffe7a6" />
+                <stop offset=".75" stop-color="#b87910" />
+                <stop offset="1" stop-color="#4a2c00" />
+              </linearGradient>
+            </defs>
+            <path fill="url(#g)" d="M62 6h76l10 62 26 186h-62L100 96 88 254H26L52 68z" />
+          </svg>
+        </div>
+      </section>
+      <section class="pg reply" id="plus" inert aria-labelledby="h6">
+        <div class="in">
+          <p class="brand">milk &amp; henny</p>
+          <h2 id="h6" tabindex="-1">Who's your <br />+1?</h2>
+          <form class="tx" novalidate>
+            <p style="margin-bottom: 18px">
+              They get their own invite, and they have to sign for it too.
+            </p>
+            <div class="f">
+              <label for="pn">Their full name</label
+              ><input id="pn" name="pn" autocomplete="off" aria-describedby="epn" />
+              <p class="er" id="epn"></p>
+            </div>
+            <div class="f">
+              <label for="pe">Their email</label
+              ><input
+                id="pe"
+                name="pe"
+                type="email"
+                inputmode="email"
+                autocomplete="off"
+                autocapitalize="none"
+                spellcheck="false"
+                aria-describedby="epe"
+              />
+              <p class="er" id="epe"></p>
+            </div>
+            <div class="acts">
+              <button class="go">Send it</button
+              ><button type="button" class="q" id="pback">Back</button>
+            </div>
+          </form>
+        </div>
+      </section>
+      <section class="pg no" id="no" inert aria-labelledby="h4">
+        <div class="in">
+          <p class="brand">milk &amp; henny</p>
+          <h2 id="h4" tabindex="-1">Next year,<br />then</h2>
+          <div class="tx">
+            <p>I'll dance your share. If your Friday frees up, this link still works.</p>
+            <div class="acts"><button class="go" id="undo">Actually, I'm coming</button></div>
+          </div>
+        </div>
+      </section>
+    </main>
+    <canvas id="c" aria-hidden="true"></canvas>
+    <button id="pull" aria-label="A sheet of shiny gold cloth. Pull it down."></button>
+    <button id="site" aria-label="Just here for the site"></button>
+    <div id="pad" class="off" aria-hidden="true"></div>
+    <div id="bar" inert>
+      <p class="er" id="esig" role="alert"></p>
+      <button class="go" id="signed">That's me</button
+      ><button class="go alt" id="again">Start again</button>
+    </div>
+    <button id="hold" class="off" aria-label="Pause">
+      <svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
+        <path class="a" d="M6 5h4v14H6zM14 5h4v14h-4z" />
+        <path class="b" d="M7 4.500l12 7.500-12 7.500z" />
+      </svg>
+    </button>
+    <button id="mute" class="off" aria-pressed="false" aria-label="Mute the music">
+      <svg
+        viewBox="0 0 24 24"
+        fill="none"
+        stroke="currentColor"
+        stroke-width="2.2"
+        stroke-linecap="square"
+      >
+        <path
+          d="M4 9.5v5h3.5L12 18.500V5.500L7.500 9.500z"
+          fill="currentColor"
+          stroke-linejoin="round"
+        />
+        <path class="w" d="M15.500 9q2 3 0 6M18.500 6.500q4 5.500 0 11" />
+        <path class="x" d="M16 9.500l5 5M21 9.500l-5 5" />
+      </svg>
+    </button>
+    <p class="sr" id="live" role="status"></p>
+    {{config}}
+    <script src="/invitation/live.js?v={{v}}"></script>
+    <script src="/invitation/dance.js?v={{v}}"></script>
+    <script src="/invitation/after.js?v={{v}}"></script>
+    <script src="/invitation/cloth.js?v={{v}}"></script>
+  </body>
+</html>

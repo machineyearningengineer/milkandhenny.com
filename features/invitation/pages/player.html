@@ -1,0 +1,173 @@
+<!doctype html>
+<html lang="en-GB">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover" />
+    <meta name="theme-color" content="#e9ebee" />
+    {{head}}
+    <link rel="stylesheet" href="/invitation/player.css?v={{v}}" />
+  </head>
+  <body>
+    {{noscript}}
+    <main class="app">
+      <div id="stage"><i id="shade"></i></div>
+      <div id="well">
+        <form id="card" class="card" novalidate aria-labelledby="ch">
+          <h1 id="ch" tabindex="-1">Who's coming?</h1>
+          <button type="button" id="shut" class="shut" aria-label="Put the card away">
+            <svg
+              viewBox="0 0 18 18"
+              fill="none"
+              stroke="currentColor"
+              stroke-width="2.4"
+              stroke-linecap="round"
+            >
+              <path d="M3 3l12 12M15 3L3 15" />
+            </svg>
+          </button>
+          <div class="f">
+            <label for="n">Full name</label
+            ><input
+              id="n"
+              name="name"
+              autocomplete="name"
+              autocapitalize="words"
+              required
+              aria-describedby="en"
+            />
+            <p class="e" id="en"></p>
+          </div>
+          <div class="f">
+            <label for="m">Email <i>so I can tell you</i></label
+            ><input
+              id="m"
+              name="email"
+              type="email"
+              inputmode="email"
+              autocomplete="email"
+              required
+              aria-describedby="em"
+            />
+            <p class="e" id="em"></p>
+          </div>
+          <div class="f">
+            <label for="p">Phone <i>optional</i></label
+            ><input id="p" name="phone" type="tel" autocomplete="tel" aria-describedby="ep" />
+            <p class="e" id="ep"></p>
+          </div>
+          <label class="t"
+            ><input type="checkbox" id="s" name="shiny" required aria-describedby="es" /><span
+              >I'll wear something shiny and I will dance</span
+            ></label
+          >
+          <p class="e" id="es"></p>
+          <label class="t"
+            ><input type="checkbox" id="x" name="next" /><span
+              >Invite me to the next one too</span
+            ></label
+          >
+          <button id="go" class="go">Put it back in</button>
+        </form>
+        <form id="card2" class="card" novalidate aria-labelledby="ch2">
+          <h1 id="ch2" tabindex="-1">Who are you bringing?</h1>
+          <button type="button" class="shut" id="shut2" aria-label="Put the card away">
+            <svg
+              viewBox="0 0 18 18"
+              fill="none"
+              stroke="currentColor"
+              stroke-width="2.4"
+              stroke-linecap="round"
+            >
+              <path d="M3 3l12 12M15 3L3 15" />
+            </svg>
+          </button>
+          <div class="f">
+            <label for="n2">Their name</label
+            ><input
+              id="n2"
+              name="guest"
+              autocomplete="off"
+              autocapitalize="words"
+              required
+              aria-describedby="en2"
+            />
+            <p class="e" id="en2"></p>
+          </div>
+          <div class="f">
+            <label for="m2">Their email</label
+            ><input
+              id="m2"
+              name="guest-email"
+              type="email"
+              inputmode="email"
+              autocomplete="off"
+              required
+              aria-describedby="em2"
+            />
+            <p class="e" id="em2"></p>
+          </div>
+          <p class="nb">They get their own invite, and they sign it themselves.</p>
+          <button class="go">Send theirs</button>
+        </form>
+      </div>
+      <canvas id="gl" aria-hidden="true"></canvas>
+      <div id="hits">
+        <button class="hit sm" id="stud" aria-label="Change the shine"></button>
+        <button class="hit scr" id="back" aria-label="Previous track" hidden></button>
+        <button class="hit" id="a" aria-label="Play"></button>
+        <button class="hit" id="b" aria-label="Next track" hidden></button>
+      </div>
+      <section id="signing" aria-labelledby="sgh">
+        <div id="sh">
+          <h1 id="sgh" tabindex="-1">Now sign it.</h1>
+          <p>Scratch your name into the metal. <br />It goes up at the party.</p>
+        </div>
+        <div
+          id="pad"
+          role="img"
+          aria-label="Signing plate. If you can't draw, use the button marked type it instead."
+        ></div>
+        <canvas id="fx" aria-hidden="true"></canvas>
+        <form id="sb" novalidate>
+          <p class="e" id="esg" role="alert"></p>
+          <div class="f" id="ty" hidden>
+            <label for="tn">Your signature, typed</label
+            ><input id="tn" autocomplete="name" maxlength="28" />
+          </div>
+          <div class="r">
+            <button type="button" class="txt" id="again">start again</button
+            ><button type="button" class="txt" id="typeit">type it instead</button>
+          </div>
+          <button class="go" id="signed">That's me</button>
+        </form>
+      </section>
+      <div id="mark" class="gone">milk &amp; henny</div>
+      <button id="sound" class="txt gone" aria-pressed="false" aria-label="Mute">
+        <span>Sound on</span
+        ><svg
+          viewBox="0 0 20 20"
+          fill="none"
+          stroke="currentColor"
+          stroke-width="1.8"
+          stroke-linecap="round"
+          stroke-linejoin="round"
+        >
+          <path d="M3 7.5h3L10 4v12l-4-3.500H3z" fill="currentColor" />
+          <path
+            class="on"
+            d="M13 7.300c1.300 1.500 1.300 3.900 0 5.400M15.300 5c2.600 2.800 2.600 7.200 0 10"
+          />
+          <path class="off" d="M13.500 7.500l5 5M18.500 7.500l-5 5" />
+        </svg>
+      </button>
+      <i id="aft" hidden></i>
+      <button id="skip" class="txt">just here for the site</button>
+      <p class="sr" id="live" role="status" aria-live="polite"></p>
+    </main>
+    {{config}}
+    <script src="/invitation/live.js?v={{v}}"></script>
+    <script src="/invitation/dance.js?v={{v}}"></script>
+    <script src="/invitation/after.js?v={{v}}"></script>
+    <script src="/invitation/player.js?v={{v}}"></script>
+  </body>
+</html>
