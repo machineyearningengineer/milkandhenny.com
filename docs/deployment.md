@@ -97,10 +97,9 @@ Compare `commit`, not `version`, which can be a fixed label. If the loop gives u
 path, or when a later merge replaced it. The health endpoint covers `web` only; check the worker with
 `railway deployment list --service media-worker`.
 
-To release a commit without merging, verify it first. If CI passed on exactly this commit and its
-`test` and `browser` jobs ran, only the coverage thresholds are left to check, with
-`pnpm test:coverage`. A documentation-only run passes with those jobs skipped, so it says nothing
-about code from an earlier commit that CI did not finish. Without a full CI pass, run the whole gate:
+To release a commit without merging, verify it first. If CI passed on exactly this commit, run
+only `pnpm test:coverage`: every Vitest test, plus the coverage thresholds CI does not enforce.
+Without a CI pass, run the whole gate:
 
 ```bash
 pnpm verify:release
@@ -130,6 +129,8 @@ commit to compare, so the loop follows the deployment ID:
 
 This updates only `web`. When the change affects media processing, run it again with
 `service=media-worker`.
+It does not update the database either. `web` will not become healthy until any new migration has been
+applied, so see [how that is done](./postgres-runtime-roles.md) first.
 
 Both blocks exit non-zero on failure or timeout. Only `SUCCESS` is a completed release. Then check the health endpoint and canonical origin:
 

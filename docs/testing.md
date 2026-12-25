@@ -150,16 +150,16 @@ pnpm test:unit
 Use a focused test file when a whole tier is unnecessary. Run the full `pnpm test` suite for
 cross-feature changes or release candidates.
 
-When CI has passed on the exact commit being released, with its `test` and `browser` jobs run and not
-skipped, run only what CI does not enforce, the coverage thresholds:
+When CI has passed on the exact commit being released, one command is left. It runs every Vitest
+test, where a pull request runs only those its changes can reach, and enforces the coverage
+thresholds, which CI does not:
 
 ```bash
 pnpm test:coverage
 ```
 
-A documentation-only CI run skips those jobs, so it does not cover code from an earlier commit that
-CI did not finish. In that case, or without a CI pass, run the full gate with the same test services
-that CI provides. It repeats CI's checks, build and browser journeys:
+Without a CI pass, run the full gate with the same test services that CI provides. It repeats CI's
+checks, build and browser journeys:
 
 ```bash
 pnpm verify:release
