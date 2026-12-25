@@ -47,8 +47,9 @@ The checked-in CORS policies are production policies and intentionally contain o
 
 Railway's service settings are declared in [`.railway/railway.ts`](../.railway/railway.ts)
 (Railway Infrastructure as Code): `web` and `media-worker` build the Dockerfile, check
-`/api/health` with a 60-second timeout, restart on failure up to three times, and run one replica in
-`europe-west4`. `postgres-backup` is declared there too. The Postgres database, its volume, and all
+`/api/health` with a five-minute timeout, restart on failure up to three times, and run one replica in
+`europe-west4`. `postgres-backup` and `migrate`, which [updates the database](./postgres-runtime-roles.md)
+when a change needs it, are declared there too. The Postgres database, its volume, and all
 variables are deliberately not in the file, so applying it never touches them. Start with one
 replica, 512 MB–1 GB memory, 0.5–1 vCPU, and no persistent volume.
 
@@ -130,7 +131,7 @@ presents it; the web service only verifies it. Rotate it in both places together
 [cloudflare-email-events.md](./cloudflare-email-events.md).
 
 Production has no Redis connection variables. Once the web service uses its runtime role,
-the Postgres owner URL stays only in the Railway `Postgres` service for migrations. Operator-run commands such as
+the Postgres owner URL stays only in the Railway `Postgres` service, which `migrate` reads by reference. Operator-run commands such as
 the [guest archive importer](./legacy-guest-archive.md) and `pnpm event-scoring` receive their
 values for that one command and are not runtime credentials.
 

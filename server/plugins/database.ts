@@ -2,7 +2,7 @@ import { definePlugin } from "nitro";
 
 import { log } from "@/lib/platform/logger.server";
 import { isDatabaseConfigured } from "@/lib/platform/postgres.server";
-import { runMigrations, verifyMigrations } from "@/lib/platform/migrations.server";
+import { runMigrations, waitForMigrations } from "@/lib/platform/migrations.server";
 import { disposeEventsRuntime } from "@/features/events/events-runtime.server";
 import { isMediaWorkerRole } from "@/features/system/media-role.server";
 import {
@@ -20,8 +20,9 @@ import {
  * shared pool after all subsystem runtimes have stopped.
  *
  * A privileged local environment may apply migrations on boot. Production can
- * set DATABASE_SCHEMA_MODE=verify after running the separate migration command
- * and use an unprivileged runtime role. Verification never attempts DDL.
+ * set DATABASE_SCHEMA_MODE=verify and use an unprivileged runtime role: the
+ * `migrate` service applies migrations, and this waits for it. It never
+ * attempts DDL.
  *
  * A migration failure is deliberately not fatal to the process: the
  * `/api/health` database probe reports it, and the rest of the site — words,
@@ -48,7 +49,7 @@ export default definePlugin(async (nitroApp) => {
       }
       const result =
         schemaMode === "verify"
-          ? await verifyMigrations({ includePitchDocuments: !isMediaWorkerRole() })
+          ? await waitForMigrations({ includePitchDocuments: !isMediaWorkerRole() })
           : await runMigrations();
       if (result.applied.length > 0) {
         log.info("postgres.migrate", "Migrations applied", {
