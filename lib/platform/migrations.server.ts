@@ -5202,6 +5202,149 @@ const MIGRATIONS: Migration[] = [
         add column instagram text check (instagram ~ '^[a-z0-9._]{1,30}$');
     `,
   },
+  {
+    id: "0125_lineup_board",
+    sql: `
+      -- The Shiny Shokoto line-up and song board. Times are minutes after midnight at the start of
+      -- the party's date, so 1am the next morning is 1500.
+      create table lineup_boards (
+        slug   text primary key,
+        locked boolean not null default false
+      );
+
+      -- vibe is the DJ's own title; default_vibe shows until they set one. token_hash proves the
+      -- DJ's private edit link and is never sent to a browser. A slot nobody can claim is the
+      -- pre-made mix.
+      create table lineup_slots (
+        id           uuid primary key default gen_random_uuid(),
+        board_slug   text not null references lineup_boards (slug) on delete cascade,
+        starts_at    integer not null check (starts_at >= 720),
+        ends_at      integer not null check (ends_at <= 2160),
+        default_vibe text not null check (char_length(default_vibe) between 1 and 40),
+        vibe         text check (char_length(vibe) between 1 and 40),
+        sound        text not null default '' check (char_length(sound) <= 60),
+        big_moment   boolean not null default false,
+        claimable    boolean not null default true,
+        dj_name      text check (char_length(dj_name) between 1 and 40),
+        token_hash   text unique,
+        updated_at   timestamptz not null default now(),
+        check (ends_at > starts_at),
+        check (token_hash is null or dj_name is not null),
+        check (claimable or dj_name is null)
+      );
+      create index lineup_slots_board_idx on lineup_slots (board_slug, starts_at);
+
+      create table lineup_bars (
+        id         uuid primary key default gen_random_uuid(),
+        board_slug text not null references lineup_boards (slug) on delete cascade,
+        kind       text not null check (kind in ('mc', 'sax', 'dance', 'other')),
+        label      text not null check (char_length(label) between 1 and 40),
+        starts_at  integer not null check (starts_at >= 720),
+        ends_at    integer not null check (ends_at <= 2160),
+        note       text not null default '' check (char_length(note) <= 60),
+        optional   boolean not null default false,
+        check (ends_at > starts_at)
+      );
+      create index lineup_bars_board_idx on lineup_bars (board_slug, starts_at);
+
+      create table lineup_songs (
+        id          uuid primary key default gen_random_uuid(),
+        board_slug  text not null references lineup_boards (slug) on delete cascade,
+        list_order  bigint generated always as identity,
+        song_group  text not null,
+        title       text not null check (char_length(title) between 1 and 100),
+        -- Blank when a DJ pasted a title on its own.
+        artist      text not null check (char_length(artist) <= 120),
+        link        text check (link like 'https://%' and char_length(link) <= 300),
+        favourite   boolean not null default false,
+        must_play   boolean not null default false,
+        in_mix      boolean not null default false,
+        added_by_dj boolean not null default false
+      );
+      create unique index lineup_songs_same_song_idx
+        on lineup_songs (board_slug, lower(title), lower(artist));
+
+      -- Two DJs may plan the same song. The board points it out and leaves the choice to them.
+      create table lineup_picks (
+        slot_id  uuid not null references lineup_slots (id) on delete cascade,
+        song_id  uuid not null references lineup_songs (id) on delete cascade,
+        position integer not null default 0,
+        primary key (slot_id, song_id)
+      );
+      create index lineup_picks_song_idx on lineup_picks (song_id);
+
+      insert into lineup_boards (slug) values ('shiny-shokoto');
+      insert into lineup_slots (board_slug, starts_at, ends_at, default_vibe, sound, big_moment, claimable)
+      values
+        ('shiny-shokoto', 1320, 1380, 'Abel’s mix', 'afro R&B, then old-school afrobeats from about 10:30', false, false),
+        ('shiny-shokoto', 1380, 1410, 'Perreo', '', false, true),
+        ('shiny-shokoto', 1410, 1440, 'Bashment ting', '', false, true),
+        ('shiny-shokoto', 1440, 1470, 'Outside', '', false, true),
+        ('shiny-shokoto', 1470, 1500, 'Paris to Kinshasa', '', false, true),
+        ('shiny-shokoto', 1500, 1530, 'SHINY SHOKOTO', 'Asake, then Take All My Money, then amapiano', true, true),
+        ('shiny-shokoto', 1530, 1560, '3-step', '', false, true),
+        ('shiny-shokoto', 1560, 1590, 'Sweat', '', false, true),
+        ('shiny-shokoto', 1590, 1620, 'Everybody sing', '', false, true);
+      insert into lineup_bars (board_slug, kind, label, starts_at, ends_at, note, optional)
+      values
+        ('shiny-shokoto', 'mc', 'MC', 1410, 1590, '', false),
+        ('shiny-shokoto', 'sax', 'Sax', 1395, 1415, '', true),
+        ('shiny-shokoto', 'sax', 'Sax', 1500, 1520, '', false),
+        ('shiny-shokoto', 'dance', 'Friends’ dance', 1500, 1502, 'to IKEBE 3000', false);
+      insert into lineup_songs (board_slug, song_group, title, artist, link, favourite, must_play, in_mix)
+      values
+        ('shiny-shokoto', 'warm-up', 'Free Me', 'Odeal', 'https://www.deezer.com/track/3068984481', false, false, true),
+        ('shiny-shokoto', 'warm-up', 'Soh-Soh', 'Odeal', 'https://www.deezer.com/track/3068984461', false, false, true),
+        ('shiny-shokoto', 'warm-up', 'ONOME', 'Odeal', 'https://www.deezer.com/track/3074370151', false, false, true),
+        ('shiny-shokoto', 'old-school', 'Oliver Twist', 'D''banj', 'https://www.deezer.com/track/1431790852', false, false, true),
+        ('shiny-shokoto', 'old-school', 'Azonto', 'Fuse ODG ft. Itz Tiffany', 'https://www.deezer.com/track/88375983', false, false, true),
+        ('shiny-shokoto', 'old-school', 'Chop My Money (I Don''t Care)', 'P-Square ft. May D', 'https://www.deezer.com/track/1700509257', false, false, true),
+        ('shiny-shokoto', 'old-school', 'Ojuelegba', 'Wizkid', 'https://www.deezer.com/track/1755868257', false, false, true),
+        ('shiny-shokoto', 'old-school', 'Skelewu', 'Davido', 'https://www.deezer.com/track/115377910', false, false, true),
+        ('shiny-shokoto', 'reggaeton', 'BbY WOW', 'KAROL G, Judeline & rusowsky', 'https://www.deezer.com/track/4208859922', false, false, false),
+        ('shiny-shokoto', 'reggaeton', 'Dale Don Dale', 'Don Omar', 'https://www.deezer.com/track/15515256', false, false, false),
+        ('shiny-shokoto', 'reggaeton', 'Gasolina', 'Daddy Yankee', 'https://www.deezer.com/track/3165861441', false, false, false),
+        ('shiny-shokoto', 'reggaeton', 'Yo Voy', 'Zion & Lennox', 'https://www.deezer.com/track/78316091', false, false, false),
+        ('shiny-shokoto', 'reggaeton', 'Quiero Bailar', 'Ivy Queen', 'https://www.deezer.com/track/625985922', false, false, false),
+        ('shiny-shokoto', 'bashment', 'Slip & Slide', 'Masicka & Di Genius', 'https://www.deezer.com/track/3979159131', false, false, false),
+        ('shiny-shokoto', 'bashment', 'Hold You (Hold Yuh)', 'Gyptian', 'https://www.deezer.com/track/6592573', false, false, false),
+        ('shiny-shokoto', 'bashment', 'No Letting Go', 'Wayne Wonder', 'https://www.deezer.com/track/86453301', false, false, false),
+        ('shiny-shokoto', 'bashment', 'So Mi Like It', 'Spice', 'https://www.deezer.com/track/77989825', false, false, false),
+        ('shiny-shokoto', 'bashment', 'Foreplay', 'Shenseea', 'https://www.deezer.com/track/784460782', false, false, false),
+        ('shiny-shokoto', 'afrobeats', 'Jogodo', 'Wizkid & Asake', 'https://www.deezer.com/track/3765778262', false, false, false),
+        ('shiny-shokoto', 'afrobeats', 'Chanel', 'Blaqbonez ft. Asake', 'https://www.deezer.com/track/4005110281', false, false, false),
+        ('shiny-shokoto', 'afrobeats', 'Big Bum Bum', 'Kidd Carder & Mavo', 'https://www.deezer.com/track/3858273341', false, false, false),
+        ('shiny-shokoto', 'francophone', 'Pilé', 'Mauvais Djo', 'https://www.deezer.com/track/4293661332', true, false, false),
+        ('shiny-shokoto', 'francophone', 'Maladie', 'Mauvais Djo', 'https://www.deezer.com/track/4242078572', true, false, false),
+        ('shiny-shokoto', 'francophone', 'Padtal', 'Denden', 'https://www.deezer.com/track/3240930111', true, false, false),
+        ('shiny-shokoto', 'francophone', 'Sous les cocotiers', 'Bab Lee', 'https://music.apple.com/fr/album/sous-les-cocotiers/1559589381?i=1559591347', true, false, false),
+        ('shiny-shokoto', 'francophone', 'Loketo', 'M.I.K', 'https://www.deezer.com/track/4209950392', true, false, false),
+        ('shiny-shokoto', 'francophone', 'Charger', 'Triangle des Bermudes ft. MC Yoshi, Mauvais Djo & Kokosvoice', 'https://www.deezer.com/track/3230517051', false, false, false),
+        ('shiny-shokoto', 'francophone', 'Sexy Nana', 'Aya Nakamura & La Rvfleuze', 'https://www.deezer.com/track/3995047821', false, false, false),
+        ('shiny-shokoto', 'francophone', 'Mélo Décalé', 'Tiakola', 'https://www.deezer.com/track/4059400101', false, false, false),
+        ('shiny-shokoto', 'francophone', '4 Kampé', 'Joé Dwèt Filé', 'https://www.deezer.com/track/3045428971', false, false, false),
+        ('shiny-shokoto', 'amapiano', 'IKEBE 3000', 'Blaqbonez & Asake', 'https://www.deezer.com/track/4323778442', true, false, false),
+        ('shiny-shokoto', 'amapiano', 'Take All My Money', 'Ms W & Emmyblaqcfr_ ft. EDDYMANI', 'https://www.deezer.com/track/4099790731', true, true, false),
+        ('shiny-shokoto', 'amapiano', 'Gratitude', 'Asake', 'https://www.deezer.com/track/3975693441', false, false, false),
+        ('shiny-shokoto', 'amapiano', 'WORSHIP', 'Asake & DJ Snake', 'https://www.deezer.com/track/3879800031', false, false, false),
+        ('shiny-shokoto', 'amapiano', 'Amapiano', 'Asake & Olamide', 'https://www.deezer.com/track/2292141245', false, false, false),
+        ('shiny-shokoto', 'amapiano', 'Mopepe', 'Bukzin Keyz, Benzoo & Tango Supreme', 'https://www.deezer.com/track/3851800101', true, false, false),
+        ('shiny-shokoto', 'amapiano', 'BELE', 'Mahoota, Vetkuk, Mark Khoza, Candy Flow RSA and others', 'https://www.deezer.com/track/3960177201', true, false, false),
+        ('shiny-shokoto', 'amapiano', 'Welele', 'TxC, Mavo, Shoday, Rald and others', 'https://www.deezer.com/track/3680073512', false, false, false),
+        ('shiny-shokoto', '3-step', 'uValo', 'Jazzwrld, Thukuthela & Babalwa M ft. Dlala Thukzin', 'https://www.deezer.com/track/3431128201', true, false, false),
+        ('shiny-shokoto', '3-step', 'Awe Mah', 'Zee Nxumalo & Dlala Thukzin ft. Funky Qla, Shakes & Les and MK Productions', 'https://www.deezer.com/track/3707997472', true, false, false),
+        ('shiny-shokoto', '3-step', 'Nayvee''s Prayer', 'DJ Zinhle, Nayvee Womculo & Young Stunna', 'https://www.deezer.com/track/4305981812', false, false, false),
+        ('shiny-shokoto', '3-step', 'iPlan', 'Dlala Thukzin ft. Zaba & Sykes', 'https://www.deezer.com/track/2450397455', false, false, false),
+        ('shiny-shokoto', '3-step', 'Sohlala Sisonke', 'Dlala Thukzin, Zeh McGeba & MK Productions', 'https://www.deezer.com/track/3015543461', false, false, false),
+        ('shiny-shokoto', 'gqom', 'Puku Puku', 'Dladla Mshunqisi, Beast Rsa & Blacks Jnr', 'https://www.deezer.com/track/3637774872', false, false, false),
+        ('shiny-shokoto', 'gqom', 'FOMO', 'Goldmax, Dlala Thukzin & Funky Qla ft. Zee Nxumalo & Beast Rsa', 'https://www.deezer.com/track/2688038332', false, false, false),
+        ('shiny-shokoto', 'singalong', 'We''re All In This Together', 'High School Musical Cast', 'https://www.deezer.com/track/4242714', true, false, false),
+        ('shiny-shokoto', 'singalong', 'That''s So Raven (Theme Song)', 'Raven-Symoné, Orlando Brown & Anneliese van der Pol', 'https://www.deezer.com/track/3168513', true, false, false);
+      insert into lineup_picks (slot_id, song_id)
+      select slot.id, song.id from lineup_slots as slot, lineup_songs as song
+       where slot.big_moment and song.title = 'Take All My Money';
+    `,
+  },
 ];
 
 interface PitchDocumentSchemaRow extends QueryResultRow {

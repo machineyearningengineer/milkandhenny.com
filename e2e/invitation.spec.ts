@@ -114,6 +114,8 @@ test("a note from a phone reaches the wall", async ({ page }) => {
 });
 
 test("the homepage switch, the way past it, and the wall", async ({ page, context }) => {
+  // Eight page loads, most of them heavy, take over 30 seconds on a slow CI machine.
+  test.setTimeout(90_000);
   await pool.query(
     `insert into invitations (event_slug, takeover, wall_token)
      values ($1, true, 'wal_abcdefghijklmnopqrstuvwxyz0')
