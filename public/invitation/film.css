@@ -349,7 +349,7 @@ h2 {
   grid-template-columns: minmax(0, 1fr) 96px;
   gap: 8px;
   max-width: none;
-  margin-top: 0;
+  margin-top: 12px;
 }
 #done .any-amount .big {
   margin: 0;
