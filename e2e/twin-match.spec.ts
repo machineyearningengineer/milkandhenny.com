@@ -76,7 +76,9 @@ test("Twin finishes an isolated-phone match after a wrong answer and supports a 
         .evaluateAll((nodes) => nodes.map((node) => node.getAttribute("data-twin-symbol")));
       const matching = choices.find((symbol) => symbols.includes(symbol));
       expect(matching).toBeTruthy();
+      let huntedFrom = 0;
       if (heat === 0) {
+        huntedFrom = await host.page.evaluate(() => performance.now());
         // The guest receives the room transition independently of the host.
         await expect(
           guest.page.locator('[data-twin-card="hand"] button[data-twin-symbol]').first(),
@@ -95,10 +97,23 @@ test("Twin finishes an isolated-phone match after a wrong answer and supports a 
           .locator(`[data-twin-card="hand"] button[data-twin-symbol="${wrong}"]`)
           .click();
         await expect(guest.page.getByText(/wrong one|Not that one/).first()).toBeVisible();
+        // A phone clock correction part-way through a hunt must not restart that player's time.
+        await host.page.evaluate(() => {
+          const now = Date.now;
+          Date.now = () => now() + 200;
+        });
+        await host.page.waitForTimeout(3_000);
       }
       const answer = hand.locator(`button[data-twin-symbol="${matching}"]`);
       await answer.focus();
-      await host.page.keyboard.press("Enter");
+      if (heat === 0) {
+        const hunted = await host.page.evaluate((from) => performance.now() - from, huntedFrom);
+        await host.page.keyboard.press("Enter");
+        const time = host.page.getByText(/^match · .+ · \d+\.\d\ds$/);
+        await expect(time).toBeVisible();
+        const shown = Number((await time.innerText()).match(/(\d+\.\d\d)s$/)?.[1]);
+        expect(shown * 1_000).toBeGreaterThanOrEqual(hunted - 10);
+      } else await host.page.keyboard.press("Enter");
       await expect
         .poll(
           async () =>

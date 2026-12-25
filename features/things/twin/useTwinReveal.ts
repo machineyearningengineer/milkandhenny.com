@@ -25,7 +25,10 @@ export function useTwinReveal(heatId: string | null, revealAt: number | null, cl
     let frame: number | null = null;
     const delay = Math.max(0, revealAt - (Date.now() + clockOffset));
     const timer = window.setTimeout(() => {
-      frame = window.requestAnimationFrame(() => setRevealedAt(performance.now()));
+      // A clock correction re-runs this effect mid-heat. The first frame is the one that counts.
+      frame = window.requestAnimationFrame(() =>
+        setRevealedAt((seen) => seen ?? performance.now()),
+      );
     }, delay);
 
     return () => {
