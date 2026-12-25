@@ -776,8 +776,16 @@ function MessageComposer({
   const [mode, setMode] = useState<"all" | "selected">("all");
   const [selected, setSelected] = useState<Set<string>>(new Set());
   const [personQuery, setPersonQuery] = useState("");
-  const [previewHtml, setPreviewHtml] = useState<string | null>(null);
-  const [previewInfo, setPreviewInfo] = useState<string | null>(null);
+  const [lastPreview, setLastPreview] = useState<{
+    draftKey: string;
+    html: string | null;
+    info: string;
+  } | null>(null);
+  // A preview only counts while the message and the people it goes to stay the same.
+  const draftKey = JSON.stringify([subject, body, mode === "selected" ? [...selected] : mode]);
+  const currentPreview = lastPreview?.draftKey === draftKey ? lastPreview : null;
+  const previewHtml = currentPreview?.html ?? null;
+  const previewInfo = currentPreview?.info ?? null;
   const [busy, setBusy] = useState(false);
   const campaignId = useRef(crypto.randomUUID().replaceAll("-", ""));
 
@@ -829,12 +837,13 @@ function MessageComposer({
       const rendered = data.rendered as { html: string } | undefined;
       const names = Array.isArray(data.recipients) ? (data.recipients as string[]) : [];
       const count = typeof data.recipientCount === "number" ? data.recipientCount : names.length;
-      setPreviewHtml(rendered?.html ?? null);
-      setPreviewInfo(
-        `${count} recipient${count === 1 ? "" : "s"}${
+      setLastPreview({
+        draftKey,
+        html: rendered?.html ?? null,
+        info: `${count} recipient${count === 1 ? "" : "s"}${
           count > 0 ? `: ${names.slice(0, 6).join(", ")}${count > 6 ? "…" : ""}` : ""
         }${data.emailConfigured === false ? " · email is NOT configured — sending will fail" : ""}`,
-      );
+      });
     } catch (error) {
       onError(error instanceof Error ? error.message : "Preview failed");
     } finally {
@@ -860,8 +869,7 @@ function MessageComposer({
       campaignId.current = crypto.randomUUID().replaceAll("-", "");
       setSubject("");
       setBody("");
-      setPreviewHtml(null);
-      setPreviewInfo(null);
+      setLastPreview(null);
       setSelected(new Set());
       setOpen(false);
     } catch (error) {

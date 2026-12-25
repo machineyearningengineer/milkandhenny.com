@@ -278,6 +278,76 @@ test("a survey question added after removing one keeps its own answers", async (
   }
 });
 
+test("an attendee email must be previewed again after it changes", async ({ page }) => {
+  test.setTimeout(120_000);
+  const database = new Pool({ connectionString: process.env.TEST_DATABASE_URL });
+  const slug = `email-preview-${Date.now()}`;
+  try {
+    await database.query(
+      "insert into events(slug,title,status,starts_at,timezone) values ($1,'Email preview QA','published',now() + interval '2 days','Europe/London')",
+      [slug],
+    );
+    await database.query(
+      "insert into ticket_types(event_slug,id,name,quantity) values ($1,'general','General',10)",
+      [slug],
+    );
+    await database.query(
+      `insert into tickets(id,event_slug,ticket_type_id,holder_name,email,order_id)
+       values ($2,$1,'general','Preview Guest','preview-guest@example.com',$3)`,
+      [slug, `TICKET-${slug}`, `order-${slug}`],
+    );
+    await unlock(page);
+    await page.goto(`/admin?view=events&event=${slug}`);
+    await waitForAppHydration(page);
+    await page.getByRole("button", { name: "messages", exact: true }).click();
+    await page.getByRole("button", { name: "✉ email attendees" }).click();
+    const subject = page.getByLabel("subject", { exact: true });
+    const message = page.getByLabel(/^message/);
+    const preview = page.getByRole("button", { name: "preview", exact: true });
+    const send = page.getByRole("button", { name: "send", exact: true });
+    const frame = page.getByTitle("Email preview");
+    await subject.fill("Doors");
+    await message.fill("Doors open at eight.");
+    await expect(send).toBeDisabled();
+    await preview.click();
+    await expect(send).toBeEnabled();
+    await expect(frame.contentFrame().getByText("Doors open at eight.")).toBeVisible();
+
+    await message.fill("Doors open at nine.");
+    await expect(send).toBeDisabled();
+    await expect(frame).toHaveCount(0);
+    await preview.click();
+    await expect(send).toBeEnabled();
+
+    // A narrower audience needs its own preview too.
+    await page.getByRole("button", { name: /^pick people/ }).click();
+    await page.getByRole("checkbox", { name: /Preview Guest/ }).check();
+    await expect(send).toBeDisabled();
+
+    // Editing while a preview loads must not approve the newer text.
+    let release!: () => void;
+    const gate = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    await page.route(`**/api/admin/events/${slug}/email`, async (route) => {
+      await gate;
+      await route.continue();
+    });
+    await preview.click();
+    await subject.fill("Doors changed");
+    const finished = page.waitForResponse((reply) => reply.url().endsWith(`/${slug}/email`));
+    release();
+    await finished;
+    await expect(preview).toBeEnabled();
+    await expect(send).toBeDisabled();
+  } finally {
+    await database.query("delete from event_participants where event_slug=$1", [slug]);
+    await database.query("delete from tickets where event_slug=$1", [slug]);
+    await database.query("delete from events where slug=$1", [slug]);
+    await database.end();
+  }
+});
+
 test("stage edits preserve UTC seconds and reject a newer server version", async ({
   browser,
 }, testInfo) => {
