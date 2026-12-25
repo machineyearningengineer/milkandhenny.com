@@ -106,6 +106,23 @@ jobs:
           fi
       - name: Test
         run: pnpm test
+
+  build:
+    needs: scope
+    if: needs.scope.outputs.code == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+      - uses: pnpm/action-setup@v6
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+          cache: pnpm
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
       - name: Build
         run: pnpm build
 
@@ -113,6 +130,10 @@ jobs:
     needs: scope
     if: needs.scope.outputs.code == 'true'
     runs-on: ubuntu-latest
+    # Journeys share one database, so they run one at a time. Each part has its own.
+    strategy:
+      matrix:
+        part: [1, 2, 3, 4]
     timeout-minutes: 40
     services:
       redis:
@@ -162,12 +183,12 @@ jobs:
         run: node scripts/copy-excalidraw-fonts.mjs
       - name: Browser journeys
         id: browser
-        run: pnpm test:e2e --max-failures=1 --global-timeout=1200000
+        run: pnpm test:e2e --max-failures=1 --global-timeout=1200000 --shard=${{ matrix.part }}/4
       - name: Save browser failure evidence
         if: failure() && steps.browser.outcome == 'failure'
         uses: actions/upload-artifact@v7
         with:
-          name: browser-failures
+          name: browser-failures-${{ matrix.part }}
           path: test-results/
           retention-days: 7
           if-no-files-found: ignore
@@ -175,7 +196,7 @@ jobs:
   # The required check. It always runs, because GitHub counts a skipped required
   # check as passed. Code jobs may be skipped only for a documentation-only change.
   verify:
-    needs: [scope, test, browser]
+    needs: [scope, test, build, browser]
     if: always()
     runs-on: ubuntu-latest
     timeout-minutes: 5
@@ -185,13 +206,14 @@ jobs:
           CODE: ${{ needs.scope.outputs.code }}
           SCOPE: ${{ needs.scope.result }}
           TEST: ${{ needs.test.result }}
+          BUILD: ${{ needs.build.result }}
           BROWSER: ${{ needs.browser.result }}
         shell: bash
         run: |
-          echo "code=$CODE scope=$SCOPE test=$TEST browser=$BROWSER"
+          echo "code=$CODE scope=$SCOPE test=$TEST build=$BUILD browser=$BROWSER"
           case "$CODE" in
             true) expected=success ;;
             false) expected=skipped ;;
             *) exit 1 ;;
           esac
-          [[ "$SCOPE" == success && "$TEST" == "$expected" && "$BROWSER" == "$expected" ]]
+          [[ "$SCOPE" == success && "$TEST" == "$expected" && "$BUILD" == "$expected" && "$BROWSER" == "$expected" ]]
