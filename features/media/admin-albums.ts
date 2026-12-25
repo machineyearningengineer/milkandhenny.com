@@ -21,9 +21,18 @@ import {
   readAlbumManifest,
   writeAlbumManifest,
 } from "./album-repository.server";
-import { isSafeAlbumPhotoId, isValidAlbumDate, type Album, type Photo } from "./albums";
+import {
+  ALBUM_UPLOAD_GROUP_SIZE,
+  isSafeAlbumPhotoId,
+  isValidAlbumDate,
+  type Album,
+  type Photo,
+} from "./albums";
 import { privatePhotoKeys, publicObjectMetadata, publicPhotoKeys } from "./album-object-keys";
-import { hasPendingPostgresAlbumPublicDeletes } from "./album-postgres.server";
+import {
+  hasPendingPostgresAlbumPublicDeletes,
+  listPostgresAlbumDeletedPhotoIds,
+} from "./album-postgres.server";
 import { runAlbumObjectOperationBatch } from "./album-object-deletions.server";
 import { focalPresetToPercent, isValidFocalPreset } from "./focal";
 import {
@@ -448,7 +457,10 @@ async function prepareAlbumUploads(
   ) {
     throw new Error("Each upload needs a file name and size");
   }
-  const reserved = new Set(album.photos.map((photo) => photo.id));
+  const reserved = new Set([
+    ...album.photos.map((photo) => photo.id),
+    ...(process.env.ALBUM_STORE === "postgres" ? await listPostgresAlbumDeletedPhotoIds(slug) : []),
+  ]);
 
   return Promise.all(
     files.map(async (file) => {
@@ -482,10 +494,18 @@ async function prepareAlbumUploads(
   );
 }
 
+type UploadedAlbumFile = Pick<PreparedAlbumUpload, "original" | "photoId" | "uploadKey">;
+
+interface ProcessedAlbumUpload {
+  photo: Photo;
+  objects: Array<{ key: string; buffer: Buffer; contentType: string }>;
+}
+
+/** Decode and encode only. Nothing is stored until the album write accepts the photo ID. */
 async function processAlbumUpload(
   album: Album,
-  file: Pick<PreparedAlbumUpload, "original" | "photoId" | "uploadKey">,
-): Promise<Photo> {
+  file: UploadedAlbumFile,
+): Promise<ProcessedAlbumUpload> {
   if (!file.uploadKey.startsWith(`incoming/albums/${album.slug}/`)) {
     throw new Error("Invalid album upload key");
   }
@@ -502,49 +522,111 @@ async function processAlbumUpload(
     processResponsiveImage(raw, extension),
   ]);
   const prefix = `albums/${album.slug}`;
-  await Promise.all([
-    ...responsive.variants.flatMap((variant) =>
-      (["avif", "webp"] as const).map((format) => {
-        const output = variant.formats[format];
-        return uploadBuffer(
-          `${prefix}/images/${file.photoId}/${variant.width}.${format}`,
-          output.buffer,
-          output.contentType,
-          { scope: "private", cacheControl: PRIVATE_MEDIA_CACHE_CONTROL },
-        );
-      }),
-    ),
-    uploadBuffer(
-      `${prefix}/original/${file.photoId}.jpg`,
-      processed.original.buffer,
-      processed.original.contentType,
-      { scope: "private", cacheControl: PRIVATE_MEDIA_CACHE_CONTROL },
-    ),
-    uploadBuffer(
-      `${prefix}/og/${file.photoId}.jpg`,
-      processed.og.buffer,
-      processed.og.contentType,
+  return {
+    photo: {
+      id: file.photoId,
+      width: responsive.width,
+      height: responsive.height,
+      version: responsive.version,
+      widths: responsive.variants.map((variant) => variant.width),
+      placeholder: responsive.placeholder,
+      size: processed.original.buffer.byteLength,
+      ...(processed.takenAt ? { takenAt: processed.takenAt } : {}),
+    },
+    objects: [
+      ...responsive.variants.flatMap((variant) =>
+        (["avif", "webp"] as const).map((format) => ({
+          key: `${prefix}/images/${file.photoId}/${variant.width}.${format}`,
+          buffer: variant.formats[format].buffer,
+          contentType: variant.formats[format].contentType,
+        })),
+      ),
       {
+        key: `${prefix}/original/${file.photoId}.jpg`,
+        buffer: processed.original.buffer,
+        contentType: processed.original.contentType,
+      },
+      {
+        key: `${prefix}/og/${file.photoId}.jpg`,
+        buffer: processed.og.buffer,
+        contentType: processed.og.contentType,
+      },
+    ],
+  };
+}
+
+async function storeAlbumObjects(objects: ProcessedAlbumUpload["objects"]): Promise<void> {
+  let failure: { error: unknown } | undefined;
+  await mapConcurrent(objects, 8, async ({ key, buffer, contentType }) => {
+    if (failure) return;
+    try {
+      await uploadBuffer(key, buffer, contentType, {
         scope: "private",
         cacheControl: PRIVATE_MEDIA_CACHE_CONTROL,
-      },
-    ),
-  ]);
-  return {
-    id: file.photoId,
-    width: responsive.width,
-    height: responsive.height,
-    version: responsive.version,
-    widths: responsive.variants.map((variant) => variant.width),
-    placeholder: responsive.placeholder,
-    size: processed.original.buffer.byteLength,
-    ...(processed.takenAt ? { takenAt: processed.takenAt } : {}),
-  };
+      });
+    } catch (error) {
+      failure ??= { error };
+    }
+  });
+  // Every started write has settled, so none can land after the album lock is released.
+  if (failure) throw failure.error;
+}
+
+/** Save one group. Its uploads are deleted only once the album that replaces them is saved. */
+async function finalizeAlbumUploadGroup(
+  slug: string,
+  files: UploadedAlbumFile[],
+): Promise<{ album: Album; added: Photo[] }> {
+  const album = await readAlbumManifest(slug);
+  if (!album) throw new Error("Album not found");
+  const processed = await mapConcurrent(files, 2, (file) => processAlbumUpload(album, file));
+  const added = processed.map(({ photo }) => photo);
+  const latest = await readAlbumManifest(slug);
+  if (!latest) throw new Error("Album not found");
+  if (latest.photos.length + added.length > MAX_ALBUM_FILES) {
+    throw new Error(`An album can contain at most ${MAX_ALBUM_FILES} images`);
+  }
+  const latestIds = new Set(latest.photos.map((photo) => photo.id));
+  if (added.some((photo) => latestIds.has(photo.id))) {
+    throw new Error("A photo with the same ID was added during processing");
+  }
+  const previousPublishedAlbum =
+    latest.status !== "draft" ? { ...latest, photos: [...latest.photos] } : null;
+  latest.photos.push(...added);
+  if (!latest.cover && added[0]) latest.cover = added[0].id;
+  latest.status = "draft";
+  const storeObjects = () => storeAlbumObjects(processed.flatMap(({ objects }) => objects));
+
+  let updated: Album;
+  if (process.env.ALBUM_STORE === "postgres") {
+    updated = await writeAlbumManifest(latest, {
+      publicDeleteKeys: (previousPublishedAlbum?.photos ?? []).flatMap((photo) =>
+        publicPhotoKeys(slug, photo),
+      ),
+      storeObjects,
+    });
+  } else {
+    if (previousPublishedAlbum) await unpublishAlbumAssets(previousPublishedAlbum);
+    try {
+      updated = await writeAlbumManifest(latest, { storeObjects });
+    } catch (error) {
+      if (previousPublishedAlbum) {
+        await publishAlbumAssets(previousPublishedAlbum).catch(() => undefined);
+      }
+      throw error;
+    }
+  }
+
+  await deleteObjects(
+    files.map((file) => file.uploadKey),
+    { scope: "private" },
+  ).catch(() => 0);
+  return { album: updated, added };
 }
 
 async function finalizeAlbumUploads(
   slug: string,
-  files: Array<Pick<PreparedAlbumUpload, "original" | "photoId" | "uploadKey">>,
+  files: UploadedAlbumFile[],
 ): Promise<{ album: AdminAlbum; added: Photo[] }> {
   const album = await readAlbumManifest(slug);
   if (!album) throw new Error("Album not found");
@@ -575,46 +657,17 @@ async function finalizeAlbumUploads(
     incomingIds.add(file.photoId);
   }
 
-  try {
-    const added = await mapConcurrent(files, 2, (file) => processAlbumUpload(album, file));
-    const latest = await readAlbumManifest(slug);
-    if (!latest) throw new Error("Album not found");
-    if (latest.photos.length + added.length > MAX_ALBUM_FILES) {
-      throw new Error(`An album can contain at most ${MAX_ALBUM_FILES} images`);
-    }
-    const latestIds = new Set(latest.photos.map((photo) => photo.id));
-    if (added.some((photo) => latestIds.has(photo.id))) {
-      throw new Error("A photo with the same ID was added during processing");
-    }
-    const wasPublished = latest.status !== "draft";
-    const previousPublishedAlbum = wasPublished ? { ...latest, photos: [...latest.photos] } : null;
-    latest.photos.push(...added);
-    if (!latest.cover && added[0]) latest.cover = added[0].id;
-    latest.status = "draft";
-    if (previousPublishedAlbum && process.env.ALBUM_STORE === "postgres") {
-      const updated = await writeAlbumManifest(latest, {
-        publicDeleteKeys: previousPublishedAlbum.photos.flatMap((photo) =>
-          publicPhotoKeys(slug, photo),
-        ),
-      });
-      return { album: toAdminAlbum(updated), added };
-    }
-    if (previousPublishedAlbum) await unpublishAlbumAssets(previousPublishedAlbum);
-    try {
-      const updated = await writeAlbumManifest(latest);
-      return { album: toAdminAlbum(updated), added };
-    } catch (error) {
-      if (previousPublishedAlbum) {
-        await publishAlbumAssets(previousPublishedAlbum).catch(() => undefined);
-      }
-      throw error;
-    }
-  } finally {
-    await deleteObjects(
-      files.map((file) => file.uploadKey),
-      { scope: "private" },
-    ).catch(() => 0);
+  let saved: Album = album;
+  const added: Photo[] = [];
+  for (let start = 0; start < files.length; start += ALBUM_UPLOAD_GROUP_SIZE) {
+    const group = await finalizeAlbumUploadGroup(
+      slug,
+      files.slice(start, start + ALBUM_UPLOAD_GROUP_SIZE),
+    );
+    saved = group.album;
+    added.push(...group.added);
   }
+  return { album: toAdminAlbum(saved), added };
 }
 
 export {

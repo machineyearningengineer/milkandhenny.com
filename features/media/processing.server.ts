@@ -849,9 +849,8 @@ async function processAlbumSource(
   const { buffer: processingSource, takenAt } = await resolveImageProcessingSource(raw, ext);
   const { buffer: rotated } = await autoRotate(processingSource);
   const [originalBuffer, og] = await Promise.all([
-    ext === ".jpg" || ext === ".jpeg"
-      ? Promise.resolve(rotated)
-      : sharp(rotated).jpeg({ quality: 95 }).toBuffer(),
+    // Encode once from the source; `rotated` has already been through a default-quality encode.
+    sharp(processingSource).rotate().jpeg({ quality: 95, chromaSubsampling: "4:4:4" }).toBuffer(),
     (async () => {
       let pipeline = await cropToOg(rotated, focalPercent);
       if (ogOverlay) pipeline = pipeline.composite([{ input: buildOgOverlaySvg(ogOverlay) }]);

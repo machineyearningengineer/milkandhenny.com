@@ -40,6 +40,9 @@ async function handlePOST(request: Request, slug: string) {
     ) {
       return Response.json({ error: message }, { status: 400 });
     }
+    if (message.startsWith("This album changed while")) {
+      return Response.json({ error: message }, { status: 409 });
+    }
     return apiErrorFromRequest(
       request,
       "admin.albums.upload.finalize",

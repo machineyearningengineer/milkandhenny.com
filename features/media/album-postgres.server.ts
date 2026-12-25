@@ -102,6 +102,18 @@ export async function hasPendingPostgresAlbumPublicDeletes(slug: string): Promis
   return rows.length > 0;
 }
 
+/** IDs of photos deleted from this album. Reusing one can race the queued object deletes. */
+export async function listPostgresAlbumDeletedPhotoIds(slug: string): Promise<string[]> {
+  const prefix = `albums/${slug}/original/`;
+  const rows = await query<{ target_key: string }>(
+    `select distinct target_key from media_object_operations
+      where owner_kind='album' and owner_id=$1 and operation='delete'
+        and target_scope='private' and starts_with(target_key, $2)`,
+    [slug, prefix],
+  );
+  return rows.map((row) => row.target_key.slice(prefix.length).replace(/\.jpg$/, ""));
+}
+
 export async function readPostgresAlbum(slug: string): Promise<Album | null> {
   const rows = await query<AlbumRow>(`${SELECT_ALBUMS} where a.slug = $1 order by p.position`, [
     slug,
@@ -120,6 +132,8 @@ export async function writePostgresAlbum(
     publicDeleteKeys?: readonly string[];
     privateDeleteKeys?: readonly string[];
     publicCopyKeys?: readonly string[];
+    /** Writes this revision's new objects. Runs under the album lock, after the conflict checks. */
+    storeObjects?: () => Promise<void>;
   } = {},
 ): Promise<Album> {
   const publicDeleteKeys = options.publicDeleteKeys ?? [];
@@ -182,6 +196,8 @@ export async function writePostgresAlbum(
       );
       if (pending.rows[0]) throw new AlbumWriteConflictError();
     }
+    // A stale revision has already been refused, so this cannot overwrite another upload's photo.
+    await options.storeObjects?.();
     let previousOperationRevision = 0;
     if (!existing) {
       const previous = await client.query<{ revision: number }>(
