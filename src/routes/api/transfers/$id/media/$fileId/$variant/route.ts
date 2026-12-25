@@ -5,7 +5,7 @@ import {
   isTransferMediaVariant,
   resolveTransferMediaTarget,
 } from "@/features/transfers/media-access";
-import { getTransfer } from "@/features/transfers/store.server";
+import { getTransferForMedia } from "@/features/transfers/store.server";
 import { isTransferStorageConfigured, presignGetUrl } from "@/lib/platform/r2.server";
 import { apiErrorFromRequest } from "@/lib/platform/api-error";
 import { PRIVATE_MEDIA_CACHE_CONTROL } from "@/lib/shared/media-cache";
@@ -20,11 +20,11 @@ async function handleMedia(request: Request, context: RouteContext) {
   }
 
   const { id, fileId, variant } = await context.params;
-  if (!isTransferMediaVariant(variant)) {
+  if (!isTransferMediaVariant(variant) || fileId.includes("\0")) {
     return Response.json({ error: "Media not found." }, { status: 404 });
   }
 
-  const transfer = await getTransfer(id);
+  const transfer = await getTransferForMedia(id, fileId);
   if (!transfer || new Date(transfer.expiresAt).getTime() <= Date.now()) {
     return Response.json({ error: "Transfer not found or expired." }, { status: 404 });
   }

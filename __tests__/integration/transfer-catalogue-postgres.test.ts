@@ -1,5 +1,6 @@
 import { afterAll, beforeAll, beforeEach, expect, it, vi } from "vitest";
 import { Effect } from "effect";
+import { Client } from "pg";
 
 import {
   appendPostgresTransferFiles,
@@ -8,6 +9,7 @@ import {
   finalizePostgresTransferReservation,
   getPostgresTransfer,
   getPostgresTransferForWorker,
+  getPostgresTransferMediaFile,
   listPostgresTransferSummaries,
   removePostgresTransferFile,
   tombstoneAllPostgresTransfers,
@@ -109,6 +111,30 @@ describeWithDatabase("Postgres transfer catalogue", () => {
     );
   });
 
+  it("reads one file for media signing without its siblings", async () => {
+    await createPostgresTransfer(transfer);
+    const { groupId: _groupId, groupRole: _groupRole, ...photo } = transfer.files[0];
+    const source = { id: transfer.id, expiresAt: transfer.expiresAt };
+    expect(await getPostgresTransferMediaFile(transfer.id, "photo")).toEqual({
+      ...source,
+      files: [photo],
+    });
+    expect(await getPostgresTransferMediaFile(transfer.id, "missing")).toEqual({
+      ...source,
+      files: [],
+    });
+    await query("update transfers set deleted_at=now()");
+    expect(await getPostgresTransferMediaFile(transfer.id, "photo")).toBeNull();
+  });
+
+  it("does not read a file from an expired transfer", async () => {
+    await createPostgresTransfer(transfer);
+    await query("update transfers set expires_at=now()-interval '1 second' where id=$1", [
+      transfer.id,
+    ]);
+    expect(await getPostgresTransferMediaFile(transfer.id, "photo")).toBeNull();
+  });
+
   it("validates only a live transfer's delete capability", async () => {
     await createPostgresTransfer(transfer);
     expect(await validatePostgresTransferDeleteToken(transfer.id, transfer.deleteToken)).toBe(true);
@@ -192,6 +218,25 @@ describeWithDatabase("Postgres transfer catalogue", () => {
       updatePostgresTransferGrouping(transfer.id, desired, [transfer.groups![0]]),
     ).rejects.toThrow("Invalid transfer group member");
     expect((await getPostgresTransfer(transfer.id))?.groups).toBeUndefined();
+  });
+
+  it("reorders every file in two statements", async () => {
+    await createPostgresTransfer(transfer);
+    const statements = vi.spyOn(Client.prototype, "query");
+    try {
+      const reversed = transfer.files.toReversed();
+      expect(await updatePostgresTransferGrouping(transfer.id, reversed, transfer.groups)).toBe(
+        true,
+      );
+      // One statement moves the old positions out of the way and one writes the new order.
+      const moves = statements.mock.calls.filter(([text]) =>
+        /update transfer_files\b[^;]*set position/.test(String(text)),
+      );
+      expect(moves).toHaveLength(2);
+    } finally {
+      statements.mockRestore();
+    }
+    expect((await getPostgresTransfer(transfer.id))?.files).toEqual(transfer.files.toReversed());
   });
 
   it("tombstones a transfer and cancels claimed media work", async () => {

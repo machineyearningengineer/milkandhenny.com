@@ -8,10 +8,17 @@ import {
 } from "@/lib/platform/object-storage-provider-context.server";
 import { PRIVATE_MEDIA_CACHE_CONTROL } from "@/lib/shared/media-cache";
 import { privatePhotoKeys, publicPhotoKeys } from "./album-object-keys";
-import { isSafeAlbumPhotoId, isValidAlbumDate, type Album, type Photo } from "./albums";
+import {
+  isSafeAlbumPhotoId,
+  isValidAlbumDate,
+  type Album,
+  type AlbumSummary,
+  type Photo,
+} from "./albums";
 import { isValidFocalPreset } from "./focal";
 import {
   deletePostgresAlbum,
+  listPostgresAlbumSummaries,
   listPostgresAlbums,
   readPostgresAlbum,
   writePostgresAlbum,
@@ -140,6 +147,20 @@ async function listAlbumManifests(): Promise<Album[]> {
   return albums.filter((album): album is Album => album !== null);
 }
 
+/** Published, non-empty albums without their photo lists. */
+async function listAlbumSummaries(): Promise<AlbumSummary[]> {
+  if (process.env.ALBUM_STORE === "postgres") return listPostgresAlbumSummaries();
+  return (await listAlbumManifests())
+    .filter((album) => album.status === "published" && album.photos.length > 0)
+    .map((album) => ({
+      slug: album.slug,
+      title: album.title,
+      date: album.date,
+      photoCount: album.photos.length,
+      cover: album.photos.find((photo) => photo.id === album.cover),
+    }));
+}
+
 async function writeAlbumManifest(
   album: Album,
   options: {
@@ -204,6 +225,7 @@ export {
   deleteAlbumManifest,
   isSafeAlbumSlug,
   listAlbumManifests,
+  listAlbumSummaries,
   parseAlbumManifest,
   readAlbumManifest,
   writeAlbumManifest,

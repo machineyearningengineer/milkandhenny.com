@@ -45,4 +45,13 @@ export interface Album {
   revision?: number;
 }
 
+/** What album lists need: the cover and a count, not every photo. */
+export interface AlbumSummary {
+  slug: string;
+  title: string;
+  date: string;
+  photoCount: number;
+  cover?: Photo;
+}
+
 export type { FocalPreset } from "./focal";

@@ -1,7 +1,7 @@
 import { Link, createFileRoute } from "@tanstack/react-router";
 import { useSuspenseQuery } from "@tanstack/react-query";
 import { SiteFooter, SiteFooterBar } from "@/components/SiteFooter";
-import type { Album } from "@/features/media/albums";
+import type { Photo } from "@/features/media/albums";
 import { albumsPageQuery } from "@/features/media/albums.queries";
 import { getAlbumImageData } from "@/features/media/storage";
 import { imagePlaceholderStyle } from "@/features/media/image";
@@ -28,9 +28,7 @@ export const Route = createFileRoute("/pics/")({
 });
 
 /** Resolve cover photo's focal point to CSS object-position */
-function getCoverPosition(album: Album): string | undefined {
-  const cover = album.photos.find((p) => p.id === album.cover);
-  if (!cover) return undefined;
+function getCoverPosition(cover: Photo): string | undefined {
   if (cover.focalPoint) return focalPresetToObjectPosition(cover.focalPoint);
   if (cover.autoFocal) return `${cover.autoFocal.x}% ${cover.autoFocal.y}%`;
   return undefined;
@@ -85,9 +83,9 @@ function PicsPage() {
           ) : (
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
               {albums.map((album, albumIndex) => {
-                const coverPos = getCoverPosition(album);
-                const cover = album.photos.find((photo) => photo.id === album.cover);
+                const { cover } = album;
                 if (!cover) return null;
+                const coverPos = getCoverPosition(cover);
                 const coverImage = getAlbumImageData(album.slug, cover);
                 return (
                   <Link
@@ -124,7 +122,7 @@ function PicsPage() {
                       <div className="flex items-center gap-3 mt-1 font-mono text-micro text-white/60 tracking-wide">
                         <span>{formatDate(album.date)}</span>
                         <span>·</span>
-                        <span>{album.photos.length} photos</span>
+                        <span>{album.photoCount} photos</span>
                       </div>
                     </div>
                   </Link>

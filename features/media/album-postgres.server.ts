@@ -7,7 +7,7 @@ import {
 import { query, transaction } from "@/lib/platform/postgres.server";
 import { privatePhotoKeys, publicObjectMetadata, publicPhotoKeys } from "./album-object-keys";
 import { enqueueMediaObjectOperation } from "./object-operations.server";
-import type { Album, Photo } from "./albums";
+import type { Album, AlbumSummary, Photo } from "./albums";
 
 type AlbumRow = {
   slug: string;
@@ -37,12 +37,15 @@ type AlbumRow = {
 /** Long enough for a slow but healthy group; other edits to the album wait until it ends. */
 const ALBUM_STORE_TIMEOUT_MS = 60_000;
 
-const SELECT_ALBUMS = `
-  select a.slug, a.title, a.album_date::text, a.description, a.cover_photo_id,
+const ALBUM_COLUMNS = `
+         a.slug, a.title, a.album_date::text, a.description, a.cover_photo_id,
          a.status, a.updated_at, a.revision,
          p.photo_id, p.position, p.width, p.height, p.version, p.widths,
          p.placeholder, p.title as photo_title, p.alt, p.caption, p.size_bytes,
-         p.taken_at, p.focal_point, p.auto_focal
+         p.taken_at, p.focal_point, p.auto_focal`;
+
+const SELECT_ALBUMS = `
+  select ${ALBUM_COLUMNS}
     from gallery_albums a
     left join gallery_album_photos p on p.album_slug = a.slug
 `;
@@ -160,6 +163,27 @@ async function storeUnderAlbumLock(
   }
 }
 
+/** Published, non-empty albums with only their cover photo loaded. */
+export async function listPostgresAlbumSummaries(): Promise<AlbumSummary[]> {
+  const rows = await query<AlbumRow & { photo_count: number }>(
+    `select ${ALBUM_COLUMNS}, counts.photo_count
+       from gallery_albums a
+       join (select album_slug, count(*)::integer as photo_count
+               from gallery_album_photos group by album_slug) counts on counts.album_slug = a.slug
+       left join gallery_album_photos p
+         on p.album_slug = a.slug and p.photo_id = a.cover_photo_id
+      where a.status = 'published'
+      order by a.slug`,
+  );
+  return rows.map((row) => ({
+    slug: row.slug,
+    title: row.title,
+    date: row.album_date,
+    photoCount: row.photo_count,
+    cover: albumsFromRows([row])[0]?.photos[0],
+  }));
+}
+
 export async function writePostgresAlbum(
   album: Album,
   options: {
@@ -270,31 +294,39 @@ export async function writePostgresAlbum(
         );
     if (written.rowCount !== 1) throw new AlbumWriteConflictError();
     await client.query("delete from gallery_album_photos where album_slug = $1", [album.slug]);
-    for (const [position, photo] of album.photos.entries()) {
-      await client.query(
-        `insert into gallery_album_photos
-           (album_slug, photo_id, position, width, height, version, widths,
-            placeholder, title, alt, caption, size_bytes, taken_at, focal_point, auto_focal)
-         values ($1,$2,$3,$4,$5,$6,$7,$8::jsonb,$9,$10,$11,$12,$13,$14,$15::jsonb)`,
-        [
-          album.slug,
-          photo.id,
-          position,
-          photo.width,
-          photo.height,
-          photo.version,
-          photo.widths,
-          JSON.stringify(photo.placeholder),
-          photo.title ?? null,
-          photo.alt ?? null,
-          photo.caption ?? null,
-          photo.size ?? null,
-          photo.takenAt ?? null,
-          photo.focalPoint ?? null,
-          photo.autoFocal ? JSON.stringify(photo.autoFocal) : null,
-        ],
-      );
-    }
+    await client.query(
+      `insert into gallery_album_photos
+         (album_slug, photo_id, position, width, height, version, widths,
+          placeholder, title, alt, caption, size_bytes, taken_at, focal_point, auto_focal)
+       select $1, photo_id, position, width, height, version, widths,
+              placeholder, title, alt, caption, size_bytes, taken_at, focal_point, auto_focal
+         from jsonb_to_recordset($2::jsonb) as p(
+           photo_id text, position integer, width integer, height integer, version text,
+           widths integer[], placeholder jsonb, title text, alt text, caption text,
+           size_bytes bigint, taken_at text, focal_point text, auto_focal jsonb
+         )`,
+      [
+        album.slug,
+        JSON.stringify(
+          album.photos.map((photo, position) => ({
+            photo_id: photo.id,
+            position,
+            width: photo.width,
+            height: photo.height,
+            version: photo.version,
+            widths: photo.widths,
+            placeholder: photo.placeholder,
+            title: photo.title,
+            alt: photo.alt,
+            caption: photo.caption,
+            size_bytes: photo.size,
+            taken_at: photo.takenAt,
+            focal_point: photo.focalPoint,
+            auto_focal: photo.autoFocal,
+          })),
+        ),
+      ],
+    );
     for (const key of new Set(publicDeleteKeys))
       await enqueueMediaObjectOperation(client, {
         ownerKind: "album",
