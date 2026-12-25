@@ -26,7 +26,7 @@ function PresentPage() {
   const { open } = Route.useLoaderData();
   const { thanks } = Route.useSearch();
   const [choosing, setChoosing] = useState(false);
-  const [amount, setAmount] = useState("");
+  const [amount, setAmount] = useState("10");
   const [message, setMessage] = useState("");
   const [busy, setBusy] = useState(false);
 
@@ -102,6 +102,7 @@ function PresentPage() {
                       aria-label="How much, in pounds"
                       aria-describedby="present-message"
                       value={amount}
+                      onFocus={(event) => event.target.select()}
                       onChange={(event) => setAmount(event.target.value)}
                       className="min-w-0 flex-1 bg-transparent"
                     />

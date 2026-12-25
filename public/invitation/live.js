@@ -153,7 +153,9 @@ const live = (() => {
       };
       other.onclick = () => {
         show(true);
+        input.value = "10";
         input.focus();
+        input.select(); // so typing replaces it
       };
       return () => show(false);
     },
