@@ -1,0 +1,622 @@
+(() => {
+  const cv = document.querySelector("canvas"),
+    c = cv.getContext("2d", { alpha: false }),
+    RM = matchMedia("(prefers-reduced-motion:reduce)").matches;
+  const cl = (v, a = 0, b = 1) => Math.min(b, Math.max(a, v)),
+    mix = (a, b, t) => a + (b - a) * t,
+    ss = (a, b, v) => {
+      v = cl((v - a) / (b - a));
+      return v * v * (3 - 2 * v);
+    },
+    TAU = Math.PI * 2;
+  const rnd = (s) => {
+    s = Math.sin(s * 127.1 + 311.7) * 43758.5453;
+    return s - Math.floor(s);
+  };
+
+  /* ---------- signatures ---------- */
+  /* crop to the ink, then keep it as a picture and as strokes we can write again */
+  function make(o) {
+    const s = { name: o.name || "", id: o.id, here: Boolean(o.arrivedAt) };
+    if (o.typed) {
+      const t = document.createElement("canvas").getContext("2d"),
+        f = 'italic 500 150px "Snell Roundhand","Segoe Script","Brush Script MT",cursive';
+      t.font = f;
+      const m = t.measureText(o.typed),
+        w = Math.max(m.width, m.actualBoundingBoxRight) + 60, // script letters lean out past their own width
+        h = 230;
+      s.asp = w / h;
+      s.text = o.typed;
+      s.im = document.createElement("canvas");
+      s.im.width = w;
+      s.im.height = h;
+      const g = s.im.getContext("2d");
+      g.font = f;
+      g.textBaseline = "middle";
+      g.fillStyle = g.strokeStyle = "#fff3e4";
+      g.lineWidth = 8;
+      g.lineJoin = "round";
+      g.strokeText(o.typed, 30, h * 0.52);
+      g.fillText(o.typed, 30, h * 0.52);
+      return s;
+    }
+    const as = o.aspect || 1;
+    let x0 = 1e9,
+      x1 = -1e9,
+      y0 = 1e9,
+      y1 = -1e9;
+    const P = o.strokes.map((q) =>
+      q.map(([x, y]) => {
+        y /= as;
+        x0 = Math.min(x0, x);
+        x1 = Math.max(x1, x);
+        y0 = Math.min(y0, y);
+        y1 = Math.max(y1, y);
+        return [x, y];
+      }),
+    );
+    const w = Math.max(x1 - x0, 0.02),
+      h = Math.max(y1 - y0, w / 5, 0.02),
+      pad = 0.07 * Math.max(w, h * 2.2);
+    s.asp = (w + pad * 2) / (h + pad * 2);
+    const my = (y0 + y1) / 2 - h / 2;
+    s.st = P.map((q) =>
+      q.map(([x, y]) => [(x - x0 + pad) / (w + pad * 2), (y - my + pad) / (h + pad * 2)]),
+    );
+    s.len = 0;
+    for (const q of s.st)
+      for (let i = 1; i < q.length; i++)
+        s.len += Math.hypot((q[i][0] - q[i - 1][0]) * s.asp, q[i][1] - q[i - 1][1]);
+    const H = s.asp > 2 ? 420 / s.asp : 210;
+    s.im = document.createElement("canvas");
+    s.im.width = Math.ceil(H * s.asp);
+    s.im.height = Math.ceil(H);
+    const g = s.im.getContext("2d");
+    g.strokeStyle = "#fff3e4";
+    ink(g, s, 0, 0, H, 12);
+    return s;
+  }
+  /* draw up to `upto` of the line, return where the pen is */
+  function ink(g, s, x, y, H, lw, upto = 1e9) {
+    g.lineCap = g.lineJoin = "round";
+    g.lineWidth = lw;
+    let l = 0,
+      tip = null;
+    const X = (p) => x + p[0] * H * s.asp,
+      Y = (p) => y + p[1] * H;
+    for (const q of s.st) {
+      g.beginPath();
+      g.moveTo(X(q[0]), Y(q[0]));
+      if (q.length < 2) g.lineTo(X(q[0]) + 0.1, Y(q[0]));
+      for (let i = 1; i < q.length; i++) {
+        l += Math.hypot((q[i][0] - q[i - 1][0]) * s.asp, q[i][1] - q[i - 1][1]);
+        if (l > upto) {
+          g.stroke();
+          return tip || q[0];
+        }
+        tip = q[i];
+        const m =
+          i < q.length - 1 ? [(q[i][0] + q[i + 1][0]) / 2, (q[i][1] + q[i + 1][1]) / 2] : q[i];
+        g.quadraticCurveTo(X(q[i]), Y(q[i]), X(m), Y(m));
+      }
+      g.stroke();
+    }
+    return null;
+  }
+  let sigs = [],
+    queue = [],
+    trouble = "";
+  const seen = new Map(), // id: whether they've come through the door yet
+    door = `/api/invitation/wall/${location.pathname.split("/").pop()}`;
+  /* Everyone already signed is up there from the start. After that, a new signature writes itself across the
+     middle, and so does an old one the moment its owner is scanned in at the door. */
+  async function poll(first) {
+    let wait = 4000;
+    try {
+      const response = await fetch(door, { cache: "no-store" });
+      if (response.status === 404) {
+        trouble = "This link has been turned off";
+        return;
+      }
+      if (!response.ok) throw new Error(String(response.status));
+      const { signatures } = await response.json(),
+        up = new Set(signatures.map((o) => o.id));
+      trouble = "";
+      sigs = sigs.filter((s) => up.has(s.id));
+      queue = queue.filter((s) => up.has(s.id));
+      for (const id of seen.keys()) if (!up.has(id)) seen.delete(id);
+      for (const o of signatures) {
+        const here = Boolean(o.arrivedAt),
+          was = seen.get(o.id);
+        seen.set(o.id, here);
+        if (was === undefined) {
+          const s = make({ ...o, ...o.signature });
+          first ? sigs.push(s) : queue.push(s);
+        } else if (here && !was) {
+          const waiting = queue.find((s) => s.id === o.id) || (big && big.s.id === o.id && big.s),
+            s = waiting || sigs.find((q) => q.id === o.id);
+          if (!s) continue;
+          s.here = true;
+          if (!waiting) arrive(s);
+        }
+      }
+    } catch {
+      trouble = "offline"; // keeps dancing with what it has, and tries again
+      wait = 10000;
+    }
+    setTimeout(poll, wait, first && Boolean(trouble));
+  }
+
+  /* ---------- the beat ---------- in the room it comes from tapping along to the DJ */
+  let bpm = 121.6,
+    b0 = performance.now() / 1000,
+    taps = [],
+    au = null,
+    src = null,
+    sT = 0,
+    now = performance.now() / 1000;
+  const beat = () =>
+    src
+      ? ((b) => (b < 64 ? b : 8 + ((b - 8) % 56)))(
+          ((au.currentTime - (au.outputLatency || 0) - sT) * 121.6) / 60 + 8,
+        )
+      : ((now - b0) * bpm) / 60;
+  async function song() {
+    if (src) {
+      src.stop();
+      src = null;
+      b0 = now;
+      return;
+    }
+    au = au || new AudioContext();
+    await au.resume();
+    if (!song.b) {
+      const response = await fetch("/audio/shiny-shokoto-v1.mp3");
+      song.b = await au.decodeAudioData(await response.arrayBuffer());
+    }
+    const q = 60 / 121.6;
+    src = au.createBufferSource();
+    src.buffer = song.b;
+    src.loop = true;
+    src.loopStart = 0.949 + 8 * q;
+    src.loopEnd = 0.949 + 64 * q;
+    src.connect(au.destination);
+    sT = au.currentTime;
+    src.start(0, 0.949 + 8 * q);
+    bpm = 121.6;
+    if (!dance) flip(true);
+  }
+
+  /* ---------- the trousers, made of names ---------- */
+  let dance = false,
+    flipAt = -9,
+    cyc = now + 16,
+    danceB = 0;
+  function flip(v = !dance) {
+    if (v === dance) return;
+    dance = v;
+    flipAt = now;
+    danceB = Math.floor(beat());
+    cyc = now + (v ? (56 * 60) / bpm + 1 : 18);
+    if (v && sigs.length > TN) shift += TN;
+  }
+  let shift = 0;
+  const add = (a, b, k) => [a[0] + b[0] * k, a[1] + b[1] * k, a[2] + b[2] * k],
+    cross = (a, b) => [
+      a[1] * b[2] - a[2] * b[1],
+      a[2] * b[0] - a[0] * b[2],
+      a[0] * b[1] - a[1] * b[0],
+    ],
+    norm = (a) => {
+      const l = Math.hypot(...a) || 1;
+      return a.map((v) => v / l);
+    };
+  const LR = [0.02, 0.1, 0.18, 0.26, 0.34, 0.42, 0.5, 0.58],
+    ROW = 0.08; // rows up each half of a leg
+  const TN = 2 * 2 * LR.length * 4 + 7 * 7;
+  function tiles(b) {
+    const d = shokotoDance(b, RM ? 0.25 : 1),
+      out = [],
+      cr = Math.cos(d.roll),
+      sr = Math.sin(d.roll);
+    const lim = (A, B, ra, rb, o) => {
+      const ax = norm(add(B, A, -1)),
+        L = Math.hypot(...add(B, A, -1)),
+        e1 = norm(cross(ax, Math.abs(ax[2]) > 0.93 ? [0, 1, 0] : [0, 0, 1])),
+        e2 = cross(e1, ax);
+      LR.forEach((h, i) => {
+        const k = h / 0.638,
+          r = mix(ra, rb, k),
+          p = add(A, ax, (k + 0.04) * L);
+        for (let j = 0; j < 4; j++) {
+          const a = ((j + ((i + o) % 2) * 0.5 + 0.25) * TAU) / 4,
+            n = [0, 1, 2].map((q) => Math.cos(a) * e1[q] + Math.sin(a) * e2[q]);
+          out.push([add(p, n, r), cross(ax, n), ax, n, r * 0.77]);
+        }
+      });
+    };
+    for (const [s, K, A] of [
+      [-1, d.kL, d.aL],
+      [1, d.kR, d.aR],
+    ]) {
+      const so = [
+        d.hip[0] + s * 0.155 * cr + sr * 0.06,
+        d.hip[1] - s * 0.155 * sr - cr * 0.06,
+        d.hip[2],
+      ];
+      lim(A, K, 0.25, 0.17, 0);
+      lim(K, so, 0.17, 0.215, 1);
+    }
+    const pt = d.pitch * 0.8,
+      up = norm([sr, cr * Math.cos(pt), Math.sin(pt)]),
+      rt = norm(cross(up, [0, 0, 1])),
+      fw = cross(rt, up);
+    for (let i = 0; i < 7; i++)
+      for (let j = 0; j < 7; j++) {
+        const a = ((j + (i % 2) * 0.5) * TAU) / 7,
+          rx = mix(0.375, 0.305, i / 6),
+          rz = mix(0.235, 0.215, i / 6),
+          n = norm([0, 1, 2].map((q) => (Math.cos(a) * rt[q]) / rx + (Math.sin(a) * fw[q]) / rz));
+        let p = add(d.hip, up, -0.04 + i * ROW);
+        p = add(add(p, rt, Math.cos(a) * rx), fw, Math.sin(a) * rz);
+        out.push([p, cross(up, n), up, n, 0.15]);
+      }
+    const y = d.turn + 0.1 * Math.sin(b * 0.4),
+      cy = Math.cos(y),
+      sy = Math.sin(y),
+      R = (v) => [cy * v[0] + sy * v[2], v[1], cy * v[2] - sy * v[0]];
+    return out.map(([p, u, v, n, w]) => [R(p), R(u), R(v), R(n), w]);
+  }
+
+  /* ---------- picture ---------- */
+  let W = 0,
+    H = 0;
+  const size = () => {
+    const k = Math.min(devicePixelRatio || 1, 1920 / innerWidth, 1.5);
+    W = cv.width = Math.round(innerWidth * k);
+    H = cv.height = Math.round(innerHeight * k);
+  };
+  addEventListener("resize", size);
+  size();
+  function slot(i, n) {
+    const cols = Math.max(3, Math.ceil(Math.sqrt((n * W) / H / 2.3))),
+      rows = Math.ceil(n / cols),
+      m = H * 0.085,
+      cw = (W - m * 1.2) / cols,
+      ch = (H - m * 2) / rows,
+      r = Math.floor(i / cols),
+      q = i % cols;
+    return [
+      m * 0.6 + (q + 0.5 + (rnd(i + 3) - 0.5) * 0.16) * cw,
+      m + (r + 0.5 + (rnd(i + 9) - 0.5) * 0.2) * ch,
+      Math.min(cw * 0.86, ch * 1.9),
+      ch * 0.8,
+      (rnd(i + 5) - 0.5) * 0.16,
+    ];
+  }
+  let big = null,
+    spot = 0,
+    last = null;
+  function arrive(s = sigs[Math.floor(Math.random() * sigs.length)]) {
+    if (!s) return;
+    sigs = sigs.filter((q) => q !== s);
+    queue.push(s);
+  }
+  let pt = now,
+    fr = 0;
+  function frame(ms) {
+    requestAnimationFrame(frame);
+    now = ms / 1000;
+    const dt = Math.min(0.05, now - pt);
+    pt = now;
+    fr++;
+    if (!big && queue.length && (!dance || now - flipAt > 3)) {
+      const s = queue.shift();
+      big = { s, t: now };
+    }
+    if (!big && now > cyc && !src) flip();
+    if (src && !dance && now - flipAt > 12) flip(true);
+    const b = beat(),
+      pu = RM ? 0 : Math.pow(1 - (((b % 1) + 1) % 1), 2.2),
+      B = src ? b : ((((b - danceB) % 56) + 56) % 56) + 8,
+      m = dance ? ss(0, 1.7, now - flipAt) : 1 - ss(0, 1.5, now - flipAt),
+      e = big ? now - big.t : 0;
+    spot += ((big && e < 5.4 ? 1 : 0) - spot) * (1 - Math.exp(-dt * 5));
+    const g = c.createRadialGradient(W / 2, H * 0.42, 0, W / 2, H * 0.42, Math.hypot(W, H) * 0.6);
+    const l = mix(0.5, 1, m) * (1 + 0.22 * pu * m) * (1 - 0.6 * spot);
+    g.addColorStop(0, `rgb(${(150 * l) | 0},${(16 * l) | 0},${(11 * l) | 0})`);
+    g.addColorStop(0.55, `rgb(${(54 * l) | 0},${(7 * l) | 0},${(6 * l) | 0})`);
+    g.addColorStop(1, "#0b0303");
+    c.setTransform(1, 0, 0, 1, 0, 0);
+    c.globalAlpha = 1;
+    c.fillStyle = g;
+    c.fillRect(0, 0, W, H);
+    const n = sigs.length,
+      U = Math.min(H * 0.45, W * 0.58),
+      fy = H * 0.9,
+      cx = W / 2,
+      T = m > 0.001 ? tiles(B) : null,
+      N = Math.max(n, m > 0.001 ? TN : 0),
+      D = [];
+    if (n)
+      for (let i = 0; i < N; i++) {
+        const s = sigs[(i + shift) % n],
+          own = i < n,
+          [wx, wy, ww, wh, wr] = slot((i + shift) % n, Math.max(n, 24)),
+          k = Math.min(ww / s.asp, wh),
+          gl = RM
+            ? 0
+            : Math.max(0, Math.sin(((wx / W) * 1.4 + (wy / H) * 0.7) * 5 - (b * Math.PI) / 4));
+        let M = [
+            k * s.asp * Math.cos(wr),
+            k * s.asp * Math.sin(wr),
+            -k * Math.sin(wr),
+            k * Math.cos(wr),
+            wx,
+            wy,
+          ],
+          al = own ? 0.5 + 0.5 * Math.pow(gl, 3) : 0,
+          z = 0;
+        if (T) {
+          const q = ss(0, 1, cl(m * 1.6 - rnd(i + 40) * 0.6));
+          if (i < TN) {
+            const [p, u, v, nn, hw] = T[i],
+              f = 4.6 / (4.6 - p[2]),
+              h = Math.min((2.15 * hw) / s.asp, ROW * 1.75),
+              w = h * s.asp;
+            const t = [
+              u[0] * w * U * f,
+              -u[1] * w * U * f,
+              -v[0] * h * U * f,
+              v[1] * h * U * f,
+              cx + p[0] * U * f,
+              fy - (p[1] + 0.88) * U * f,
+            ];
+            M = M.map((x, j) => mix(x, t[j], q));
+            al = mix(al, nn[2] > 0 ? 0.5 + 0.5 * nn[2] + 0.25 * pu : 0.05, q);
+            z = nn[2] * q;
+          } else al *= 1 - q;
+        }
+        if (al > 0.01) D.push([z, M, al, s]);
+      }
+    D.sort((a, b) => a[0] - b[0]);
+    for (const [, M, al, s] of D) {
+      c.setTransform(
+        M[0] / s.im.width,
+        M[1] / s.im.width,
+        M[2] / s.im.height,
+        M[3] / s.im.height,
+        M[4] - (M[0] + M[2]) / 2,
+        M[5] - (M[1] + M[3]) / 2,
+      );
+      c.globalAlpha = cl(al * (1 - 0.86 * spot));
+      c.drawImage(s.im, 0, 0);
+    }
+    if (m > 0.02 && !RM) {
+      // wet floor
+      c.setTransform(1, 0, 0, 1, 0, 0);
+      const h = H - fy;
+      c.globalAlpha = 0.2 * m * (1 - spot);
+      c.save();
+      c.translate(0, fy * 2);
+      c.scale(1, -1);
+      c.drawImage(cv, W * 0.2, fy - h * 1.0, W * 0.6, h, W * 0.2, fy - h * 1.0, W * 0.6, h);
+      c.restore();
+    }
+    if (big) {
+      const s = big.s,
+        wr = s.st ? 1.1 + Math.min(1.9, s.len * 0.22) : 1.3,
+        out = ss(wr + 2.6, wr + 3.5, e),
+        k = Math.min((W * 0.66) / s.asp, H * 0.46),
+        w = k * s.asp,
+        [wx, wy, ww, wh] = slot(0, Math.max(n + 1, 24)),
+        kk = mix(k, Math.min(ww / s.asp, wh), out),
+        x = mix(W / 2, wx, out) - (kk * s.asp) / 2,
+        y = mix(H * 0.42, wy, out) - kk / 2;
+      c.setTransform(1, 0, 0, 1, 0, 0);
+      c.globalAlpha = 1;
+      let tip = null;
+      const pop = e > wr ? 1 + 0.05 * Math.exp(-(e - wr) * 7) : 1;
+      c.save();
+      c.translate(x + (kk * s.asp) / 2, y + kk / 2);
+      c.scale(pop, pop);
+      c.translate((-kk * s.asp) / 2, -kk / 2);
+      if (s.st) {
+        c.strokeStyle = "#ff5a3c";
+        c.globalAlpha = 0.3;
+        ink(c, s, 0, 0, kk, kk * 0.075, (e / wr) * s.len);
+        c.globalAlpha = 1;
+        c.strokeStyle = "#fff6ea";
+        tip = ink(c, s, 0, 0, kk, kk * 0.026, (e / wr) * s.len);
+      } else {
+        c.beginPath();
+        c.rect(0, 0, kk * s.asp * cl(e / wr), kk);
+        c.clip();
+        c.drawImage(s.im, 0, 0, kk * s.asp, kk);
+      }
+      if (tip && e < wr) {
+        const tx = tip[0] * kk * s.asp,
+          ty = tip[1] * kk,
+          r = kk * 0.34,
+          q = c.createRadialGradient(tx, ty, 0, tx, ty, r);
+        q.addColorStop(0, "#fffc");
+        q.addColorStop(0.12, "#ffd9b088");
+        q.addColorStop(1, "#ff400000");
+        c.fillStyle = q;
+        c.fillRect(tx - r, ty - r, r * 2, r * 2);
+      }
+      c.restore();
+      const na = ss(wr, wr + 0.25, e) * (1 - ss(wr + 2.4, wr + 2.8, e));
+      if (na > 0) {
+        let z = H * 0.085;
+        c.textAlign = "center";
+        c.fillStyle = "#fff";
+        try {
+          c.letterSpacing = -z * 0.06 + "px";
+        } catch (_) {}
+        c.font = `800 ${z}px GeistMonoX,monospace`;
+        const tx = `${s.name || "Somebody"}${s.here ? "'s here." : " signed."}`,
+          mw = c.measureText(tx).width;
+        if (mw > W * 0.86) c.font = `800 ${(z *= (W * 0.86) / mw)}px GeistMonoX,monospace`;
+        c.globalAlpha = na;
+        c.fillText(tx, W / 2, H * 0.8);
+        c.globalAlpha = 1;
+      }
+      if (e > wr + 3.5) {
+        sigs.unshift(s);
+        last = s;
+        big = null;
+      }
+    }
+    if (fr % 20 == 1) {
+      const count = `${n + queue.length + (big ? 1 : 0)} signed`;
+      document.querySelector("#ct").textContent = trouble ? `${count}, ${trouble}` : count;
+    }
+  }
+  requestAnimationFrame(frame);
+  poll(true);
+
+  /* everyone who signed (minus anyone hidden) on one sheet, A2 at 300 dots an inch, ready to print. most signatures first come, first placed */
+  async function poster() {
+    const W = 4961,
+      H = 7016,
+      k = document.createElement("canvas");
+    k.width = W;
+    k.height = H;
+    const g = k.getContext("2d"),
+      m = 330,
+      top = 1180,
+      bot = H - 420,
+      all = sigs,
+      n = all.length;
+    if (!n) return;
+    await document.fonts.load("800 100px GeistMonoX");
+    const q = g.createRadialGradient(W / 2, H * 0.4, 0, W / 2, H * 0.4, H * 0.72);
+    q.addColorStop(0, "#8a0f0a");
+    q.addColorStop(0.55, "#3a0605");
+    q.addColorStop(1, "#0b0303");
+    g.fillStyle = q;
+    g.fillRect(0, 0, W, H);
+    g.fillStyle = "#fff6ea";
+    g.textAlign = "left";
+    g.font = "800 520px GeistMonoX,monospace";
+    g.letterSpacing = "-36px";
+    g.fillText("Shiny Shokoto", m - 20, 770, W - 2 * m + 20);
+    g.font = "600 118px GeistMonoX,monospace";
+    g.letterSpacing = "-6px";
+    g.fillText("Friday 22 January 2027, London", m, 980);
+    g.textAlign = "right";
+    g.fillText("milk & henny", W - m, H - m * 0.62);
+    g.textAlign = "left";
+    g.fillText(n + " of you", m, H - m * 0.62);
+    const cols = Math.max(2, Math.round(Math.sqrt((n * (W - 2 * m)) / (bot - top) / 2))),
+      rows = Math.ceil(n / cols),
+      cw = (W - 2 * m) / cols,
+      ch = (bot - top) / rows;
+    all.forEach((s, i) => {
+      const r = Math.floor(i / cols),
+        c0 = i % cols,
+        last_ = r === rows - 1 ? (cols - (n - r * cols)) / 2 : 0,
+        h = Math.min((cw * 0.84) / s.asp, ch * 0.8),
+        w = h * s.asp;
+      g.save();
+      g.translate(m + (c0 + last_ + 0.5) * cw, top + (r + 0.5) * ch);
+      g.rotate((rnd(i + 5) - 0.5) * 0.14);
+      g.translate(-w / 2, -h / 2);
+      if (s.st) {
+        g.strokeStyle = "#fff6ea";
+        ink(g, s, 0, 0, h, h * 0.05);
+      } else g.drawImage(s.im, 0, 0, w, h);
+      g.restore();
+    });
+    const b = await new Promise((r) => k.toBlob(r, "image/png")),
+      a = document.createElement("a");
+    a.href = URL.createObjectURL(b);
+    a.download = "shiny-shokoto-signatures.png";
+    a.click();
+    setTimeout(() => URL.revokeObjectURL(a.href), 9000);
+  }
+  /* ---------- whoever is running it ---------- */
+  function key(k) {
+    if (k == "a") arrive();
+    else if (k == "d") flip();
+    else if (k == "s") song();
+    else if (k == "f")
+      document.fullscreenElement
+        ? document.exitFullscreen()
+        : document.documentElement.requestFullscreen?.();
+    else if (k == "p") poster();
+    else if (k == "x") {
+      const s = big ? big.s : last;
+      if (!s) return;
+      if (big) big = null;
+      else sigs = sigs.filter((q) => q !== s);
+      last = null;
+      fetch(door, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ id: s.id, hidden: true }),
+      })
+        .then((response) => {
+          if (!response.ok) throw new Error(String(response.status));
+        })
+        .catch(() => (trouble = "that one didn't hide, try again"));
+    } else if (k == " ") {
+      const t = performance.now() / 1000;
+      if (t - (taps.at(-1) || 0) > 2) taps = [];
+      taps.push(t);
+      taps = taps.slice(-9);
+      if (taps.length > 3) {
+        const nb = cl((60 * (taps.length - 1)) / (t - taps[0]), 60, 200),
+          o = beat();
+        bpm = nb;
+        b0 = t - (Math.round(o) * 60) / bpm;
+      }
+    }
+  }
+  addEventListener("keydown", (e) => {
+    if (e.metaKey || e.ctrlKey || e.repeat) return;
+    const k = e.key.toLowerCase();
+    if ("adsfxp ".includes(k)) {
+      e.preventDefault();
+      key(k);
+    }
+  });
+  document.querySelectorAll("#hp button").forEach(
+    (b) =>
+      (b.onclick = () => {
+        key(b.dataset.k);
+        b.blur();
+      }),
+  );
+  let it = 0;
+  const awake = () => {
+    document.body.classList.remove("idle");
+    clearTimeout(it);
+    it = setTimeout(() => document.body.classList.add("idle"), 3500);
+  };
+  addEventListener("pointermove", awake);
+  addEventListener("pointerdown", awake);
+  awake();
+  window.wall = {
+    key,
+    arrive,
+    get n() {
+      return sigs.length;
+    },
+    get dance() {
+      return dance;
+    },
+    get big() {
+      return big;
+    },
+    beat,
+    get bpm() {
+      return bpm;
+    },
+    flip,
+    set at(b) {
+      danceB = beat() - b + 8;
+    },
+  };
+})();

@@ -1,0 +1,253 @@
+import type { EmailAttachment } from "@/lib/platform/email.server";
+import { log } from "@/lib/platform/logger.server";
+import { isPaymentsConfigured } from "@/lib/platform/stripe.server";
+import { buildAppUrl } from "@/lib/shared/app-url";
+import { escapeEmailHtml as escapeHtml } from "@/lib/shared/email-design";
+import { formatEventDateTime, type EventRecord } from "@/features/events/types";
+import { renderSignaturePng } from "./signature-image.server";
+import type { SavedReply } from "./store.server";
+import { firstName, INVITATION_PATH, PRESENT_PATH, type InvitationDesign } from "./types";
+
+const MONO = "ui-monospace,'SF Mono',Menlo,Consolas,'Courier New',monospace";
+const SERIF = "Georgia,'Times New Roman',serif";
+
+type Look = {
+  page: string;
+  text: string;
+  quiet: string;
+  button: string;
+  buttonText: string;
+  ink: string;
+  font: string;
+};
+
+/** Each email wears the colours of the invitation the guest actually opened. */
+const LOOKS: Record<InvitationDesign, Look> = {
+  letter: look("#150c07", "#f3e6d2", "#c9b295", "#e0a63c", "#1a0f06", "#f0b94a", SERIF),
+  film: look("#1a0505", "#ffffff", "#e2b8b4", "#ffffff", "#1a0505", "#ffffff", MONO),
+  player: look("#ff9ccb", "#17131a", "#4d2740", "#17131a", "#ff9ccb", "#17131a", MONO),
+  ring: look("#b9b41c", "#3a0610", "#4d1a14", "#3a0610", "#dcd62e", "#3a0610", MONO),
+  cloth: look("#f4f4f2", "#15130f", "#57534a", "#15130f", "#f4f4f2", "#0f7a4c", MONO),
+};
+
+function look(
+  page: string,
+  text: string,
+  quiet: string,
+  button: string,
+  buttonText: string,
+  ink: string,
+  font: string,
+): Look {
+  return { page, text, quiet, button, buttonText, ink, font };
+}
+
+/** "Friday 22 January, London" in the event's own timezone. */
+export function invitationDateLine(event: EventRecord): string {
+  const day = new Intl.DateTimeFormat("en-GB", {
+    weekday: "long",
+    day: "numeric",
+    month: "long",
+    timeZone: event.timezone,
+  })
+    .format(new Date(event.startsAt))
+    .replace(",", "");
+  return event.area ? `${day}, ${event.area}` : day;
+}
+
+const row = (html: string, padding = "0 28px") =>
+  `<tr><td align="center" style="padding:${padding}">${html}</td></tr>`;
+
+function button(l: Look, label: string, url: string): string {
+  return `<table role="presentation" width="100%" cellpadding="0" cellspacing="0"><tr><td align="center" bgcolor="${l.button}" style="background:${l.button}"><a href="${escapeHtml(url)}" style="display:block;padding:17px 12px;font-size:17px;font-weight:700;color:${l.buttonText};text-decoration:none">${label}</a></td></tr></table>`;
+}
+
+function heading(l: Look, text: string): string {
+  const font = l.font === SERIF ? "400 38px/1.1" : "700 32px/1.15";
+  return `<h1 style="margin:0;font:${font} ${l.font};letter-spacing:-.03em">${escapeHtml(text)}</h1>`;
+}
+
+function shell(l: Look, title: string, preheader: string, rows: string[]): string {
+  return `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width"><meta name="color-scheme" content="only light"><title>${escapeHtml(title)}</title></head>
+<body style="margin:0;background:${l.page}"><div style="display:none;max-height:0;overflow:hidden">${escapeHtml(preheader)}</div>
+<table role="presentation" width="100%" cellpadding="0" cellspacing="0" bgcolor="${l.page}" style="background:${l.page}"><tr><td align="center">
+<table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="max-width:480px;font-family:${l.font};color:${l.text}">
+<tr><td align="center" style="font:700 15px ${MONO};padding:22px 28px 16px">milk &amp; henny</td></tr>
+${rows.join("\n")}
+</table></td></tr></table></body></html>`;
+}
+
+const picture = (origin: string, design: InvitationDesign) =>
+  `<tr><td><img src="${escapeHtml(buildAppUrl(origin, `/media/email/shiny-shokoto/${design}.jpg`))}" width="480" alt="A pair of trousers, mid dance" style="display:block;width:100%;height:auto;border:0"></td></tr>`;
+
+async function signatureRow(
+  l: Look,
+  reply: SavedReply,
+  name: string,
+): Promise<{ html: string; attachment?: EmailAttachment }> {
+  if ("typed" in reply.signature) {
+    return {
+      html: row(
+        `<p style="margin:0;font:italic 400 34px/1.2 ${SERIF};color:${l.ink}">${escapeHtml(reply.signature.typed)}</p>`,
+        "20px 28px 0",
+      ),
+    };
+  }
+  try {
+    const image = await renderSignaturePng(reply.signature, l.ink);
+    if (!image) return { html: "" };
+    const scale = Math.min(190 / image.width, 90 / image.height);
+    return {
+      html: row(
+        `<img src="cid:signature" width="${Math.round(image.width * scale)}" height="${Math.round(image.height * scale)}" alt="Signed, ${escapeHtml(name)}" style="display:block;border:0">`,
+        "22px 28px 0",
+      ),
+      attachment: {
+        content: image.png.toString("base64"),
+        filename: "signature.png",
+        type: "image/png",
+        disposition: "inline",
+        contentId: "signature",
+      },
+    };
+  } catch (error) {
+    // The picture is a flourish. The ticket still has to go out.
+    log.error("invitation.email", "Signature render failed; sending without it", {}, error);
+    return { html: "" };
+  }
+}
+
+/** The ticket email for someone who answered an invitation. The door code is always included. */
+export async function renderInvitationTicketEmail(input: {
+  event: EventRecord;
+  reply: SavedReply;
+  holderName: string;
+  ticketId: string;
+  ticketUrl: string;
+  calendarUrl: string;
+  /** Content id of the QR attachment. Absent when it could not be drawn. */
+  qrContentId?: string;
+  origin: string;
+}): Promise<{ subject: string; text: string; html: string; attachments: EmailAttachment[] }> {
+  const { event, reply, origin } = input;
+  const l = LOOKS[reply.design];
+  const name = firstName(input.holderName);
+  const subject = `You're in, ${name}.`;
+  const date = invitationDateLine(event);
+  const again = buildAppUrl(origin, INVITATION_PATH, { search: { ticket: input.ticketId } });
+  const present = isPaymentsConfigured() ? buildAppUrl(origin, PRESENT_PATH) : null;
+  const signature = await signatureRow(l, reply, name);
+  const link = (label: string, url: string) =>
+    `<a href="${escapeHtml(url)}" style="color:${l.text};text-decoration:underline;white-space:nowrap">${label}</a>`;
+
+  const where = [
+    event.doorsAt ? `Doors ${formatEventDateTime(event.doorsAt, event.timezone)}` : null,
+    event.lastEntryAt
+      ? `Last entry ${formatEventDateTime(event.lastEntryAt, event.timezone)}`
+      : null,
+    event.venueName,
+    event.address,
+    event.doorCode ? `Venue door code: ${event.doorCode}` : null,
+  ].filter((line): line is string => Boolean(line));
+
+  const html = shell(l, subject, `${date}. Wear something shiny.`, [
+    picture(origin, reply.design),
+    row(heading(l, subject), "30px 28px 0"),
+    row(
+      `<p style="margin:0;font-size:17px;line-height:1.5">${[date, ...where].map(escapeHtml).join("<br>")}</p>`,
+      "12px 28px 0",
+    ),
+    signature.html,
+    row(button(l, "Open your ticket", input.ticketUrl), "28px 28px 0"),
+    input.qrContentId
+      ? row(
+          `<table role="presentation" cellpadding="0" cellspacing="0"><tr><td bgcolor="#ffffff" style="background:#fff;padding:10px"><img src="cid:${input.qrContentId}" width="180" height="180" alt="Your code for the door" style="display:block;border:0"></td></tr></table>`,
+          "28px 28px 0",
+        )
+      : "",
+    row(
+      `<p style="margin:0;font-size:15px;line-height:1.55;color:${l.quiet}">Show this at the door.</p>`,
+      "14px 28px 0",
+    ),
+    row(
+      `<table role="presentation" width="100%" cellpadding="0" cellspacing="0"><tr><td align="center" style="border-top:3px solid ${l.text};border-bottom:3px solid ${l.text};padding:26px 0 28px"><p style="margin:0;font-size:${l.font === SERIF ? 38 : 33}px;line-height:1.08;font-weight:700;letter-spacing:-.045em">One shiny piece.</p><p style="margin:10px 0 18px;font-size:17px;line-height:1.5">Trousers, a shirt, boots. And be ready to dance.</p><table role="presentation" cellpadding="0" cellspacing="0"><tr><td bgcolor="${l.button}" style="background:${l.button};padding:9px 14px;font-size:18px;font-weight:700;letter-spacing:-.03em;color:${l.buttonText}">Or you're not getting in.</td></tr></table></td></tr></table>`,
+      "34px 28px 0",
+    ),
+    row(
+      `<p style="margin:0;font-size:15px;line-height:2.3">${link("Add a +1", again)} &nbsp; ${link("Add to calendar", input.calendarUrl)}<br>${link("Make a clip to post", again)}</p>`,
+      "22px 28px 0",
+    ),
+    row(
+      present
+        ? `<p style="margin:0;font-size:15px;line-height:1.6;color:${l.quiet}">It's free. But if you want to get me a present, ${link("get me a present", present)}.</p>`
+        : "",
+      "26px 28px 44px",
+    ),
+  ]);
+
+  const text = [
+    subject,
+    "",
+    date,
+    ...where,
+    "",
+    `Your ticket: ${input.ticketUrl}`,
+    "Show it at the door.",
+    "",
+    "One shiny piece. Trousers, a shirt, boots. And be ready to dance.",
+    "Or you're not getting in.",
+    "",
+    `Add a +1, or make a clip to post: ${again}`,
+    `Add to calendar: ${input.calendarUrl}`,
+    ...(present ? ["", `It's free. But if you want to get me a present: ${present}`] : []),
+    "",
+    "milk & henny",
+  ].join("\n");
+
+  return {
+    subject,
+    text,
+    html,
+    attachments: signature.attachment ? [signature.attachment] : [],
+  };
+}
+
+/** What a +1 receives. They still have to open it and answer for themselves. */
+export function renderPlusOneEmail(input: {
+  event: EventRecord;
+  design: InvitationDesign;
+  inviterName: string;
+  guestName: string;
+  origin: string;
+}): { subject: string; text: string; html: string } {
+  const l = LOOKS[input.design];
+  const from = firstName(input.inviterName);
+  const to = firstName(input.guestName);
+  const subject = `${from} wants you there`;
+  const date = invitationDateLine(input.event);
+  const url = buildAppUrl(input.origin, INVITATION_PATH, { search: { to } });
+  const html = shell(l, subject, `${date}. Open it with the sound on.`, [
+    picture(input.origin, input.design),
+    row(heading(l, `${from} wants you there, ${to}.`), "30px 28px 0"),
+    row(
+      `<p style="margin:0;font-size:17px;line-height:1.5">${escapeHtml(date)}</p>`,
+      "12px 28px 0",
+    ),
+    row(button(l, "Open your invitation", url), "28px 28px 0"),
+    row(
+      `<p style="margin:0;font-size:15px;line-height:1.6;color:${l.quiet}">It has sound. You're only on the list once you've signed for it.</p>`,
+      "18px 28px 44px",
+    ),
+  ]);
+  const text = [
+    `${from} wants you there, ${to}.`,
+    "",
+    date,
+    "",
+    `Open your invitation: ${url}`,
+    "You're only on the list once you've signed for it.",
+    "",
+    "milk & henny",
+  ].join("\n");
+  return { subject, text, html };
+}

@@ -5116,6 +5116,52 @@ const MIGRATIONS: Migration[] = [
         where media_scope_dirty;
     `,
   },
+  {
+    id: "0123_invitation_replies",
+    sql: `
+      -- One row per event that has a playable invitation. wall_token opens the
+      -- signature wall; replacing it closes every wall that used the old one.
+      create table invitations (
+        event_slug text primary key references events (slug) on update cascade on delete cascade,
+        takeover   boolean not null default false,
+        wall_token text unique check (wall_token ~ '^wal_[A-Za-z0-9_-]{26,}$'),
+        updated_at timestamptz not null default now()
+      );
+
+      -- id is what the wall sees. ticket_id is a bearer credential and stays server-side.
+      create table invitation_replies (
+        id         uuid primary key default gen_random_uuid(),
+        ticket_id  text not null unique references tickets (id) on delete cascade,
+        event_slug text not null references events (slug) on update cascade on delete cascade,
+        order_id   text not null,
+        design     text not null check (design in ('letter', 'film', 'player', 'ring', 'cloth')),
+        signature  jsonb not null,
+        phone      text check (char_length(phone) between 6 and 32),
+        hidden_at  timestamptz,
+        created_at timestamptz not null default now()
+      );
+      create index invitation_replies_event_idx on invitation_replies (event_slug, created_at);
+      create index invitation_replies_order_idx on invitation_replies (order_id);
+
+      create table invitation_plus_ones (
+        ticket_id   text primary key references tickets (id) on delete cascade,
+        guest_name  text not null check (char_length(guest_name) between 1 and 120),
+        guest_email text not null,
+        created_at  timestamptz not null default now()
+      );
+
+      alter table email_outbox drop constraint if exists email_outbox_kind_check;
+      alter table email_outbox add constraint email_outbox_kind_check check (kind in (
+        'ticket-issued','ticket-resend','ticket-refund','ticket-exchange',
+        'ticket-exchange-payment','attendee-access','ticket-assignment',
+        'ticket-transfer','ticket-return','event-team','staff-access','admin-access',
+        'security-notice','operations-alert','operations-digest','event-broadcast',
+        'communication','communication-stage','communication-test','waitlist-confirmation',
+        'waitlist-availability','pitch-welcome','pitch-published','pitch-recovery',
+        'pitch-reminder','invitation'
+      ));
+    `,
+  },
 ];
 
 interface PitchDocumentSchemaRow extends QueryResultRow {

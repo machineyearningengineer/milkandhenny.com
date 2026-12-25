@@ -1,0 +1,86 @@
+import { describe, expect, it } from "vitest";
+
+import { isPresentPayment, startPresent } from "@/features/event-operations/present.server";
+import { firstName, isPresentAmount, parseSignature } from "@/features/invitation/types";
+import { renderSignaturePng } from "@/features/invitation/signature-image.server";
+
+describe("invitation signatures", () => {
+  it("keeps drawn strokes, rounded, and drops anything else on the point", () => {
+    expect(
+      parseSignature({
+        aspect: 1.51234567,
+        strokes: [
+          [
+            [0.123456789, 0.5, 9],
+            [0.2, 0.6],
+          ],
+          [],
+        ],
+      }),
+    ).toEqual({
+      aspect: 1.5123,
+      strokes: [
+        [
+          [0.1235, 0.5],
+          [0.2, 0.6],
+        ],
+      ],
+    });
+  });
+
+  it("keeps a typed name", () => {
+    expect(parseSignature({ typed: "  Ada   L " })).toEqual({ typed: "Ada L" });
+  });
+
+  it.each([
+    ["nothing", null],
+    ["an empty pad", { aspect: 1, strokes: [] }],
+    ["only empty strokes", { aspect: 1, strokes: [[]] }],
+    ["a blank typed name", { typed: "   " }],
+    ["a very long typed name", { typed: "a".repeat(41) }],
+    ["points off the pad", { aspect: 1, strokes: [[[9, 0]]] }],
+    ["points that are not numbers", { aspect: 1, strokes: [[["0", "<svg>"]]] }],
+    ["a missing aspect", { strokes: [[[0, 0]]] }],
+    ["too many points", { aspect: 1, strokes: [Array.from({ length: 6_001 }, () => [0, 0])] }],
+  ])("refuses %s", (_, value) => {
+    expect(parseSignature(value)).toBeNull();
+  });
+
+  it("draws strokes as a PNG for the email, and leaves typed names to the text", async () => {
+    const drawn = await renderSignaturePng(
+      {
+        aspect: 2,
+        strokes: [
+          [
+            [0.1, 0.1],
+            [0.6, 0.7],
+          ],
+        ],
+      },
+      "#000000",
+    );
+    expect(drawn?.png.subarray(1, 4).toString()).toBe("PNG");
+    expect(await renderSignaturePng({ typed: "Ada" }, "#000000")).toBeNull();
+  });
+});
+
+describe("invitation names and presents", () => {
+  it("uses the first name", () => {
+    expect(firstName("  Adaeze Test ")).toBe("Adaeze");
+  });
+
+  it("takes whole pence from £1 to £500", () => {
+    expect([100, 500, 50_000].every(isPresentAmount)).toBe(true);
+    expect([99, 50_001, 100.5, "500", Number.NaN, null].some(isPresentAmount)).toBe(false);
+  });
+
+  it("refuses an amount before it reaches Stripe", async () => {
+    expect(await startPresent(1, "http://localhost")).toMatchObject({ ok: false, status: 400 });
+  });
+
+  it("tells presents from ticket orders", () => {
+    expect(isPresentPayment({ metadata: { kind: "birthday-present" } })).toBe(true);
+    expect(isPresentPayment({ metadata: { eventSlug: "shiny-shokoto" } })).toBe(false);
+    expect(isPresentPayment({ metadata: null })).toBe(false);
+  });
+});

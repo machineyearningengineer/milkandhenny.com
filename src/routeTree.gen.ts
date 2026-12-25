@@ -21,8 +21,10 @@ import { Route as IcebreakerRouteImport } from './routes/icebreaker'
 import { Route as MyRouteImport } from './routes/my'
 import { Route as PartyRouteImport } from './routes/party'
 import { Route as PitchNightRouteImport } from './routes/pitch-night'
+import { Route as PresentRouteImport } from './routes/present'
 import { Route as PrivacyRouteImport } from './routes/privacy'
 import { Route as RobotsDottxtRouteImport } from './routes/robots[.]txt'
+import { Route as ShinyShokotoRouteImport } from './routes/shiny-shokoto'
 import { Route as SitemapDotxmlRouteImport } from './routes/sitemap[.]xml'
 import { Route as SubscribeRouteImport } from './routes/subscribe'
 import { Route as ThingsRouteImport } from './routes/things'
@@ -69,6 +71,7 @@ import { Route as ThingsTwinRouteImport } from './routes/things.twin'
 import { Route as TicketIdRouteImport } from './routes/ticket.$id'
 import { Route as VaultSlugRouteImport } from './routes/vault/$slug'
 import { Route as WaitlistTokenRouteImport } from './routes/waitlist.$token'
+import { Route as WallTokenRouteImport } from './routes/wall.$token'
 import { Route as WordsIndexRouteImport } from './routes/words/index'
 import { Route as WordsSlugRouteImport } from './routes/words/$slug'
 import { Route as ApiAdminAlbumsRouteRouteImport } from './routes/api/admin/albums/route'
@@ -115,6 +118,9 @@ import { Route as ApiCronSendPitchRemindersRouteRouteImport } from './routes/api
 import { Route as ApiDownloadPresignRouteRouteImport } from './routes/api/download/presign/route'
 import { Route as ApiDropFinalizeRouteRouteImport } from './routes/api/drop/finalize/route'
 import { Route as ApiDropPresignRouteRouteImport } from './routes/api/drop/presign/route'
+import { Route as ApiInvitationPlusOneRouteRouteImport } from './routes/api/invitation/plus-one/route'
+import { Route as ApiInvitationPresentRouteRouteImport } from './routes/api/invitation/present/route'
+import { Route as ApiInvitationReplyRouteRouteImport } from './routes/api/invitation/reply/route'
 import { Route as ApiMarketingSubscribeRouteRouteImport } from './routes/api/marketing/subscribe/route'
 import { Route as ApiStripeWebhookRouteRouteImport } from './routes/api/stripe/webhook/route'
 import { Route as ApiTransfersIdRouteRouteImport } from './routes/api/transfers/$id/route'
@@ -179,6 +185,7 @@ import { Route as ApiBestDressedVotingOpenRouteRouteImport } from './routes/api/
 import { Route as ApiEmailEventsCloudflareRouteRouteImport } from './routes/api/email/events/cloudflare/route'
 import { Route as ApiEventsSlugIcsRouteRouteImport } from './routes/api/events/$slug/ics/route'
 import { Route as ApiEventsSlugScoreRouteRouteImport } from './routes/api/events/$slug/score/route'
+import { Route as ApiInvitationWallTokenRouteImport } from './routes/api/invitation/wall/$token'
 import { Route as ApiMarketingUnsubscribeTokenRouteRouteImport } from './routes/api/marketing/unsubscribe/$token/route'
 import { Route as ApiTicketsIdIcsRouteRouteImport } from './routes/api/tickets/$id/ics/route'
 import { Route as ApiTicketsIdIdentityRouteRouteImport } from './routes/api/tickets/$id/identity/route'
@@ -214,6 +221,7 @@ import { Route as ApiAdminEventsSlugCheckpointsRouteRouteImport } from './routes
 import { Route as ApiAdminEventsSlugDropRouteRouteImport } from './routes/api/admin/events/$slug/drop/route'
 import { Route as ApiAdminEventsSlugEmailRouteRouteImport } from './routes/api/admin/events/$slug/email/route'
 import { Route as ApiAdminEventsSlugGuestRequestsRouteRouteImport } from './routes/api/admin/events/$slug/guest-requests/route'
+import { Route as ApiAdminEventsSlugInvitationRouteRouteImport } from './routes/api/admin/events/$slug/invitation/route'
 import { Route as ApiAdminEventsSlugScannerLinksRouteRouteImport } from './routes/api/admin/events/$slug/scanner-links/route'
 import { Route as ApiAdminEventsSlugScoringRouteRouteImport } from './routes/api/admin/events/$slug/scoring/route'
 import { Route as ApiAdminEventsSlugStaffAccessRouteRouteImport } from './routes/api/admin/events/$slug/staff-access/route'
@@ -303,6 +311,11 @@ const PitchNightRoute = PitchNightRouteImport.update({
   path: '/pitch-night',
   getParentRoute: () => rootRouteImport,
 } as any)
+const PresentRoute = PresentRouteImport.update({
+  id: '/present',
+  path: '/present',
+  getParentRoute: () => rootRouteImport,
+} as any)
 const PrivacyRoute = PrivacyRouteImport.update({
   id: '/privacy',
   path: '/privacy',
@@ -311,6 +324,11 @@ const PrivacyRoute = PrivacyRouteImport.update({
 const RobotsDottxtRoute = RobotsDottxtRouteImport.update({
   id: '/robots.txt',
   path: '/robots.txt',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const ShinyShokotoRoute = ShinyShokotoRouteImport.update({
+  id: '/shiny-shokoto',
+  path: '/shiny-shokoto',
   getParentRoute: () => rootRouteImport,
 } as any)
 const SitemapDotxmlRoute = SitemapDotxmlRouteImport.update({
@@ -541,6 +559,11 @@ const VaultSlugRoute = VaultSlugRouteImport.update({
 const WaitlistTokenRoute = WaitlistTokenRouteImport.update({
   id: '/waitlist/$token',
   path: '/waitlist/$token',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const WallTokenRoute = WallTokenRouteImport.update({
+  id: '/wall/$token',
+  path: '/wall/$token',
   getParentRoute: () => rootRouteImport,
 } as any)
 const WordsIndexRoute = WordsIndexRouteImport.update({
@@ -797,6 +820,23 @@ const ApiDropFinalizeRouteRoute = ApiDropFinalizeRouteRouteImport.update({
 const ApiDropPresignRouteRoute = ApiDropPresignRouteRouteImport.update({
   id: '/api/drop/presign',
   path: '/api/drop/presign',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const ApiInvitationPlusOneRouteRoute =
+  ApiInvitationPlusOneRouteRouteImport.update({
+    id: '/api/invitation/plus-one',
+    path: '/api/invitation/plus-one',
+    getParentRoute: () => rootRouteImport,
+  } as any)
+const ApiInvitationPresentRouteRoute =
+  ApiInvitationPresentRouteRouteImport.update({
+    id: '/api/invitation/present',
+    path: '/api/invitation/present',
+    getParentRoute: () => rootRouteImport,
+  } as any)
+const ApiInvitationReplyRouteRoute = ApiInvitationReplyRouteRouteImport.update({
+  id: '/api/invitation/reply',
+  path: '/api/invitation/reply',
   getParentRoute: () => rootRouteImport,
 } as any)
 const ApiMarketingSubscribeRouteRoute =
@@ -1143,6 +1183,11 @@ const ApiEventsSlugScoreRouteRoute = ApiEventsSlugScoreRouteRouteImport.update({
   path: '/api/events/$slug/score',
   getParentRoute: () => rootRouteImport,
 } as any)
+const ApiInvitationWallTokenRoute = ApiInvitationWallTokenRouteImport.update({
+  id: '/api/invitation/wall/$token',
+  path: '/api/invitation/wall/$token',
+  getParentRoute: () => rootRouteImport,
+} as any)
 const ApiMarketingUnsubscribeTokenRouteRoute =
   ApiMarketingUnsubscribeTokenRouteRouteImport.update({
     id: '/api/marketing/unsubscribe/$token',
@@ -1346,6 +1391,12 @@ const ApiAdminEventsSlugGuestRequestsRouteRoute =
     path: '/guest-requests',
     getParentRoute: () => ApiAdminEventsSlugRouteRoute,
   } as any)
+const ApiAdminEventsSlugInvitationRouteRoute =
+  ApiAdminEventsSlugInvitationRouteRouteImport.update({
+    id: '/invitation',
+    path: '/invitation',
+    getParentRoute: () => ApiAdminEventsSlugRouteRoute,
+  } as any)
 const ApiAdminEventsSlugScannerLinksRouteRoute =
   ApiAdminEventsSlugScannerLinksRouteRouteImport.update({
     id: '/scanner-links',
@@ -1528,8 +1579,10 @@ export interface FileRoutesByFullPath {
   '/my': typeof MyRoute
   '/party': typeof PartyRoute
   '/pitch-night': typeof PitchNightRoute
+  '/present': typeof PresentRoute
   '/privacy': typeof PrivacyRoute
   '/robots.txt': typeof RobotsDottxtRoute
+  '/shiny-shokoto': typeof ShinyShokotoRoute
   '/sitemap.xml': typeof SitemapDotxmlRoute
   '/subscribe': typeof SubscribeRoute
   '/things': typeof ThingsRouteWithChildren
@@ -1572,6 +1625,7 @@ export interface FileRoutesByFullPath {
   '/ticket/$id': typeof TicketIdRoute
   '/vault/$slug': typeof VaultSlugRoute
   '/waitlist/$token': typeof WaitlistTokenRoute
+  '/wall/$token': typeof WallTokenRoute
   '/words/$slug': typeof WordsSlugRoute
   '/admin/': typeof AdminIndexRoute
   '/events/': typeof EventsIndexRoute
@@ -1622,6 +1676,9 @@ export interface FileRoutesByFullPath {
   '/api/download/presign': typeof ApiDownloadPresignRouteRoute
   '/api/drop/finalize': typeof ApiDropFinalizeRouteRoute
   '/api/drop/presign': typeof ApiDropPresignRouteRoute
+  '/api/invitation/plus-one': typeof ApiInvitationPlusOneRouteRoute
+  '/api/invitation/present': typeof ApiInvitationPresentRouteRoute
+  '/api/invitation/reply': typeof ApiInvitationReplyRouteRoute
   '/api/marketing/subscribe': typeof ApiMarketingSubscribeRouteRoute
   '/api/stripe/webhook': typeof ApiStripeWebhookRouteRoute
   '/api/transfers/$id': typeof ApiTransfersIdRouteRouteWithChildren
@@ -1700,6 +1757,7 @@ export interface FileRoutesByFullPath {
   '/api/upload/words/presign': typeof ApiUploadWordsPresignRouteRoute
   '/api/words/$slug/shares': typeof ApiWordsSlugSharesRouteRouteWithChildren
   '/api/words/share/verify': typeof ApiWordsShareVerifyRouteRoute
+  '/api/invitation/wall/$token': typeof ApiInvitationWallTokenRoute
   '/events/$slug/award/$token': typeof EventsSlugAwardTokenRoute
   '/events/$slug/discoveries/$discoveryId': typeof EventsSlugDiscoveriesDiscoveryIdRoute
   '/events/$slug/staff/$token': typeof EventsSlugStaffTokenRoute
@@ -1721,6 +1779,7 @@ export interface FileRoutesByFullPath {
   '/api/admin/events/$slug/drop': typeof ApiAdminEventsSlugDropRouteRoute
   '/api/admin/events/$slug/email': typeof ApiAdminEventsSlugEmailRouteRoute
   '/api/admin/events/$slug/guest-requests': typeof ApiAdminEventsSlugGuestRequestsRouteRoute
+  '/api/admin/events/$slug/invitation': typeof ApiAdminEventsSlugInvitationRouteRoute
   '/api/admin/events/$slug/scanner-links': typeof ApiAdminEventsSlugScannerLinksRouteRoute
   '/api/admin/events/$slug/scoring': typeof ApiAdminEventsSlugScoringRouteRoute
   '/api/admin/events/$slug/staff-access': typeof ApiAdminEventsSlugStaffAccessRouteRoute
@@ -1763,8 +1822,10 @@ export interface FileRoutesByTo {
   '/my': typeof MyRoute
   '/party': typeof PartyRoute
   '/pitch-night': typeof PitchNightRoute
+  '/present': typeof PresentRoute
   '/privacy': typeof PrivacyRoute
   '/robots.txt': typeof RobotsDottxtRoute
+  '/shiny-shokoto': typeof ShinyShokotoRoute
   '/sitemap.xml': typeof SitemapDotxmlRoute
   '/subscribe': typeof SubscribeRoute
   '/things': typeof ThingsRouteWithChildren
@@ -1807,6 +1868,7 @@ export interface FileRoutesByTo {
   '/ticket/$id': typeof TicketIdRoute
   '/vault/$slug': typeof VaultSlugRoute
   '/waitlist/$token': typeof WaitlistTokenRoute
+  '/wall/$token': typeof WallTokenRoute
   '/words/$slug': typeof WordsSlugRoute
   '/admin': typeof AdminIndexRoute
   '/events': typeof EventsIndexRoute
@@ -1857,6 +1919,9 @@ export interface FileRoutesByTo {
   '/api/download/presign': typeof ApiDownloadPresignRouteRoute
   '/api/drop/finalize': typeof ApiDropFinalizeRouteRoute
   '/api/drop/presign': typeof ApiDropPresignRouteRoute
+  '/api/invitation/plus-one': typeof ApiInvitationPlusOneRouteRoute
+  '/api/invitation/present': typeof ApiInvitationPresentRouteRoute
+  '/api/invitation/reply': typeof ApiInvitationReplyRouteRoute
   '/api/marketing/subscribe': typeof ApiMarketingSubscribeRouteRoute
   '/api/stripe/webhook': typeof ApiStripeWebhookRouteRoute
   '/api/transfers/$id': typeof ApiTransfersIdRouteRouteWithChildren
@@ -1935,6 +2000,7 @@ export interface FileRoutesByTo {
   '/api/upload/words/presign': typeof ApiUploadWordsPresignRouteRoute
   '/api/words/$slug/shares': typeof ApiWordsSlugSharesRouteRouteWithChildren
   '/api/words/share/verify': typeof ApiWordsShareVerifyRouteRoute
+  '/api/invitation/wall/$token': typeof ApiInvitationWallTokenRoute
   '/events/$slug/award/$token': typeof EventsSlugAwardTokenRoute
   '/events/$slug/discoveries/$discoveryId': typeof EventsSlugDiscoveriesDiscoveryIdRoute
   '/events/$slug/staff/$token': typeof EventsSlugStaffTokenRoute
@@ -1956,6 +2022,7 @@ export interface FileRoutesByTo {
   '/api/admin/events/$slug/drop': typeof ApiAdminEventsSlugDropRouteRoute
   '/api/admin/events/$slug/email': typeof ApiAdminEventsSlugEmailRouteRoute
   '/api/admin/events/$slug/guest-requests': typeof ApiAdminEventsSlugGuestRequestsRouteRoute
+  '/api/admin/events/$slug/invitation': typeof ApiAdminEventsSlugInvitationRouteRoute
   '/api/admin/events/$slug/scanner-links': typeof ApiAdminEventsSlugScannerLinksRouteRoute
   '/api/admin/events/$slug/scoring': typeof ApiAdminEventsSlugScoringRouteRoute
   '/api/admin/events/$slug/staff-access': typeof ApiAdminEventsSlugStaffAccessRouteRoute
@@ -1999,8 +2066,10 @@ export interface FileRoutesById {
   '/my': typeof MyRoute
   '/party': typeof PartyRoute
   '/pitch-night': typeof PitchNightRoute
+  '/present': typeof PresentRoute
   '/privacy': typeof PrivacyRoute
   '/robots.txt': typeof RobotsDottxtRoute
+  '/shiny-shokoto': typeof ShinyShokotoRoute
   '/sitemap.xml': typeof SitemapDotxmlRoute
   '/subscribe': typeof SubscribeRoute
   '/things': typeof ThingsRouteWithChildren
@@ -2043,6 +2112,7 @@ export interface FileRoutesById {
   '/ticket/$id': typeof TicketIdRoute
   '/vault/$slug': typeof VaultSlugRoute
   '/waitlist/$token': typeof WaitlistTokenRoute
+  '/wall/$token': typeof WallTokenRoute
   '/words/$slug': typeof WordsSlugRoute
   '/admin/': typeof AdminIndexRoute
   '/events/': typeof EventsIndexRoute
@@ -2093,6 +2163,9 @@ export interface FileRoutesById {
   '/api/download/presign': typeof ApiDownloadPresignRouteRoute
   '/api/drop/finalize': typeof ApiDropFinalizeRouteRoute
   '/api/drop/presign': typeof ApiDropPresignRouteRoute
+  '/api/invitation/plus-one': typeof ApiInvitationPlusOneRouteRoute
+  '/api/invitation/present': typeof ApiInvitationPresentRouteRoute
+  '/api/invitation/reply': typeof ApiInvitationReplyRouteRoute
   '/api/marketing/subscribe': typeof ApiMarketingSubscribeRouteRoute
   '/api/stripe/webhook': typeof ApiStripeWebhookRouteRoute
   '/api/transfers/$id': typeof ApiTransfersIdRouteRouteWithChildren
@@ -2171,6 +2244,7 @@ export interface FileRoutesById {
   '/api/upload/words/presign': typeof ApiUploadWordsPresignRouteRoute
   '/api/words/$slug/shares': typeof ApiWordsSlugSharesRouteRouteWithChildren
   '/api/words/share/verify': typeof ApiWordsShareVerifyRouteRoute
+  '/api/invitation/wall/$token': typeof ApiInvitationWallTokenRoute
   '/events/$slug_/award/$token': typeof EventsSlugAwardTokenRoute
   '/events/$slug_/discoveries/$discoveryId': typeof EventsSlugDiscoveriesDiscoveryIdRoute
   '/events/$slug_/staff/$token': typeof EventsSlugStaffTokenRoute
@@ -2192,6 +2266,7 @@ export interface FileRoutesById {
   '/api/admin/events/$slug/drop': typeof ApiAdminEventsSlugDropRouteRoute
   '/api/admin/events/$slug/email': typeof ApiAdminEventsSlugEmailRouteRoute
   '/api/admin/events/$slug/guest-requests': typeof ApiAdminEventsSlugGuestRequestsRouteRoute
+  '/api/admin/events/$slug/invitation': typeof ApiAdminEventsSlugInvitationRouteRoute
   '/api/admin/events/$slug/scanner-links': typeof ApiAdminEventsSlugScannerLinksRouteRoute
   '/api/admin/events/$slug/scoring': typeof ApiAdminEventsSlugScoringRouteRoute
   '/api/admin/events/$slug/staff-access': typeof ApiAdminEventsSlugStaffAccessRouteRoute
@@ -2236,8 +2311,10 @@ export interface FileRouteTypes {
     | '/my'
     | '/party'
     | '/pitch-night'
+    | '/present'
     | '/privacy'
     | '/robots.txt'
+    | '/shiny-shokoto'
     | '/sitemap.xml'
     | '/subscribe'
     | '/things'
@@ -2280,6 +2357,7 @@ export interface FileRouteTypes {
     | '/ticket/$id'
     | '/vault/$slug'
     | '/waitlist/$token'
+    | '/wall/$token'
     | '/words/$slug'
     | '/admin/'
     | '/events/'
@@ -2330,6 +2408,9 @@ export interface FileRouteTypes {
     | '/api/download/presign'
     | '/api/drop/finalize'
     | '/api/drop/presign'
+    | '/api/invitation/plus-one'
+    | '/api/invitation/present'
+    | '/api/invitation/reply'
     | '/api/marketing/subscribe'
     | '/api/stripe/webhook'
     | '/api/transfers/$id'
@@ -2408,6 +2489,7 @@ export interface FileRouteTypes {
     | '/api/upload/words/presign'
     | '/api/words/$slug/shares'
     | '/api/words/share/verify'
+    | '/api/invitation/wall/$token'
     | '/events/$slug/award/$token'
     | '/events/$slug/discoveries/$discoveryId'
     | '/events/$slug/staff/$token'
@@ -2429,6 +2511,7 @@ export interface FileRouteTypes {
     | '/api/admin/events/$slug/drop'
     | '/api/admin/events/$slug/email'
     | '/api/admin/events/$slug/guest-requests'
+    | '/api/admin/events/$slug/invitation'
     | '/api/admin/events/$slug/scanner-links'
     | '/api/admin/events/$slug/scoring'
     | '/api/admin/events/$slug/staff-access'
@@ -2471,8 +2554,10 @@ export interface FileRouteTypes {
     | '/my'
     | '/party'
     | '/pitch-night'
+    | '/present'
     | '/privacy'
     | '/robots.txt'
+    | '/shiny-shokoto'
     | '/sitemap.xml'
     | '/subscribe'
     | '/things'
@@ -2515,6 +2600,7 @@ export interface FileRouteTypes {
     | '/ticket/$id'
     | '/vault/$slug'
     | '/waitlist/$token'
+    | '/wall/$token'
     | '/words/$slug'
     | '/admin'
     | '/events'
@@ -2565,6 +2651,9 @@ export interface FileRouteTypes {
     | '/api/download/presign'
     | '/api/drop/finalize'
     | '/api/drop/presign'
+    | '/api/invitation/plus-one'
+    | '/api/invitation/present'
+    | '/api/invitation/reply'
     | '/api/marketing/subscribe'
     | '/api/stripe/webhook'
     | '/api/transfers/$id'
@@ -2643,6 +2732,7 @@ export interface FileRouteTypes {
     | '/api/upload/words/presign'
     | '/api/words/$slug/shares'
     | '/api/words/share/verify'
+    | '/api/invitation/wall/$token'
     | '/events/$slug/award/$token'
     | '/events/$slug/discoveries/$discoveryId'
     | '/events/$slug/staff/$token'
@@ -2664,6 +2754,7 @@ export interface FileRouteTypes {
     | '/api/admin/events/$slug/drop'
     | '/api/admin/events/$slug/email'
     | '/api/admin/events/$slug/guest-requests'
+    | '/api/admin/events/$slug/invitation'
     | '/api/admin/events/$slug/scanner-links'
     | '/api/admin/events/$slug/scoring'
     | '/api/admin/events/$slug/staff-access'
@@ -2706,8 +2797,10 @@ export interface FileRouteTypes {
     | '/my'
     | '/party'
     | '/pitch-night'
+    | '/present'
     | '/privacy'
     | '/robots.txt'
+    | '/shiny-shokoto'
     | '/sitemap.xml'
     | '/subscribe'
     | '/things'
@@ -2750,6 +2843,7 @@ export interface FileRouteTypes {
     | '/ticket/$id'
     | '/vault/$slug'
     | '/waitlist/$token'
+    | '/wall/$token'
     | '/words/$slug'
     | '/admin/'
     | '/events/'
@@ -2800,6 +2894,9 @@ export interface FileRouteTypes {
     | '/api/download/presign'
     | '/api/drop/finalize'
     | '/api/drop/presign'
+    | '/api/invitation/plus-one'
+    | '/api/invitation/present'
+    | '/api/invitation/reply'
     | '/api/marketing/subscribe'
     | '/api/stripe/webhook'
     | '/api/transfers/$id'
@@ -2878,6 +2975,7 @@ export interface FileRouteTypes {
     | '/api/upload/words/presign'
     | '/api/words/$slug/shares'
     | '/api/words/share/verify'
+    | '/api/invitation/wall/$token'
     | '/events/$slug_/award/$token'
     | '/events/$slug_/discoveries/$discoveryId'
     | '/events/$slug_/staff/$token'
@@ -2899,6 +2997,7 @@ export interface FileRouteTypes {
     | '/api/admin/events/$slug/drop'
     | '/api/admin/events/$slug/email'
     | '/api/admin/events/$slug/guest-requests'
+    | '/api/admin/events/$slug/invitation'
     | '/api/admin/events/$slug/scanner-links'
     | '/api/admin/events/$slug/scoring'
     | '/api/admin/events/$slug/staff-access'
@@ -2942,8 +3041,10 @@ export interface RootRouteChildren {
   MyRoute: typeof MyRoute
   PartyRoute: typeof PartyRoute
   PitchNightRoute: typeof PitchNightRoute
+  PresentRoute: typeof PresentRoute
   PrivacyRoute: typeof PrivacyRoute
   RobotsDottxtRoute: typeof RobotsDottxtRoute
+  ShinyShokotoRoute: typeof ShinyShokotoRoute
   SitemapDotxmlRoute: typeof SitemapDotxmlRoute
   SubscribeRoute: typeof SubscribeRoute
   ThingsRoute: typeof ThingsRouteWithChildren
@@ -2971,6 +3072,7 @@ export interface RootRouteChildren {
   TicketIdRoute: typeof TicketIdRoute
   VaultSlugRoute: typeof VaultSlugRoute
   WaitlistTokenRoute: typeof WaitlistTokenRoute
+  WallTokenRoute: typeof WallTokenRoute
   WordsSlugRoute: typeof WordsSlugRoute
   AdminIndexRoute: typeof AdminIndexRoute
   EventsIndexRoute: typeof EventsIndexRoute
@@ -3021,6 +3123,9 @@ export interface RootRouteChildren {
   ApiDownloadPresignRouteRoute: typeof ApiDownloadPresignRouteRoute
   ApiDropFinalizeRouteRoute: typeof ApiDropFinalizeRouteRoute
   ApiDropPresignRouteRoute: typeof ApiDropPresignRouteRoute
+  ApiInvitationPlusOneRouteRoute: typeof ApiInvitationPlusOneRouteRoute
+  ApiInvitationPresentRouteRoute: typeof ApiInvitationPresentRouteRoute
+  ApiInvitationReplyRouteRoute: typeof ApiInvitationReplyRouteRoute
   ApiMarketingSubscribeRouteRoute: typeof ApiMarketingSubscribeRouteRoute
   ApiStripeWebhookRouteRoute: typeof ApiStripeWebhookRouteRoute
   ApiTransfersIdRouteRoute: typeof ApiTransfersIdRouteRouteWithChildren
@@ -3054,6 +3159,7 @@ export interface RootRouteChildren {
   ApiUploadTransferResumeRouteRoute: typeof ApiUploadTransferResumeRouteRoute
   ApiUploadWordsFinalizeRouteRoute: typeof ApiUploadWordsFinalizeRouteRoute
   ApiUploadWordsPresignRouteRoute: typeof ApiUploadWordsPresignRouteRoute
+  ApiInvitationWallTokenRoute: typeof ApiInvitationWallTokenRoute
   EventsSlugAwardTokenRoute: typeof EventsSlugAwardTokenRoute
   EventsSlugDiscoveriesDiscoveryIdRoute: typeof EventsSlugDiscoveriesDiscoveryIdRoute
   EventsSlugStaffTokenRoute: typeof EventsSlugStaffTokenRoute
@@ -3155,6 +3261,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof PitchNightRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/present': {
+      id: '/present'
+      path: '/present'
+      fullPath: '/present'
+      preLoaderRoute: typeof PresentRouteImport
+      parentRoute: typeof rootRouteImport
+    }
     '/privacy': {
       id: '/privacy'
       path: '/privacy'
@@ -3167,6 +3280,13 @@ declare module '@tanstack/react-router' {
       path: '/robots.txt'
       fullPath: '/robots.txt'
       preLoaderRoute: typeof RobotsDottxtRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/shiny-shokoto': {
+      id: '/shiny-shokoto'
+      path: '/shiny-shokoto'
+      fullPath: '/shiny-shokoto'
+      preLoaderRoute: typeof ShinyShokotoRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/sitemap.xml': {
@@ -3491,6 +3611,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof WaitlistTokenRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/wall/$token': {
+      id: '/wall/$token'
+      path: '/wall/$token'
+      fullPath: '/wall/$token'
+      preLoaderRoute: typeof WallTokenRouteImport
+      parentRoute: typeof rootRouteImport
+    }
     '/words/': {
       id: '/words/'
       path: '/words'
@@ -3811,6 +3938,27 @@ declare module '@tanstack/react-router' {
       path: '/api/drop/presign'
       fullPath: '/api/drop/presign'
       preLoaderRoute: typeof ApiDropPresignRouteRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/api/invitation/plus-one': {
+      id: '/api/invitation/plus-one'
+      path: '/api/invitation/plus-one'
+      fullPath: '/api/invitation/plus-one'
+      preLoaderRoute: typeof ApiInvitationPlusOneRouteRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/api/invitation/present': {
+      id: '/api/invitation/present'
+      path: '/api/invitation/present'
+      fullPath: '/api/invitation/present'
+      preLoaderRoute: typeof ApiInvitationPresentRouteRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/api/invitation/reply': {
+      id: '/api/invitation/reply'
+      path: '/api/invitation/reply'
+      fullPath: '/api/invitation/reply'
+      preLoaderRoute: typeof ApiInvitationReplyRouteRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/api/marketing/subscribe': {
@@ -4261,6 +4409,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof ApiEventsSlugScoreRouteRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/api/invitation/wall/$token': {
+      id: '/api/invitation/wall/$token'
+      path: '/api/invitation/wall/$token'
+      fullPath: '/api/invitation/wall/$token'
+      preLoaderRoute: typeof ApiInvitationWallTokenRouteImport
+      parentRoute: typeof rootRouteImport
+    }
     '/api/marketing/unsubscribe/$token': {
       id: '/api/marketing/unsubscribe/$token'
       path: '/api/marketing/unsubscribe/$token'
@@ -4504,6 +4659,13 @@ declare module '@tanstack/react-router' {
       path: '/guest-requests'
       fullPath: '/api/admin/events/$slug/guest-requests'
       preLoaderRoute: typeof ApiAdminEventsSlugGuestRequestsRouteRouteImport
+      parentRoute: typeof ApiAdminEventsSlugRouteRoute
+    }
+    '/api/admin/events/$slug/invitation': {
+      id: '/api/admin/events/$slug/invitation'
+      path: '/invitation'
+      fullPath: '/api/admin/events/$slug/invitation'
+      preLoaderRoute: typeof ApiAdminEventsSlugInvitationRouteRouteImport
       parentRoute: typeof ApiAdminEventsSlugRouteRoute
     }
     '/api/admin/events/$slug/scanner-links': {
@@ -4959,6 +5121,7 @@ interface ApiAdminEventsSlugRouteRouteChildren {
   ApiAdminEventsSlugDropRouteRoute: typeof ApiAdminEventsSlugDropRouteRoute
   ApiAdminEventsSlugEmailRouteRoute: typeof ApiAdminEventsSlugEmailRouteRoute
   ApiAdminEventsSlugGuestRequestsRouteRoute: typeof ApiAdminEventsSlugGuestRequestsRouteRoute
+  ApiAdminEventsSlugInvitationRouteRoute: typeof ApiAdminEventsSlugInvitationRouteRoute
   ApiAdminEventsSlugScannerLinksRouteRoute: typeof ApiAdminEventsSlugScannerLinksRouteRoute
   ApiAdminEventsSlugScoringRouteRoute: typeof ApiAdminEventsSlugScoringRouteRoute
   ApiAdminEventsSlugStaffAccessRouteRoute: typeof ApiAdminEventsSlugStaffAccessRouteRoute
@@ -4974,6 +5137,8 @@ const ApiAdminEventsSlugRouteRouteChildren: ApiAdminEventsSlugRouteRouteChildren
     ApiAdminEventsSlugEmailRouteRoute: ApiAdminEventsSlugEmailRouteRoute,
     ApiAdminEventsSlugGuestRequestsRouteRoute:
       ApiAdminEventsSlugGuestRequestsRouteRoute,
+    ApiAdminEventsSlugInvitationRouteRoute:
+      ApiAdminEventsSlugInvitationRouteRoute,
     ApiAdminEventsSlugScannerLinksRouteRoute:
       ApiAdminEventsSlugScannerLinksRouteRoute,
     ApiAdminEventsSlugScoringRouteRoute: ApiAdminEventsSlugScoringRouteRoute,
@@ -5176,8 +5341,10 @@ const rootRouteChildren: RootRouteChildren = {
   MyRoute: MyRoute,
   PartyRoute: PartyRoute,
   PitchNightRoute: PitchNightRoute,
+  PresentRoute: PresentRoute,
   PrivacyRoute: PrivacyRoute,
   RobotsDottxtRoute: RobotsDottxtRoute,
+  ShinyShokotoRoute: ShinyShokotoRoute,
   SitemapDotxmlRoute: SitemapDotxmlRoute,
   SubscribeRoute: SubscribeRoute,
   ThingsRoute: ThingsRouteWithChildren,
@@ -5205,6 +5372,7 @@ const rootRouteChildren: RootRouteChildren = {
   TicketIdRoute: TicketIdRoute,
   VaultSlugRoute: VaultSlugRoute,
   WaitlistTokenRoute: WaitlistTokenRoute,
+  WallTokenRoute: WallTokenRoute,
   WordsSlugRoute: WordsSlugRoute,
   AdminIndexRoute: AdminIndexRoute,
   EventsIndexRoute: EventsIndexRoute,
@@ -5262,6 +5430,9 @@ const rootRouteChildren: RootRouteChildren = {
   ApiDownloadPresignRouteRoute: ApiDownloadPresignRouteRoute,
   ApiDropFinalizeRouteRoute: ApiDropFinalizeRouteRoute,
   ApiDropPresignRouteRoute: ApiDropPresignRouteRoute,
+  ApiInvitationPlusOneRouteRoute: ApiInvitationPlusOneRouteRoute,
+  ApiInvitationPresentRouteRoute: ApiInvitationPresentRouteRoute,
+  ApiInvitationReplyRouteRoute: ApiInvitationReplyRouteRoute,
   ApiMarketingSubscribeRouteRoute: ApiMarketingSubscribeRouteRoute,
   ApiStripeWebhookRouteRoute: ApiStripeWebhookRouteRoute,
   ApiTransfersIdRouteRoute: ApiTransfersIdRouteRouteWithChildren,
@@ -5297,6 +5468,7 @@ const rootRouteChildren: RootRouteChildren = {
   ApiUploadTransferResumeRouteRoute: ApiUploadTransferResumeRouteRoute,
   ApiUploadWordsFinalizeRouteRoute: ApiUploadWordsFinalizeRouteRoute,
   ApiUploadWordsPresignRouteRoute: ApiUploadWordsPresignRouteRoute,
+  ApiInvitationWallTokenRoute: ApiInvitationWallTokenRoute,
   EventsSlugAwardTokenRoute: EventsSlugAwardTokenRoute,
   EventsSlugDiscoveriesDiscoveryIdRoute: EventsSlugDiscoveriesDiscoveryIdRoute,
   EventsSlugStaffTokenRoute: EventsSlugStaffTokenRoute,

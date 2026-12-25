@@ -1,0 +1,167 @@
+/* What joins an invitation to the site: the song, the reply, the +1, the present and the way out.
+   Every invitation talks to the server through this, so the five of them can stay completely different. */
+const live = (() => {
+  const config = JSON.parse(document.getElementById("invitation").textContent);
+
+  async function post(path, body) {
+    let response;
+    try {
+      response = await fetch(`/api/invitation/${path}`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(body),
+      });
+    } catch {
+      throw new Error("No signal. Try that again.");
+    }
+    const data = await response.json().catch(() => ({}));
+    if (!response.ok) {
+      const error = new Error(data.error || "That didn't go through. Try again.");
+      error.field = data.field;
+      throw error;
+    }
+    return data;
+  }
+
+  /* Fetched once, straight away, so it's there by the first tap. Decoding uses the bytes up, hence the copy. */
+  const bytes = fetch("/audio/shiny-shokoto-v1.mp3").then((response) => {
+    if (!response.ok) throw new Error("The song didn't load");
+    return response.arrayBuffer();
+  });
+  bytes.catch(() => {});
+
+  const four = (value) => Math.round(value * 1e4) / 1e4;
+  /* Points run from 0 to 1 across the pad, whichever invitation they came from.
+     A very long scrawl is thinned out, not cut short. */
+  function tidy(signature) {
+    if (signature.typed) return { typed: signature.typed.trim().slice(0, 40) };
+    const strokes = signature.strokes.filter((stroke) => stroke.length).slice(0, 120);
+    const every = Math.ceil(strokes.reduce((sum, stroke) => sum + stroke.length, 0) / 5000) || 1;
+    return {
+      aspect: four(signature.aspect),
+      strokes: strokes.map((stroke) =>
+        stroke
+          .filter((_, i) => i % every === 0 || i === stroke.length - 1)
+          .map(([x, y]) => [four(x), four(y)]),
+      ),
+    };
+  }
+
+  const waiting = new WeakSet();
+  let answer = null;
+
+  return {
+    guest: config.guest || null,
+    presents: config.presents,
+    song: () => bytes.then((buffer) => buffer.slice(0)),
+
+    /* Runs one request from one button. Taps while it's out do nothing; what goes wrong is handed to `failed`. */
+    async send(button, request, failed) {
+      if (waiting.has(button)) return null;
+      waiting.add(button);
+      button.setAttribute("aria-busy", "true");
+      const label = button.querySelector("span") || button;
+      const said = label.textContent;
+      label.textContent = said === said.toUpperCase() ? "ONE SEC" : "One sec";
+      try {
+        return await request();
+      } catch (error) {
+        failed(error);
+        return null;
+      } finally {
+        label.textContent = said;
+        button.removeAttribute("aria-busy");
+        waiting.delete(button);
+      }
+    },
+
+    async rsvp({ name, email, phone, shiny, marketing, signature }) {
+      answer = await post("reply", {
+        design: config.design,
+        name,
+        email,
+        phone,
+        shiny,
+        marketing,
+        signature: tidy(signature),
+      });
+      this.guest = { ticket: answer.ticket, plusOne: null };
+      return answer;
+    },
+
+    /* How things stand with their ticket: "back" from the email, on the list "again", email "late", or plain "in". */
+    standing() {
+      if (!answer) return this.guest ? "back" : "in";
+      if (!answer.emailed) return "late";
+      return answer.already ? "again" : "in";
+    },
+    ticketLine(usual) {
+      return {
+        back: "Your ticket's in your email. Don't forget the shine.",
+        late: "You're on the list. Your ticket email is running late.",
+        again: "You were already on the list, so I've sent your ticket again.",
+        in: usual,
+      }[this.standing()];
+    },
+
+    /* Only somebody holding their own ticket can bring someone, and only once. */
+    canBring() {
+      return Boolean(this.guest && this.guest.ticket && !this.guest.plusOne);
+    },
+    async bring(name, email) {
+      const sent = await post("plus-one", { ticket: this.guest.ticket, name, email });
+      this.guest.plusOne = sent.name;
+      return sent;
+    },
+
+    async present(pounds) {
+      const { url } = await post("present", { amountMinor: Math.round(pounds * 100) });
+      location.href = url;
+    },
+    /* Three buttons in a row: a fiver, a tenner, and one that turns into a box for any amount.
+       Hands back a function that puts the row how it was. */
+    gifts(row, note) {
+      const [five, ten, other] = row.querySelectorAll("button");
+      const give = (button, pounds) =>
+        this.send(
+          button,
+          () => this.present(pounds),
+          (error) => (note.textContent = error.message),
+        );
+      five.onclick = () => give(five, 5);
+      ten.onclick = () => give(ten, 10);
+
+      const form = document.createElement("form");
+      form.className = "any-amount";
+      form.noValidate = true;
+      form.innerHTML = `<label>£<input inputmode="decimal" autocomplete="off" aria-label="How much, in pounds"></label><button class="${other.className}">Go</button>`;
+      const input = form.querySelector("input");
+      form.onsubmit = (event) => {
+        event.preventDefault();
+        const pounds = Number(input.value.replace(/[£,\s]/g, ""));
+        if (!(pounds >= 1 && pounds <= 500)) {
+          note.textContent = "Anything from £1 to £500.";
+          return input.focus();
+        }
+        give(form.querySelector("button"), pounds);
+      };
+      const show = (any) => {
+        for (const button of [five, ten, other]) button.hidden = any;
+        note.textContent = "";
+        if (any) row.append(form);
+        else form.remove();
+      };
+      other.onclick = () => {
+        show(true);
+        input.focus();
+      };
+      return () => show(false);
+    },
+
+    /* Off to the ordinary site, which then leaves them alone for a week. */
+    leave() {
+      document.cookie = "mh-site=1; path=/; max-age=604800; samesite=lax";
+      location.href = "/";
+    },
+  };
+})();

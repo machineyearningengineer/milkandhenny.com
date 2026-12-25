@@ -4,8 +4,8 @@
  */
 export const MARKETING_CONSENT_VERSION = "marketing-email-v1";
 export const TICKET_MARKETING_CONSENT_VERSION = "ticket-marketing-v2";
-export const MARKETING_PRIVACY_NOTICE_VERSION = "privacy-2026-08-24";
-export const MARKETING_PRIVACY_NOTICE_LAST_UPDATED = "24 August 2026";
+export const MARKETING_PRIVACY_NOTICE_VERSION = "privacy-2026-12-25";
+export const MARKETING_PRIVACY_NOTICE_LAST_UPDATED = "25 December 2026";
 
 export const TICKET_MARKETING_CONSENT_LABEL =
   "Yes, send me occasional Milk & Henny news and event updates by email.";

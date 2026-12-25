@@ -1,0 +1,96 @@
+/** The five ways the Shiny Shokoto invitation can arrive. Safe for browser and server. */
+export const INVITATION_DESIGNS = ["letter", "film", "player", "ring", "cloth"] as const;
+export type InvitationDesign = (typeof INVITATION_DESIGNS)[number];
+
+/** The event the invitation's words and drawings are about. */
+export const INVITATION_EVENT_SLUG = "shiny-shokoto";
+export const INVITATION_PATH = "/shiny-shokoto";
+export const PRESENT_PATH = "/present";
+
+export function isInvitationDesign(value: unknown): value is InvitationDesign {
+  return typeof value === "string" && (INVITATION_DESIGNS as readonly string[]).includes(value);
+}
+
+/** Points run from 0 to 1 across the pad; `aspect` is the pad's width over its height. */
+export type InvitationSignature =
+  | { typed: string }
+  | { aspect: number; strokes: [number, number][][] };
+
+const MAX_STROKES = 120;
+const MAX_POINTS = 6_000;
+const round = (value: number) => Math.round(value * 1e4) / 1e4;
+
+/** Rebuilds a signature from untrusted input, or returns null when it is not one. */
+export function parseSignature(value: unknown): InvitationSignature | null {
+  if (!value || typeof value !== "object" || Array.isArray(value)) return null;
+  const record = value as Record<string, unknown>;
+
+  if (typeof record.typed === "string") {
+    const typed = record.typed.replace(/\s+/g, " ").trim();
+    return typed.length > 0 && typed.length <= 40 ? { typed } : null;
+  }
+
+  const { aspect, strokes } = record;
+  if (typeof aspect !== "number" || !(aspect >= 0.1 && aspect <= 20)) return null;
+  if (!Array.isArray(strokes) || strokes.length === 0 || strokes.length > MAX_STROKES) return null;
+
+  let points = 0;
+  const clean: [number, number][][] = [];
+  for (const stroke of strokes as unknown[]) {
+    if (!Array.isArray(stroke)) return null;
+    points += stroke.length;
+    if (points > MAX_POINTS) return null;
+    const line: [number, number][] = [];
+    for (const point of stroke as unknown[]) {
+      if (!Array.isArray(point)) return null;
+      const [x, y] = point as unknown[];
+      if (typeof x !== "number" || typeof y !== "number") return null;
+      if (!(x >= -0.5 && x <= 1.5 && y >= -0.5 && y <= 1.5)) return null;
+      line.push([round(x), round(y)]);
+    }
+    if (line.length > 0) clean.push(line);
+  }
+  return clean.length > 0 ? { aspect: round(aspect), strokes: clean } : null;
+}
+
+export function firstName(name: string): string {
+  return name.trim().split(/\s+/)[0]?.slice(0, 24) ?? "";
+}
+
+export const PRESENT_MIN_MINOR = 100;
+export const PRESENT_MAX_MINOR = 50_000;
+
+export function isPresentAmount(value: unknown): value is number {
+  return (
+    typeof value === "number" &&
+    Number.isSafeInteger(value) &&
+    value >= PRESENT_MIN_MINOR &&
+    value <= PRESENT_MAX_MINOR
+  );
+}
+
+export type WallSignature = {
+  id: string;
+  name: string;
+  signature: InvitationSignature;
+  arrivedAt?: string;
+};
+
+export type InvitationReplyView = {
+  id: string;
+  name: string;
+  email?: string;
+  phone?: string;
+  design: InvitationDesign;
+  signature: InvitationSignature;
+  hidden: boolean;
+  arrivedAt?: string;
+  createdAt: string;
+  plusOne?: string;
+};
+
+export type InvitationAdminView = {
+  takeover: boolean;
+  wallPath?: string;
+  replies: InvitationReplyView[];
+};

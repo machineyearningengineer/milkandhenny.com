@@ -13,6 +13,8 @@ import { BASE_URL } from "@/lib/shared/config";
 import { buildAppUrl } from "@/lib/shared/app-url";
 import { escapeEmailHtml as escapeHtml, renderBrandedEmail } from "@/lib/shared/email-design";
 import { renderCommunicationMessage } from "@/features/communications/email.server";
+import { renderInvitationTicketEmail } from "@/features/invitation/email.server";
+import { replyForOrder, type SavedReply } from "@/features/invitation/store.server";
 import { TEAM_EMAIL_COLOURS, type TeamColourKey } from "@/lib/shared/team-palette";
 
 /**
@@ -295,6 +297,34 @@ function buildHtml(
   });
 }
 
+/** Someone who answered an invitation gets their ticket in the same clothes, resends included. */
+async function invitationEmail(
+  input: { event: EventRecord; tickets: TicketRecord[]; origin: string; kind: string },
+  qrContentId: string | undefined,
+) {
+  const [ticket] = input.tickets;
+  if (input.kind === "event-team" || input.tickets.length !== 1 || !ticket) return null;
+  let reply: SavedReply | null;
+  try {
+    reply = await replyForOrder(ticket.orderId);
+  } catch (error) {
+    log.error("tickets.email", "Invitation lookup failed; sending the standard email", {}, error);
+    return null;
+  }
+  if (!reply) return null;
+  const ticketId = publicTicketId(ticket);
+  return renderInvitationTicketEmail({
+    event: input.event,
+    reply,
+    holderName: ticket.holderName,
+    ticketId,
+    ticketUrl: buildTicketUrl(input.origin, ticketId),
+    calendarUrl: buildTicketIcsUrl(input.origin, ticketId),
+    qrContentId,
+    origin: input.origin,
+  });
+}
+
 export type TicketEmailResult = { queued: boolean; alreadyRequested?: boolean; error?: string };
 
 /**
@@ -328,17 +358,20 @@ export async function sendTicketEmail(input: {
 
   const qrs = rendered.map((item) => item.qr);
   const calendar = renderCalendarAttachment(event, tickets[0], origin);
-  const attachments = [...rendered.map((item) => item.attachment), calendar].filter(
-    (item): item is EmailAttachment => item !== null,
-  );
+  const invitation = await invitationEmail(input, qrs[0]?.contentId);
+  const attachments = [
+    ...rendered.map((item) => item.attachment),
+    ...(invitation?.attachments ?? []),
+    calendar,
+  ].filter((item): item is EmailAttachment => item !== null);
 
   const result = await sendEmail(
     {
       channel: "tickets",
       to: recipient,
-      subject: input.subject ?? `You're in — ${event.title}`,
-      text: buildText(event, tickets, origin, input.teams),
-      html: buildHtml(event, tickets, origin, qrs, input.teams),
+      subject: input.subject ?? invitation?.subject ?? `You're in — ${event.title}`,
+      text: invitation?.text ?? buildText(event, tickets, origin, input.teams),
+      html: invitation?.html ?? buildHtml(event, tickets, origin, qrs, input.teams),
       attachments: attachments.length > 0 ? attachments : undefined,
     },
     {
