@@ -6,6 +6,7 @@ import {
   setTicketEventReconnectWake,
   subscribeToTicketEvents,
 } from "@/features/tickets/ticket-events.server";
+import { describeError } from "@/lib/platform/error-details.server";
 import { log } from "@/lib/platform/logger.server";
 import { withOperationSignal } from "@/lib/platform/operation-context.server";
 import { withPostgresProvider } from "@/lib/platform/postgres-provider-context.server";
@@ -32,7 +33,7 @@ function reconnectLoop(queue: Queue.Queue<void>, reconnect: () => Promise<void>)
         Effect.sync(() => {
           log.warn("events.realtime", "Realtime subscriber reconnect will retry", {
             channel: "ticket",
-            error: String(error),
+            error: describeError(error).message,
           });
           Effect.runSync(Queue.offer(queue, undefined));
         }),
