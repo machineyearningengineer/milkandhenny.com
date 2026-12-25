@@ -31,8 +31,6 @@ const PAGES: Record<InvitationDesign, string> = { letter, film, player, ring, cl
 
 /** Remembers which of the five someone was dealt, so coming back is the same invitation. */
 const DESIGN_COOKIE = "mh-invitation";
-/** Set in the browser when someone asks for the ordinary site. */
-export const SKIP_COOKIE = "mh-site";
 const DESIGN_COOKIE_SECONDS = 60 * 60 * 24 * 60;
 
 type Guest = {
@@ -48,8 +46,6 @@ type Guest = {
 type InvitationConfig = {
   design: InvitationDesign;
   presents: boolean;
-  /** On the homepage only: offer the way past to the ordinary site. */
-  site?: true;
   /** Present when a guest returns from their email: they go straight to the dancing. */
   guest?: Guest;
 };
@@ -119,10 +115,7 @@ async function readGuest(reference: string) {
 }
 
 /** One invitation, ready to play. Null while there is nothing to invite anyone to. */
-export async function invitationDocument(
-  request: Request,
-  inPlaceOfHomepage = false,
-): Promise<Response | null> {
+export async function invitationDocument(request: Request): Promise<Response | null> {
   if (!(await invitationIsOpen())) return null;
   const url = new URL(request.url);
   const reference = url.searchParams.get("ticket");
@@ -137,7 +130,6 @@ export async function invitationDocument(
   const config: InvitationConfig = {
     design,
     presents: isPaymentsConfigured(),
-    ...(inPlaceOfHomepage ? { site: true } : {}),
     ...(returning ? { guest: returning.guest } : {}),
   };
   const page = fill(PAGES[design], {
@@ -156,14 +148,17 @@ export async function invitationDocument(
 
 /**
  * The invitation in place of the homepage, or null for the ordinary one.
+ * Everyone gets it, every time: one early tap on a way past used to hide it for a week.
+ * `/?site=1` is still the ordinary homepage.
  * Any fault here falls through: a broken invitation must not take the site down.
  */
 export async function homepageTakeover(request: Request): Promise<Response | null> {
   try {
-    if (!request.headers.get("accept")?.includes("text/html")) return null;
-    if (new URL(request.url).searchParams.has("site") || cookie(request, SKIP_COOKIE)) return null;
+    // Link previews ask for anything at all, and should show the party too.
+    if (!/text\/html|\*\/\*/.test(request.headers.get("accept") ?? "*/*")) return null;
+    if (new URL(request.url).searchParams.has("site")) return null;
     if (!(await takeoverIsOn())) return null;
-    return await invitationDocument(request, true);
+    return await invitationDocument(request);
   } catch (error) {
     log.error("invitation.takeover", "Falling back to the homepage", {}, error);
     return null;

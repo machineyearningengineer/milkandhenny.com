@@ -277,14 +277,18 @@ describeWithDatabase("invitation (postgres)", () => {
     expect(await eventForWall("' or 1=1")).toBeNull();
   });
 
-  it("takes over the homepage only when switched on, for browsers that did not skip it", async () => {
+  it("takes over the homepage only when switched on, for every browser and link preview", async () => {
     await seed();
     expect(await homepageTakeover(page("/"))).toBeNull();
     await setTakeover(SLUG, true);
     forgetTakeover();
     expect(await homepageTakeover(page("/"))).toBeInstanceOf(Response);
     expect(await homepageTakeover(page("/?site=1"))).toBeNull();
-    expect(await homepageTakeover(page("/", { cookie: "a=b; mh-site=1" }))).toBeNull();
+    // Left behind by a button that is gone: it must not keep hiding the invitation.
+    expect(await homepageTakeover(page("/", { cookie: "a=b; mh-site=1" }))).toBeInstanceOf(
+      Response,
+    );
+    expect(await homepageTakeover(page("/", { accept: "*/*" }))).toBeInstanceOf(Response);
     expect(await homepageTakeover(page("/", { accept: "application/json" }))).toBeNull();
     await seed("draft");
     forgetTakeover();

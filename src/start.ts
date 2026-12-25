@@ -76,7 +76,7 @@ const corsBoundaryMiddleware = createMiddleware().server(async ({ next, pathname
   return next();
 });
 
-/** While the takeover is on, someone's first visit to the homepage is the invitation. */
+/** While the takeover is on, the homepage is the invitation. */
 const invitationMiddleware = createMiddleware().server(async ({ next, pathname, request }) => {
   if (pathname !== "/" || request.method.toUpperCase() !== "GET") return next();
   const { homepageTakeover } = await import("@/features/invitation/document.server");
