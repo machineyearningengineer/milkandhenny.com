@@ -10,10 +10,6 @@ vi.mock("@/lib/platform/redis.server", () => ({
   getRedis: () => null,
   getRedisRestConfig: () => null,
 }));
-vi.mock("@/features/tickets/store.server", async (original) => {
-  const store = await original<typeof import("@/features/tickets/store.server")>();
-  return { ...store, markTicketStatus: vi.fn(store.markTicketStatus) };
-});
 vi.mock("@/features/tickets/email.server", async (original) => {
   const email = await original<typeof import("@/features/tickets/email.server")>();
   return { ...email, sendRefundEmail: vi.fn(email.sendRefundEmail) };
@@ -28,7 +24,6 @@ import { putEvent } from "@/features/events/store.server";
 import { refundTicket } from "@/features/tickets/checkout.server";
 import { sendRefundEmail } from "@/features/tickets/email.server";
 import { beginTicketExchange } from "@/features/tickets/exchange.server";
-import { markTicketStatus } from "@/features/tickets/store.server";
 import { issueTickets } from "@/features/tickets/tickets.server";
 import { query } from "@/lib/platform/postgres.server";
 import { applySchema, closeDatabase, describeWithDatabase, truncateAll } from "../helpers/postgres";
@@ -104,6 +99,23 @@ async function downgrade(ticketId: string) {
     actorType: "purchaser",
     origin: ORIGIN,
   });
+}
+
+/** Make the database refuse to mark any ticket refunded while `run` is going. */
+async function withTicketUpdateFailing(run: () => Promise<void>) {
+  await query(
+    `create function refuse_refunded_ticket() returns trigger language plpgsql as
+     $$ begin raise exception 'connection lost'; end $$`,
+  );
+  try {
+    await query(
+      `create trigger refuse_refunded_ticket before update on tickets
+         for each row when (new.status = 'refunded') execute function refuse_refunded_ticket()`,
+    );
+    await run();
+  } finally {
+    await query(`drop function refuse_refunded_ticket() cascade`);
+  }
 }
 
 async function statuses(ids: string[]) {
@@ -317,14 +329,18 @@ describeWithDatabase("refund attribution (postgres)", () => {
         stripeLedger.next("timed-out");
         await refundTicket({ ticketId: ids[2]!, reason: "admin" });
         const refund = stripeLedger.refunds(PURCHASE)[0]!;
+        const interrupted = () =>
+          expect(refundEvent("refund.created", PURCHASE, refund)).rejects.toThrow(
+            "connection lost",
+          );
         if (step === "the email") {
           vi.mocked(sendRefundEmail).mockRejectedValueOnce(new Error("connection lost"));
+          await interrupted();
         } else {
-          vi.mocked(markTicketStatus).mockRejectedValueOnce(new Error("connection lost"));
+          await withTicketUpdateFailing(interrupted);
+          expect(await allocationStates(ids[2]!)).toEqual(["failed"]);
         }
-        await refundEvent("refund.created", PURCHASE, refund).catch(() => undefined);
         await refundEvent("refund.created", PURCHASE, refund);
-        vi.mocked(markTicketStatus).mockReset();
         expect(await statuses(ids)).toEqual(["valid", "valid", "refunded"]);
         expect(await participantStatus(ids[2]!)).toBe("refunded");
         expect(
@@ -487,6 +503,103 @@ describeWithDatabase("refund attribution (postgres)", () => {
           { status: "cancelled" },
           { status: "completed" },
         ]);
+      });
+    }
+
+    for (const status of ["succeeded", "pending"] as const) {
+      it(`settles an earlier ${status} downgrade refund before refunding the ticket`, async () => {
+        const ids = await seedOrder(2);
+        stripeLedger.next("timed-out");
+        await downgrade(ids[0]!);
+        const refund = stripeLedger.refunds(PURCHASE)[0]!;
+        refund.status = status;
+        expect(await refundTicket({ ticketId: ids[0]!, reason: "admin" })).toMatchObject({
+          ok: false,
+          status: 409,
+          error: expect.stringContaining("Try again"),
+        });
+        if (status === "pending") {
+          expect((await refundTicket({ ticketId: ids[0]!, reason: "admin" })).ok).toBe(false);
+          refund.status = "succeeded";
+          await refundEvent("refund.updated", PURCHASE, refund);
+        }
+        expect((await refundTicket({ ticketId: ids[0]!, reason: "admin" })).ok).toBe(true);
+        expect(stripeLedger.refundedMinor(PURCHASE)).toBe(2000);
+        expect(await statuses(ids)).toEqual(["refunded", "valid"]);
+      });
+    }
+
+    for (const next of ["refund", "downgrade"] as const) {
+      it(`waits for a downgrade reported as pending before another ${next}`, async () => {
+        const ids = await seedOrder(2);
+        stripeLedger.next("timed-out");
+        await downgrade(ids[0]!);
+        const refund = stripeLedger.refunds(PURCHASE)[0]!;
+        refund.status = "pending";
+        await refundEvent("refund.created", PURCHASE, refund);
+        if (next === "refund") {
+          expect((await refundTicket({ ticketId: ids[0]!, reason: "admin" })).ok).toBe(false);
+        } else {
+          expect(await downgrade(ids[0]!)).toMatchObject({ value: { state: "refund_pending" } });
+        }
+        expect(stripeLedger.refundedMinor(PURCHASE)).toBe(1000);
+        refund.status = "succeeded";
+        await refundEvent("refund.updated", PURCHASE, refund);
+        expect((await refundTicket({ ticketId: ids[0]!, reason: "admin" })).ok).toBe(true);
+        expect(stripeLedger.refundedMinor(PURCHASE)).toBe(2000);
+      });
+    }
+
+    it("keeps a downgrade that was confirmed while we were asking about it", async () => {
+      const ids = await seedOrder();
+      stripeLedger.next("timed-out");
+      await downgrade(ids[0]!);
+      const refund = stripeLedger.refunds(PURCHASE)[0]!;
+      stripeModule.listPaymentRefunds.mockImplementationOnce(async () => {
+        await refundEvent("refund.created", PURCHASE, refund);
+        return [{ ...refund }];
+      });
+      expect(await downgrade(ids[0]!)).toMatchObject({ ok: true, value: { state: "completed" } });
+      expect(await query(`select status from ticket_exchanges order by status`)).toEqual([
+        { status: "cancelled" },
+        { status: "completed" },
+      ]);
+    });
+
+    for (const status of ["void", "refunded"] as const) {
+      it(`asks a person when a downgrade is paid after its ticket was ${status}`, async () => {
+        const ids = await seedOrder();
+        stripeLedger.next("pending");
+        await downgrade(ids[0]!);
+        await query(`update tickets set status = $2 where id = $1`, [ids[0], status]);
+        const refund = stripeLedger.refunds(PURCHASE)[0]!;
+        refund.status = "succeeded";
+        await refundEvent("refund.updated", PURCHASE, refund);
+        await refundEvent("refund.updated", PURCHASE, refund);
+        expect(await statuses(ids)).toEqual([status, "valid", "valid"]);
+        expect(await query(`select status from ticket_exchanges`)).toEqual([{ status: "failed" }]);
+        expect(await refundCases()).toBe(1);
+        expect(await refundCaseTitles()).toEqual(["Ticket change needs review"]);
+      });
+    }
+
+    for (const moment of ["after", "during"] as const) {
+      it(`asks a person when an earlier downgrade is confirmed ${moment} a later one`, async () => {
+        const ids = await seedOrder();
+        stripeLedger.next("timed-out");
+        await downgrade(ids[0]!);
+        const earlier = stripeLedger.refunds(PURCHASE)[0]!;
+        const confirm = () => refundEvent("refund.created", PURCHASE, earlier);
+        stripeModule.listPaymentRefunds.mockResolvedValueOnce([]);
+        if (moment === "during") stripeLedger.beforeReply(confirm);
+        expect((await downgrade(ids[0]!)).ok).toBe(moment === "after");
+        await confirm();
+        await confirm();
+        expect(await query(`select status from ticket_exchanges order by status`)).toEqual([
+          { status: "completed" },
+          { status: "failed" },
+        ]);
+        expect(await refundCases()).toBe(1);
       });
     }
 

@@ -37,7 +37,11 @@ import { sendRefundEmail, sendTicketEmail } from "./email.server";
 import { getCheckoutMinimumMinor, isCheckoutTotalSupported } from "./payment-limits";
 import { assessEmailAddress, normaliseEmail } from "@/lib/shared/email-address";
 import { MAX_TICKETS_PER_ORDER, type TicketRecord } from "./types";
-import { cancelAwaitingOrderExchanges, listOrderExchangePayments } from "./exchange.server";
+import {
+  cancelAwaitingOrderExchanges,
+  listOrderExchangePayments,
+  settleEarlierDowngrade,
+} from "./exchange.server";
 import {
   attachCreditReservationToCheckout,
   redeemCreditReservation,
@@ -1334,6 +1338,17 @@ export async function refundTicket(input: {
   }
   const earlier = await settleEarlierTicketRefund(snapshot.id);
   if (earlier) return earlier;
+  const downgrade = await settleEarlierDowngrade(
+    snapshot.id,
+    process.env.APP_BASE_URL?.trim() || process.env.VITE_BASE_URL?.trim() || "",
+  );
+  if (!downgrade.ok) return downgrade;
+  if (downgrade.value)
+    return {
+      ok: false,
+      status: 409,
+      error: "An earlier change to this ticket has just been updated. Try again.",
+    };
   const paymentAllocation = await allocateTicketRefundPayments(snapshot);
   if (!paymentAllocation.ok) return paymentAllocation;
   const requestId = `refundreq_${randomUUID().replaceAll("-", "").slice(0, 24)}`;

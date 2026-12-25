@@ -196,6 +196,29 @@ describeWithDatabase("payment after an event is cancelled (postgres)", () => {
       });
     }
 
+    for (const change of ["refunded", "void", "vip"] as const) {
+      it(`is refunded once when its ticket became ${change} first`, async () => {
+        const [ticket] = await seedTickets(true);
+        await seedPaidUpgrade(ticket!.id, 1000);
+        await query(
+          change === "vip"
+            ? `update tickets set ticket_type_id = $2 where id = $1`
+            : `update tickets set status = $2 where id = $1`,
+          [ticket!.id, change],
+        );
+        const before = await ticketRows();
+        await deliverPaid();
+        await deliverPaid();
+        await deliverRefunds();
+        expect(stripeLedger.refunds(PAYMENT)).toHaveLength(1);
+        expect(stripeLedger.refundedMinor(PAYMENT)).toBe(1000);
+        expect(await ticketRows()).toEqual(before);
+        expect(await query(`select status,error_message from ticket_exchanges`)).toEqual([
+          { status: "cancelled", error_message: expect.stringContaining("is on its way back") },
+        ]);
+      });
+    }
+
     it("asks the provider to retry until the refund goes through", async () => {
       const [ticket] = await seedTickets(true);
       await seedPaidUpgrade(ticket!.id, 1000);
