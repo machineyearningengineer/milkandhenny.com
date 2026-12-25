@@ -6,6 +6,7 @@ import {
   readUnattributedRefunds,
   reconcilePaymentRefunds,
   reopenWonDisputeCheckout,
+  settleUpgradeOnlyOrderRefund,
   updateAllocatedTicketRefund,
   updateCheckoutRefundStatus,
 } from "@/features/tickets/checkout.server";
@@ -152,6 +153,9 @@ export async function handleStripeWebhookEvent(
         break;
       if (paymentIntentId && status === "succeeded" && !allocated) {
         await reconcilePaymentRefunds(paymentIntentId);
+        if (refund.metadata?.refundPurpose === "order_refund" && refund.metadata.orderId) {
+          await settleUpgradeOnlyOrderRefund(refund.metadata.orderId, refund.id);
+        }
       }
       if (status === "failed" && !allocated) {
         const affected = await markRefundFailed(refund.id);

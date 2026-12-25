@@ -276,7 +276,8 @@ async function requiredNamedAdminPermission(
         .clone()
         .json()
         .catch(() => null)) as { action?: unknown } | null;
-      if (body?.action === "refund") return "executeRefunds";
+      if (body?.action === "refund" || body?.action === "retry-cancellation-refunds")
+        return "executeRefunds";
     }
     return request.method === "GET" ? "viewOperations" : "manageTickets";
   }

@@ -1698,14 +1698,47 @@ const REFUND_REVIEW: Record<string, { key: string; title: string; body: string }
 };
 
 /**
+ * Settle an order that was only ever paid for through ticket upgrades.
+ *
+ * Its tickets carry no purchase payment, so a completed refund cannot be
+ * matched to them by payment reference the way a bought order's can.
+ */
+export async function settleUpgradeOnlyOrderRefund(
+  orderId: string,
+  refundId: string,
+): Promise<void> {
+  const tickets = await listTicketsForOrder(orderId);
+  if (tickets.length === 0 || tickets.some((ticket) => ticket.paymentRef)) return;
+  for (const { paymentIntentId } of await listOrderExchangePayments(orderId)) {
+    const [balance, refunds] = await Promise.all([
+      retrievePaymentBalance(paymentIntentId),
+      listPaymentRefunds(paymentIntentId),
+    ]);
+    if (!balance) throw new Error("Could not verify the refunded balance");
+    const returnedMinor = refunds
+      .filter((refund) => refund.status === "succeeded")
+      .reduce((sum, refund) => sum + refund.amountMinor, 0);
+    if (returnedMinor < balance.amountMinor) return;
+  }
+  const updated = await markTicketOrderRefunded(orderId, refundId);
+  const event = updated[0] ? await getEvent(updated[0].eventSlug) : null;
+  if (event) await sendRefundEmail({ event, tickets: updated });
+}
+
+/**
  * Bulk-refund an order for event-cancellation operations.
  *
  * Normal attendee and admin controls use `refundTicket`; this remains a
  * deliberate bulk workflow for cancelling every ticket in an order.
+ *
+ * Stripe replays a saved failure for a repeated idempotency key, so a
+ * deliberate retry passes its own `retryId`. It then refunds only what the
+ * live refund list shows is still owed.
  */
 export async function refundOrder(input: {
   ticketId: string;
   reason: "self-serve" | "admin";
+  retryId?: string;
 }): Promise<SelfRefundResult> {
   const anchor = await queryOne<{
     order_id: string;
@@ -1724,7 +1757,7 @@ export async function refundOrder(input: {
       error: "Only the purchaser ticket can refund this order",
     };
   }
-  if (!anchor.payment_ref) {
+  if (!anchor.payment_ref && (await listOrderExchangePayments(anchor.order_id)).length === 0) {
     return { ok: false, status: 400, error: "This ticket was not paid for" };
   }
 
@@ -1757,9 +1790,11 @@ export async function refundOrder(input: {
   const exchangePayments = await listOrderExchangePayments(anchor.order_id);
   const payments = [
     ...exchangePayments,
-    { exchangeId: "purchase", paymentIntentId: anchor.payment_ref },
+    ...(anchor.payment_ref
+      ? [{ exchangeId: "purchase", paymentIntentId: anchor.payment_ref }]
+      : []),
   ];
-  const refunds: Array<Extract<RefundResult, { ok: true }>> = [];
+  const refunds: Array<Pick<Extract<RefundResult, { ok: true }>, "refundId" | "status">> = [];
   let refundStarted = false;
   const failRefund = async (error: string): Promise<SelfRefundResult> => {
     if (refundStarted) {
@@ -1780,11 +1815,29 @@ export async function refundOrder(input: {
       return failRefund("Could not verify the refundable balance");
     }
     refundStarted ||= balance.amountRefundedMinor > 0;
-    if (balance.remainingMinor === 0) continue;
+    let { remainingMinor } = balance;
+    if (input.retryId) {
+      const listed = await listPaymentRefunds(payment.paymentIntentId).catch(() => null);
+      if (!listed) return failRefund("Could not verify the refundable balance");
+      const standing = listed.filter(
+        (refund) => refund.status !== "failed" && refund.status !== "canceled",
+      );
+      const standingMinor = standing.reduce((sum, refund) => sum + refund.amountMinor, 0);
+      remainingMinor = Math.min(remainingMinor, Math.max(0, balance.amountMinor - standingMinor));
+      refundStarted ||= standing.length > 0;
+      for (const refund of standing) {
+        if (refund.status !== "succeeded") {
+          refunds.push({ refundId: refund.id, status: refund.status });
+        }
+      }
+    }
+    if (remainingMinor === 0) continue;
     const refund = await refundPayment({
       paymentIntentId: payment.paymentIntentId,
-      amountMinor: balance.remainingMinor,
-      reference: `order:${anchor.order_id}:${payment.exchangeId}`,
+      amountMinor: remainingMinor,
+      reference: [`order:${anchor.order_id}:${payment.exchangeId}`, input.retryId]
+        .filter(Boolean)
+        .join(":"),
       metadata: { orderId: anchor.order_id, refundPurpose: "order_refund" },
     });
     if (!refund.ok) return failRefund(refund.error);
