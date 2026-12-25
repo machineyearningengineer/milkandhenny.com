@@ -1,3 +1,4 @@
+import { emitDomainEvent } from "@/features/attendee-operations/notifications.server";
 import {
   cancelUnfulfilledCheckout,
   expireCheckout,
@@ -6,7 +7,6 @@ import {
   readUnattributedRefunds,
   reconcilePaymentRefunds,
   reopenWonDisputeCheckout,
-  settleUpgradeOnlyOrderRefund,
   updateAllocatedTicketRefund,
   updateCheckoutRefundStatus,
 } from "@/features/tickets/checkout.server";
@@ -83,12 +83,12 @@ export async function handleStripeWebhookEvent(
       if (!charge.payment_intent) break;
       // Our own refunds name their ticket or exchange and are settled by their
       // `refund.*` events. This event only applies what those do not explain.
-      const { unattributedMinor } = await readUnattributedRefunds(
+      const refunds = await readUnattributedRefunds(
         charge.payment_intent,
         charge.amount_refunded ?? 0,
       );
       if (
-        unattributedMinor > 0 &&
+        refunds.unattributedMinor > 0 &&
         (await voidExchangePaymentRefund(
           charge.payment_intent,
           charge.metadata?.checkoutReference ?? charge.payment_intent,
@@ -99,19 +99,16 @@ export async function handleStripeWebhookEvent(
         });
         break;
       }
-      const reconciled = await reconcilePaymentRefunds(
-        charge.payment_intent,
-        charge.amount_refunded ?? 0,
-      );
+      const tickets = await reconcilePaymentRefunds(charge.payment_intent, refunds);
       await cancelUnfulfilledCheckout({
         paymentIntentId: charge.payment_intent,
         reference: charge.metadata?.checkoutReference,
-        amountRefundedMinor: Math.max(charge.amount_refunded ?? 0, reconciled.amountRefundedMinor),
+        amountRefundedMinor: refunds.amountRefundedMinor,
       });
       log.info("stripe.webhook", "Refund applied", {
         paymentIntent: charge.payment_intent,
         amountRefunded: charge.amount_refunded,
-        tickets: reconciled.tickets.length,
+        tickets: tickets.length,
       });
       break;
     }
@@ -141,28 +138,42 @@ export async function handleStripeWebhookEvent(
         status,
         refund.metadata?.allocationId,
       );
-      if (
-        await completePendingExchangeRefund(
+      await completePendingExchangeRefund(
+        refund.id,
+        status,
+        origin,
+        refund.metadata?.ticketExchangeId,
+        refund.metadata?.ticketExchangePaymentRef,
+      );
+      if (paymentIntentId && status === "succeeded") await reconcilePaymentRefunds(paymentIntentId);
+      if ((status === "failed" || status === "canceled") && !allocated) {
+        const affected = await markRefundFailed(
           refund.id,
-          status,
-          origin,
-          refund.metadata?.ticketExchangeId,
-          refund.metadata?.ticketExchangePaymentRef,
-        )
-      )
-        break;
-      if (paymentIntentId && status === "succeeded" && !allocated) {
-        await reconcilePaymentRefunds(paymentIntentId);
-        if (refund.metadata?.refundPurpose === "order_refund" && refund.metadata.orderId) {
-          await settleUpgradeOnlyOrderRefund(refund.metadata.orderId, refund.id);
-        }
-      }
-      if (status === "failed" && !allocated) {
-        const affected = await markRefundFailed(refund.id);
+          refund.metadata?.refundPurpose === "order_refund" ? refund.metadata.orderId : undefined,
+        );
         log.error("stripe.webhook", "Refund failed; manual repayment is required", {
           refundId: refund.id,
           paymentIntent: paymentIntentId,
           tickets: affected.length,
+        });
+        await emitDomainEvent({
+          kind: "refund.failed",
+          deduplicationKey: `refund:${refund.id}:failed`,
+          actorType: "system",
+          eventSlug: affected[0]?.eventSlug,
+          entityRefs: {
+            refundId: refund.id,
+            orderId: refund.metadata?.orderId,
+            ticketExchangeId: refund.metadata?.ticketExchangeId,
+          },
+          severity: "critical",
+          admin: {
+            title: "Refund failed",
+            body: `Refund ${refund.id} failed at the payment provider. The buyer needs to be repaid another way.`,
+            deepLink: "/admin?view=operations",
+            category: "refund-failed",
+            createCase: true,
+          },
         });
       }
       break;

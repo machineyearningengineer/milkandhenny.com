@@ -10,6 +10,14 @@ vi.mock("@/lib/platform/redis.server", () => ({
   getRedis: () => null,
   getRedisRestConfig: () => null,
 }));
+vi.mock("@/features/tickets/store.server", async (original) => {
+  const store = await original<typeof import("@/features/tickets/store.server")>();
+  return { ...store, markTicketStatus: vi.fn(store.markTicketStatus) };
+});
+vi.mock("@/features/tickets/email.server", async (original) => {
+  const email = await original<typeof import("@/features/tickets/email.server")>();
+  return { ...email, sendRefundEmail: vi.fn(email.sendRefundEmail) };
+});
 
 import {
   handleStripeWebhookEvent,
@@ -18,11 +26,13 @@ import {
 import { normaliseEventInput } from "@/features/events/events.server";
 import { putEvent } from "@/features/events/store.server";
 import { refundTicket } from "@/features/tickets/checkout.server";
+import { sendRefundEmail } from "@/features/tickets/email.server";
 import { beginTicketExchange } from "@/features/tickets/exchange.server";
+import { markTicketStatus } from "@/features/tickets/store.server";
 import { issueTickets } from "@/features/tickets/tickets.server";
 import { query } from "@/lib/platform/postgres.server";
 import { applySchema, closeDatabase, describeWithDatabase, truncateAll } from "../helpers/postgres";
-import { stripeLedger } from "../helpers/stripe-ledger";
+import { stripeLedger, stripeModule } from "../helpers/stripe-ledger";
 
 const PURCHASE = "pi_purchase";
 const UPGRADE = "pi_upgrade";
@@ -127,6 +137,27 @@ async function refundCases() {
   return rows[0]?.count;
 }
 
+async function refundCaseTitles() {
+  const rows = await query<{ title: string }>(
+    `select title from admin_notifications where category = 'refund-failed' order by created_at,id`,
+  );
+  return rows.map((row) => row.title);
+}
+
+/** An earlier attempt that never seemed to arrive turns up at the provider after all. */
+async function lateRefund(ticketId: string, paymentIntentId = PURCHASE) {
+  const [first] = await query<{ id: string; amount_minor: number }>(
+    `select id,amount_minor from ticket_refund_allocations
+      where ticket_id = $1 and payment_ref = $2 order by created_at,id limit 1`,
+    [ticketId, paymentIntentId],
+  );
+  return stripeLedger.createRefund(paymentIntentId, first!.amount_minor, "succeeded", {
+    ticketId,
+    allocationId: first!.id,
+    refundPurpose: "ticket_refund",
+  });
+}
+
 function deliver(type: string, object: unknown) {
   return handleStripeWebhookEvent({ type, data: { object } } as StripeWebhookEvent, ORIGIN);
 }
@@ -134,7 +165,7 @@ function deliver(type: string, object: unknown) {
 function chargeRefunded(paymentIntentId: string) {
   return deliver("charge.refunded", {
     payment_intent: paymentIntentId,
-    amount_refunded: stripeLedger.refundedMinor(paymentIntentId),
+    amount_refunded: stripeLedger.reportedRefundedMinor(paymentIntentId),
     metadata: {},
   });
 }
@@ -268,16 +299,131 @@ describeWithDatabase("refund attribution (postgres)", () => {
 
     it("raises a case when an earlier attempt also succeeded", async () => {
       const ids = await seedOrder();
-      stripeLedger.next("timed-out");
+      stripeLedger.next("unreachable");
       await refundTicket({ ticketId: ids[0]!, reason: "admin" });
-      const earlier = stripeLedger.refunds(PURCHASE)[0]!;
       expect((await refundTicket({ ticketId: ids[0]!, reason: "admin" })).ok).toBe(true);
+      const earlier = await lateRefund(ids[0]!);
       const before = await refundCases();
       await refundEvent("refund.created", PURCHASE, earlier);
       await refundEvent("refund.created", PURCHASE, earlier);
       await chargeRefunded(PURCHASE);
       expect(await statuses(ids)).toEqual(["refunded", "valid", "valid"]);
       expect(await refundCases()).toBe(before! + 1);
+    });
+
+    for (const step of ["the ticket update", "the email"] as const) {
+      it(`finishes a refund when ${step} was interrupted`, async () => {
+        const ids = await seedOrder();
+        stripeLedger.next("timed-out");
+        await refundTicket({ ticketId: ids[2]!, reason: "admin" });
+        const refund = stripeLedger.refunds(PURCHASE)[0]!;
+        if (step === "the email") {
+          vi.mocked(sendRefundEmail).mockRejectedValueOnce(new Error("connection lost"));
+        } else {
+          vi.mocked(markTicketStatus).mockRejectedValueOnce(new Error("connection lost"));
+        }
+        await refundEvent("refund.created", PURCHASE, refund).catch(() => undefined);
+        await refundEvent("refund.created", PURCHASE, refund);
+        vi.mocked(markTicketStatus).mockReset();
+        expect(await statuses(ids)).toEqual(["valid", "valid", "refunded"]);
+        expect(await participantStatus(ids[2]!)).toBe("refunded");
+        expect(
+          await query(
+            `select count(*)::int as count from attendee_domain_events where kind = 'refund.completed'`,
+          ),
+        ).toEqual([{ count: 1 }]);
+      });
+    }
+
+    for (const status of ["succeeded", "pending"] as const) {
+      it(`uses the earlier refund when it turns out to be ${status}`, async () => {
+        const ids = await seedOrder();
+        stripeLedger.next("timed-out");
+        await refundTicket({ ticketId: ids[0]!, reason: "admin" });
+        const refund = stripeLedger.refunds(PURCHASE)[0]!;
+        refund.status = status;
+        expect(await refundTicket({ ticketId: ids[0]!, reason: "admin" })).toMatchObject({
+          ok: true,
+          value: { state: status },
+        });
+        expect(stripeLedger.refunds(PURCHASE)).toHaveLength(1);
+        expect(await statuses(ids)).toEqual([
+          status === "succeeded" ? "refunded" : "void",
+          "valid",
+          "valid",
+        ]);
+        refund.status = "succeeded";
+        await refundEvent("refund.updated", PURCHASE, refund);
+        expect(await statuses(ids)).toEqual(["refunded", "valid", "valid"]);
+      });
+    }
+
+    it("reports a second refund even when it used another payment", async () => {
+      const ids = await seedOrder();
+      await completeUpgrade(ids[0]!);
+      stripeLedger.next("timed-out");
+      await refundTicket({ ticketId: ids[0]!, reason: "admin" });
+      const earlier = stripeLedger.refunds(UPGRADE)[0]!;
+      stripeModule.listPaymentRefunds.mockResolvedValueOnce([]);
+      expect((await refundTicket({ ticketId: ids[0]!, reason: "admin" })).ok).toBe(true);
+      await refundEvent("refund.created", UPGRADE, earlier);
+      expect(await statuses(ids)).toEqual(["refunded", "valid", "valid"]);
+      expect(await refundCaseTitles()).toContain("Ticket refunded more than once");
+    });
+
+    it("keeps a ticket void when only one of two attempts paid", async () => {
+      const ids = await seedOrder();
+      stripeLedger.next("unreachable", "pending");
+      await refundTicket({ ticketId: ids[0]!, reason: "admin" });
+      await refundTicket({ ticketId: ids[0]!, reason: "admin" });
+      const later = stripeLedger.refunds(PURCHASE)[0]!;
+      await refundEvent("refund.created", PURCHASE, await lateRefund(ids[0]!));
+      later.status = "failed";
+      await refundEvent("refund.failed", PURCHASE, later);
+      expect(await statuses(ids)).toEqual(["void", "valid", "valid"]);
+    });
+
+    for (const change of ["upgraded", "transferred"] as const) {
+      it(`asks a person when the ticket was ${change} before its refund arrived`, async () => {
+        const ids = await seedOrder();
+        stripeLedger.next("unreachable");
+        await refundTicket({ ticketId: ids[0]!, reason: "admin" });
+        if (change === "upgraded") {
+          await completeUpgrade(ids[0]!);
+        } else {
+          await query(
+            `insert into event_people (id,canonical_name) values ('00000000-0000-4000-8000-000000000001','Sender')`,
+          );
+          await query(
+            `insert into ticket_transfers
+               (id,event_slug,ticket_id,sender_person_id,recipient_email,recipient_email_hash,
+                recipient_email_hint,policy_version,status,expires_at,accepted_at)
+             values ('transfer_late','refund-night',$1,'00000000-0000-4000-8000-000000000001','new@example.com',repeat('a',64),
+                     'n•••@example.com',1,'accepted',now() + interval '1 day',now())`,
+            [ids[0]],
+          );
+        }
+        const before = await refundCases();
+        const refund = await lateRefund(ids[0]!);
+        await refundEvent("refund.created", PURCHASE, refund);
+        await refundEvent("refund.created", PURCHASE, refund);
+        expect(await statuses(ids)).toEqual(["void", "valid", "valid"]);
+        expect(await refundCases()).toBe(before! + 1);
+      });
+    }
+
+    it("opens a case and keeps the ticket void when a completed refund later fails", async () => {
+      const ids = await seedOrder();
+      await refundTicket({ ticketId: ids[0]!, reason: "admin" });
+      const refund = stripeLedger.refunds(PURCHASE)[0]!;
+      await refundEvent("refund.created", PURCHASE, refund);
+      refund.status = "failed";
+      await refundEvent("refund.failed", PURCHASE, refund);
+      await refundEvent("refund.updated", PURCHASE, refund);
+      expect(await statuses(ids)).toEqual(["void", "valid", "valid"]);
+      expect(await participantStatus(ids[0]!)).toBe("void");
+      expect(await allocationStates(ids[0]!)).toEqual(["failed"]);
+      expect(await refundCases()).toBe(1);
     });
 
     it("releases the unsent part of a two-payment refund so it can be tried again", async () => {
@@ -316,6 +462,43 @@ describeWithDatabase("refund attribution (postgres)", () => {
              join ticket_exchange_refunds refund on refund.exchange_id = exchange.id`,
         ),
       ).toEqual([{ status: "completed", refund_status: "succeeded" }]);
+    });
+
+    for (const status of ["succeeded", "pending"] as const) {
+      it(`uses an earlier downgrade refund that turns out to be ${status}`, async () => {
+        const ids = await seedOrder();
+        stripeLedger.next("timed-out");
+        expect(await downgrade(ids[0]!)).toMatchObject({ ok: false });
+        const refund = stripeLedger.refunds(PURCHASE)[0]!;
+        refund.status = status;
+        expect(await downgrade(ids[0]!)).toMatchObject({
+          ok: true,
+          value: { state: status === "succeeded" ? "completed" : "refund_pending" },
+        });
+        refund.status = "succeeded";
+        await refundEvent("refund.updated", PURCHASE, refund);
+        expect(stripeLedger.refunds(PURCHASE)).toHaveLength(1);
+        expect(
+          await query(`select ticket_type_id,amount_paid_minor from tickets where id = $1`, [
+            ids[0],
+          ]),
+        ).toEqual([{ ticket_type_id: "early", amount_paid_minor: 1000 }]);
+        expect(await query(`select status from ticket_exchanges order by status`)).toEqual([
+          { status: "cancelled" },
+          { status: "completed" },
+        ]);
+      });
+    }
+
+    it("opens a case when a completed downgrade's refund later fails", async () => {
+      const ids = await seedOrder();
+      await downgrade(ids[0]!);
+      const refund = stripeLedger.refunds(PURCHASE)[0]!;
+      refund.status = "failed";
+      await refundEvent("refund.failed", PURCHASE, refund);
+      await refundEvent("refund.failed", PURCHASE, refund);
+      expect(await refundCases()).toBe(1);
+      expect(await query(`select status from ticket_exchanges`)).toEqual([{ status: "completed" }]);
     });
 
     it("cancels the upgraded ticket when its upgrade is refunded at the provider", async () => {

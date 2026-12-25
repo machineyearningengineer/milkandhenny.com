@@ -753,15 +753,28 @@ export async function markTicketOrderRefunded(
   });
 }
 
-/** Keep failed-refund tickets invalid until staff repays the buyer another way. */
-export async function markRefundFailed(refundRef: string): Promise<TicketRecord[]> {
+/**
+ * Keep failed-refund tickets invalid until staff repays the buyer another way.
+ *
+ * An order refund can cover several payments, so its tickets are found by
+ * `orderId`. A ticket with its own completed refund is not affected.
+ */
+export async function markRefundFailed(
+  refundRef: string,
+  orderId?: string,
+): Promise<TicketRecord[]> {
   return transaction(async (client) => {
     const rows = await client.query<TicketRow>(
       `update tickets
           set status = 'void', refunded_at = null
-        where refund_ref = $1 and status = 'refunded'
+        where status = 'refunded'
+          and (refund_ref = $1
+               or (order_id = $2 and not exists (
+                 select 1 from ticket_refund_allocations allocation
+                  where allocation.ticket_id = tickets.id and allocation.state = 'succeeded'
+               )))
         returning *`,
-      [refundRef],
+      [refundRef, orderId ?? null],
     );
     await client.query(
       `update event_participants set status = 'void', updated_at = now()

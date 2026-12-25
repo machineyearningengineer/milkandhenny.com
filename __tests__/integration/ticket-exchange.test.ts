@@ -14,7 +14,7 @@ vi.mock("@/lib/platform/stripe.server", () => ({
   refundPayment: stripe.refundPayment,
   retrievePaymentBalance: stripe.retrievePaymentBalance,
   retrieveSession: stripe.retrieveSession,
-  listPaymentRefunds: vi.fn(),
+  listPaymentRefunds: vi.fn().mockResolvedValue([]),
   expireCheckoutSession: vi.fn(),
   isPaymentsConfigured: () => true,
 }));

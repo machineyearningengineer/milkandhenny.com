@@ -1,4 +1,4 @@
-import { afterAll, beforeAll, beforeEach, expect, it, vi } from "vitest";
+import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 
 process.env.AUTH_SECRET = "test-secret-value-long-enough-to-pass";
 
@@ -24,7 +24,7 @@ import { putEvent } from "@/features/events/store.server";
 import { issueTickets } from "@/features/tickets/tickets.server";
 import { query } from "@/lib/platform/postgres.server";
 import { applySchema, closeDatabase, describeWithDatabase, truncateAll } from "../helpers/postgres";
-import { stripeLedger } from "../helpers/stripe-ledger";
+import { stripeLedger, stripeModule } from "../helpers/stripe-ledger";
 
 const SLUG = "called-off-night";
 
@@ -88,6 +88,23 @@ async function seedUpgradedFreeOrder(payment = "pi_upgrade") {
   stripeLedger.addPayment(payment, 3000);
 }
 
+/** Two £20 tickets, one of which was later moved to £30 with its own payment. */
+async function seedUpgradedPaidOrder() {
+  const [ticket] = await seedPaidOrder("pi_first");
+  await query(
+    `insert into ticket_exchanges
+       (id,event_slug,order_id,ticket_id,from_ticket_type_id,to_ticket_type_id,actor_type,status,
+        amount_delta_minor,currency,payment_ref,completed_at)
+     values ('tex_paid_upgrade_abcdef',$1,$2,$3,'entry','vip','purchaser','completed',1000,'GBP',
+             'pi_upgrade',now())`,
+    [SLUG, ticket!.orderId, ticket!.id],
+  );
+  await query(`update tickets set ticket_type_id='vip',amount_paid_minor=3000 where id=$1`, [
+    ticket!.id,
+  ]);
+  stripeLedger.addPayment("pi_upgrade", 1000);
+}
+
 async function cancelEvent() {
   await query(`update events set status = 'cancelled' where slug = $1`, [SLUG]);
   return runEventCancellation({
@@ -109,9 +126,9 @@ async function statuses() {
   return rows.map((row) => row.status);
 }
 
-function settle(payment: string) {
+function settle(payment: string, status = "succeeded") {
   const refund = stripeLedger.refunds(payment)[0]!;
-  refund.status = "succeeded";
+  refund.status = status;
   return handleStripeWebhookEvent(
     {
       type: "refund.updated",
@@ -119,6 +136,29 @@ function settle(payment: string) {
     } as unknown as StripeWebhookEvent,
     "https://example.com",
   );
+}
+
+function chargeRefunded(payment: string) {
+  return handleStripeWebhookEvent(
+    {
+      type: "charge.refunded",
+      data: {
+        object: {
+          payment_intent: payment,
+          amount_refunded: stripeLedger.reportedRefundedMinor(payment),
+          metadata: {},
+        },
+      },
+    } as unknown as StripeWebhookEvent,
+    "https://example.com",
+  );
+}
+
+async function openCases() {
+  const [row] = await query<{ count: number }>(
+    `select count(*)::int as count from admin_attention_cases`,
+  );
+  return row!.count;
 }
 
 async function audits(action: string) {
@@ -208,14 +248,118 @@ describeWithDatabase("refunds for a cancelled event (postgres)", () => {
     expect(await statuses()).toEqual(["void", "void"]);
   });
 
-  it("finishes an order whose pending refund later failed", async () => {
-    await seedPaidOrder("pi_first");
-    stripeLedger.next("pending");
+  for (const counted of [true, false]) {
+    describe(`when the provider ${counted ? "still counts" : "drops"} a failed refund from its total`, () => {
+      beforeEach(() => stripeLedger.countFailedRefunds(counted));
+
+      it("reports an order whose pending refund later failed", async () => {
+        const [ticket] = await seedPaidOrder("pi_first");
+        stripeLedger.next("pending");
+        await cancelEvent();
+        await settle("pi_first", "failed");
+        expect(await openCases()).toBe(1);
+        expect(await retry()).toMatchObject({
+          ok: true,
+          value: {
+            refundedOrders: 0,
+            failed: [
+              { orderId: ticket!.orderId, error: expect.stringContaining("earlier refund") },
+            ],
+          },
+        });
+        expect(stripeLedger.refunds("pi_first")).toHaveLength(1);
+        expect(await statuses()).toEqual(["void", "void"]);
+      });
+
+      it("keeps an order open until its upgrade payment is returned too", async () => {
+        await seedUpgradedPaidOrder();
+        stripeLedger.next("pending", "succeeded");
+        await cancelEvent();
+        await chargeRefunded("pi_first");
+        await settle("pi_first");
+        expect(await statuses()).toEqual(["void", "void"]);
+        await settle("pi_upgrade", "failed");
+        await settle("pi_first");
+        expect(await statuses()).toEqual(["void", "void"]);
+        expect(await retry()).toMatchObject({
+          ok: true,
+          value: { orders: 1, refundedOrders: 0, failed: [{ orderId: expect.any(String) }] },
+        });
+        expect(stripeLedger.refunds("pi_upgrade")).toHaveLength(1);
+      });
+
+      it("reopens a refunded order when one of its refunds later fails", async () => {
+        await seedUpgradedPaidOrder();
+        await cancelEvent();
+        expect(await statuses()).toEqual(["refunded", "refunded"]);
+        await settle("pi_upgrade", "failed");
+        expect(await statuses()).toEqual(["void", "void"]);
+        expect(await openCases()).toBe(1);
+        expect(await retry()).toMatchObject({ ok: true, value: { failed: [{}] } });
+      });
+    });
+  }
+
+  it("settles a two-payment order when its last refund completes", async () => {
+    await seedUpgradedPaidOrder();
+    stripeLedger.next("pending", "pending");
     await cancelEvent();
-    stripeLedger.refunds("pi_first")[0]!.status = "failed";
-    expect(await retry()).toMatchObject({ ok: true, value: { refundedOrders: 1 } });
-    expect(stripeLedger.refundedMinor("pi_first")).toBe(4000);
+    await settle("pi_first");
+    await chargeRefunded("pi_first");
+    expect(await statuses()).toEqual(["void", "void"]);
+    await settle("pi_upgrade");
     expect(await statuses()).toEqual(["refunded", "refunded"]);
+  });
+
+  it("returns an upgrade payment left behind by a refund of the purchase", async () => {
+    await seedUpgradedPaidOrder();
+    stripeLedger.createRefund("pi_first", 4000);
+    await chargeRefunded("pi_first");
+    expect(await statuses()).toEqual(["refunded", "refunded"]);
+    stripeLedger.next("unreachable");
+    expect(await cancelEvent()).toMatchObject({ failedOrders: 1 });
+    expect(await retry()).toMatchObject({ ok: true, value: { orders: 1, refundedOrders: 1 } });
+    expect(stripeLedger.refundedMinor("pi_upgrade")).toBe(1000);
+    expect(await retry()).toMatchObject({ ok: true, value: { orders: 0 } });
+  });
+
+  it("carries on when one order throws", async () => {
+    await seedPaidOrder("pi_first");
+    await seedPaidOrder("pi_second");
+    stripeLedger.next("declined", "declined");
+    await cancelEvent();
+    stripeModule.retrievePaymentBalance.mockRejectedValueOnce(new Error("connection reset"));
+    expect(await retry()).toMatchObject({
+      ok: true,
+      value: { orders: 2, refundedOrders: 1, failed: [{ orderId: expect.any(String) }] },
+    });
+  });
+
+  it("opens a new case each time an order fails again", async () => {
+    await seedPaidOrder("pi_first");
+    stripeLedger.next("declined", "declined");
+    await cancelEvent();
+    expect(await openCases()).toBe(1);
+    await retry();
+    expect(await openCases()).toBe(2);
+  });
+
+  it("runs one retry at a time and records it before any money moves", async () => {
+    await seedPaidOrder("pi_first");
+    stripeLedger.next("declined");
+    await cancelEvent();
+    let during: unknown;
+    let started = 0;
+    stripeLedger.beforeReply(async () => {
+      started = await audits("event.cancellation.refunds-retry-started");
+      during = await retry();
+    });
+    expect(await retry()).toMatchObject({ ok: true, value: { refundedOrders: 1 } });
+    expect(during).toMatchObject({ ok: false, status: 409 });
+    expect(started).toBe(1);
+    expect(stripeLedger.refunds("pi_first")).toHaveLength(1);
+    stripeLedger.beforeReply(null);
+    expect(await retry()).toMatchObject({ ok: true, value: { orders: 0 } });
   });
 
   it("keeps reporting an order that has checked in", async () => {

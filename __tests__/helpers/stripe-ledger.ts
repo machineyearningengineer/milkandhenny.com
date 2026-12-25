@@ -32,9 +32,10 @@ type Session = { paymentIntentId: string; [field: string]: unknown };
 
 const payments = new Map<string, { amountMinor: number; refunds: LedgerRefund[] }>();
 const sessions = new Map<string, Session>();
-const savedReplies = new Map<string, RefundReply>();
+const savedReplies = new Map<string, { request: string; reply: RefundReply }>();
 const behaviours: Behaviour[] = [];
 let beforeReply: ((refund: LedgerRefund) => Promise<void>) | null = null;
+let countsFailedRefunds = false;
 let sequence = 0;
 
 function payment(paymentIntentId: string) {
@@ -43,10 +44,21 @@ function payment(paymentIntentId: string) {
   return found;
 }
 
+/** What the buyer is really getting back. */
 function refundedMinor(paymentIntentId: string) {
   return payment(paymentIntentId)
     .refunds.filter((refund) => refund.status !== "failed" && refund.status !== "canceled")
     .reduce((sum, refund) => sum + refund.amountMinor, 0);
+}
+
+/**
+ * The provider's own `amount_refunded`. Its documentation does not say whether
+ * a failed refund still counts, so tests can choose either.
+ */
+function reportedRefundedMinor(paymentIntentId: string) {
+  return countsFailedRefunds
+    ? payment(paymentIntentId).refunds.reduce((sum, refund) => sum + refund.amountMinor, 0)
+    : refundedMinor(paymentIntentId);
 }
 
 function createRefund(
@@ -62,16 +74,22 @@ function createRefund(
 }
 
 const refundPayment = vi.fn(async (input: RefundInput): Promise<RefundReply> => {
-  const saved = savedReplies.get(input.reference);
-  if (saved) return saved;
+  const { reference, ...parameters } = input;
+  const request = JSON.stringify(parameters);
+  const saved = savedReplies.get(reference);
+  if (saved) {
+    return saved.request === request
+      ? saved.reply
+      : { ok: false, error: "This idempotency key was used with different parameters" };
+  }
   const behaviour = behaviours.shift() ?? "succeeded";
   if (behaviour === "unreachable") return { ok: false, error: "Could not reach Stripe" };
   const remaining =
-    payment(input.paymentIntentId).amountMinor - refundedMinor(input.paymentIntentId);
+    payment(input.paymentIntentId).amountMinor - reportedRefundedMinor(input.paymentIntentId);
   const amountMinor = input.amountMinor ?? remaining;
   if (behaviour === "declined" || amountMinor <= 0 || amountMinor > remaining) {
     const reply = { ok: false as const, error: "Stripe declined the refund" };
-    savedReplies.set(input.reference, reply);
+    savedReplies.set(reference, { request, reply });
     return reply;
   }
   const refund = createRefund(
@@ -81,7 +99,7 @@ const refundPayment = vi.fn(async (input: RefundInput): Promise<RefundReply> => 
     input.metadata,
   );
   const reply = { ok: true as const, refundId: refund.id, status: refund.status, amountMinor };
-  savedReplies.set(input.reference, reply);
+  savedReplies.set(reference, { request, reply });
   await beforeReply?.(refund);
   return behaviour === "timed-out" ? { ok: false, error: "Stripe timed out" } : reply;
 });
@@ -91,12 +109,14 @@ export const stripeLedger = {
   refundPayment,
   createRefund,
   refundedMinor,
+  reportedRefundedMinor,
   reset() {
     payments.clear();
     sessions.clear();
     savedReplies.clear();
     behaviours.length = 0;
     beforeReply = null;
+    countsFailedRefunds = false;
     refundPayment.mockClear();
   },
   addPayment(paymentIntentId: string, amountMinor: number) {
@@ -108,6 +128,9 @@ export const stripeLedger = {
   refunds: (paymentIntentId: string) => payment(paymentIntentId).refunds,
   next(...next: Behaviour[]) {
     behaviours.push(...next);
+  },
+  countFailedRefunds(counts: boolean) {
+    countsFailedRefunds = counts;
   },
   /** Run after the provider commits a refund but before our request returns. */
   beforeReply(callback: typeof beforeReply) {
@@ -126,7 +149,7 @@ export const stripeModule = {
   retrieveSession: vi.fn(async (sessionId: string) => {
     const session = sessions.get(sessionId);
     return session
-      ? { ...session, amountRefundedMinor: refundedMinor(session.paymentIntentId) }
+      ? { ...session, amountRefundedMinor: reportedRefundedMinor(session.paymentIntentId) }
       : null;
   }),
   listPaymentRefunds: vi.fn(async (paymentIntentId: string) =>
@@ -134,7 +157,7 @@ export const stripeModule = {
   ),
   retrievePaymentBalance: vi.fn(async (paymentIntentId: string) => {
     const amountMinor = payment(paymentIntentId).amountMinor;
-    const amountRefundedMinor = refundedMinor(paymentIntentId);
+    const amountRefundedMinor = reportedRefundedMinor(paymentIntentId);
     return {
       amountMinor,
       amountRefundedMinor,

@@ -1,10 +1,17 @@
 import { createHash, randomUUID } from "node:crypto";
 
 import { emitDomainEvent } from "@/features/attendee-operations/notifications.server";
-import { refundOrder } from "@/features/tickets/checkout.server";
+import { orderIsRefunded, refundOrder } from "@/features/tickets/checkout.server";
 import type { TicketOpResult } from "@/features/tickets/tickets.server";
 import { sendEmail } from "@/lib/platform/email.server";
-import { query, transaction } from "@/lib/platform/postgres.server";
+import { log } from "@/lib/platform/logger.server";
+import { currentOperationSignal } from "@/lib/platform/operation-context.server";
+import {
+  DatabaseUnavailableError,
+  getPool,
+  query,
+  transaction,
+} from "@/lib/platform/postgres.server";
 import { buildAppUrl } from "@/lib/shared/app-url";
 import { escapeEmailHtml, renderBrandedEmail } from "@/lib/shared/email-design";
 
@@ -61,36 +68,85 @@ async function refundCancelledOrders(
   let pendingOrders = 0;
   const failed: Array<{ orderId: string; error: string }> = [];
   for (const order of orders) {
-    const result = await refundOrder({
-      ticketId: order.ticket_id,
-      reason: "admin",
-      retryId: input.retryId,
-    });
-    if (result.ok) {
-      refundedOrders += 1;
-      if (result.value.state === "pending") pendingOrders += 1;
-    } else {
-      failed.push({ orderId: order.order_id, error: result.error });
-      await emitDomainEvent({
-        kind: "event.cancellation_refund_failed",
-        deduplicationKey: `event-cancellation:${input.eventSlug}:order:${order.order_id}:refund-failed`,
-        actorType: "system",
-        actorId: input.actorId,
-        eventSlug: input.eventSlug,
-        entityRefs: { orderId: order.order_id, ticketId: order.ticket_id },
-        severity: "critical",
-        admin: {
-          title: "Cancellation refund failed",
-          body: `Order ${order.order_id} could not be refunded automatically and needs manual review.`,
-          deepLink: `/admin?view=operations&event=${encodeURIComponent(input.eventSlug)}`,
-          category: "event-cancellation-refund-failed",
-          createCase: true,
-        },
+    currentOperationSignal()?.throwIfAborted();
+    try {
+      if (input.retryId && (await orderIsRefunded(order.order_id))) continue;
+      const result = await refundOrder({
+        ticketId: order.ticket_id,
+        reason: "admin",
+        retryId: input.retryId,
       });
+      if (result.ok) {
+        refundedOrders += 1;
+        if (result.value.state === "pending") pendingOrders += 1;
+        continue;
+      }
+      failed.push({ orderId: order.order_id, error: result.error });
+    } catch (error) {
+      log.error("events.cancellation", "Order refund threw", { orderId: order.order_id }, error);
+      failed.push({ orderId: order.order_id, error: "The refund could not be checked" });
     }
+    const attempt = input.retryId ? `:${input.retryId}` : "";
+    await emitDomainEvent({
+      kind: "event.cancellation_refund_failed",
+      deduplicationKey: `event-cancellation:${input.eventSlug}:order:${order.order_id}:refund-failed${attempt}`,
+      actorType: "system",
+      actorId: input.actorId,
+      eventSlug: input.eventSlug,
+      entityRefs: { orderId: order.order_id, ticketId: order.ticket_id },
+      severity: "critical",
+      admin: {
+        title: "Cancellation refund failed",
+        body: `Order ${order.order_id} could not be refunded automatically and needs manual review.`,
+        deepLink: `/admin?view=operations&event=${encodeURIComponent(input.eventSlug)}`,
+        category: "event-cancellation-refund-failed",
+        createCase: true,
+      },
+    }).catch((error: unknown) =>
+      log.error(
+        "events.cancellation",
+        "Refund case not opened",
+        { orderId: order.order_id },
+        error,
+      ),
+    );
   }
   return { refundedOrders, pendingOrders, failed };
 }
+
+/**
+ * Let one refund run at a time move an event's money. Resolves to null while
+ * another run holds the event.
+ */
+async function withRefundRun<T>(eventSlug: string, run: () => Promise<T>): Promise<T | null> {
+  const pool = getPool();
+  if (!pool) throw new DatabaseUnavailableError();
+  const client = await pool.connect();
+  const onError = (error: Error) =>
+    log.error("events.cancellation", "Refund run connection lost", { eventSlug }, error);
+  client.on("error", onError);
+  const key = [`event-refunds:${eventSlug}`];
+  let discard = false;
+  try {
+    const { rows } = await client.query<{ held: boolean }>(
+      `select pg_try_advisory_lock(hashtextextended($1,0)) as held`,
+      key,
+    );
+    if (!rows[0]?.held) return null;
+    try {
+      return await run();
+    } finally {
+      await client
+        .query(`select pg_advisory_unlock(hashtextextended($1,0))`, key)
+        .catch(() => (discard = true));
+    }
+  } finally {
+    client.off("error", onError);
+    client.release(discard);
+  }
+}
+
+const REFUNDS_RUNNING = "Refunds for this event are already running";
 
 export type CancellationRefundRetryResult = {
   orders: number;
@@ -118,42 +174,57 @@ export async function retryCancellationRefunds(input: {
   if (event.status !== "cancelled")
     return { ok: false, status: 409, error: "This event has not been cancelled" };
 
-  const unsettled = await query<{ order_id: string }>(
-    `select distinct order_id from tickets where event_slug = $1 and status <> 'refunded'`,
-    [input.eventSlug],
-  );
-  const unsettledIds = new Set(unsettled.map((row) => row.order_id));
-  const orders = (await listPaidOrders(input.eventSlug)).filter((order) =>
-    unsettledIds.has(order.order_id),
-  );
   const retryId = randomUUID();
-  const outcome = await refundCancelledOrders(orders, { ...input, retryId });
-  const value = {
-    orders: orders.length,
-    refundedOrders: outcome.refundedOrders - outcome.pendingOrders,
-    pendingOrders: outcome.pendingOrders,
-    failed: outcome.failed,
-  };
-  await query(
-    `insert into attendee_operations_audit_events
-       (action,actor_type,actor_id,event_slug,entity_type,entity_id,before_state,after_state,
-        reason,affected_count,correlation_id)
-     values ('event.cancellation.refunds-retried',$1,$2,$3,'event',$3,
-             '{"status":"cancelled"}'::jsonb,$4::jsonb,'Retry cancellation refunds',$5,$6)`,
-    [
-      input.actorType,
-      input.actorId,
-      input.eventSlug,
-      JSON.stringify({
-        refundedOrders: value.refundedOrders,
-        pendingOrders: value.pendingOrders,
-        failedOrders: value.failed.length,
-      }),
-      orders.length,
-      retryId,
-    ],
-  );
-  return { ok: true, value };
+  const audit = (action: string, state: object, affected: number) =>
+    query(
+      `insert into attendee_operations_audit_events
+         (action,actor_type,actor_id,event_slug,entity_type,entity_id,before_state,after_state,
+          reason,affected_count,correlation_id)
+       values ($1,$2,$3,$4,'event',$4,
+               '{"status":"cancelled"}'::jsonb,$5::jsonb,'Retry cancellation refunds',$6,$7)`,
+      [
+        action,
+        input.actorType,
+        input.actorId,
+        input.eventSlug,
+        JSON.stringify(state),
+        affected,
+        retryId,
+      ],
+    );
+  const value = await withRefundRun(input.eventSlug, async () => {
+    // Money can still be held for an order whose tickets all say refunded, so
+    // every paid order is checked, the visibly unfinished ones first.
+    const unfinished = await query<{ order_id: string }>(
+      `select distinct order_id from tickets where event_slug = $1 and status <> 'refunded'`,
+      [input.eventSlug],
+    );
+    const first = new Set(unfinished.map((row) => row.order_id));
+    const paid = await listPaidOrders(input.eventSlug);
+    const orders = [
+      ...paid.filter((order) => first.has(order.order_id)),
+      ...paid.filter((order) => !first.has(order.order_id)),
+    ];
+    await audit("event.cancellation.refunds-retry-started", {}, orders.length);
+    const outcome = await refundCancelledOrders(orders, { ...input, retryId });
+    const result = {
+      orders: outcome.refundedOrders + outcome.failed.length,
+      refundedOrders: outcome.refundedOrders - outcome.pendingOrders,
+      pendingOrders: outcome.pendingOrders,
+      failed: outcome.failed,
+    };
+    await audit(
+      "event.cancellation.refunds-retried",
+      {
+        refundedOrders: result.refundedOrders,
+        pendingOrders: result.pendingOrders,
+        failedOrders: result.failed.length,
+      },
+      result.orders,
+    );
+    return result;
+  });
+  return value ? { ok: true, value } : { ok: false, status: 409, error: REFUNDS_RUNNING };
 }
 
 export async function runEventCancellation(input: {
@@ -235,7 +306,9 @@ export async function runEventCancellation(input: {
     }
   });
 
-  const { refundedOrders, failed } = await refundCancelledOrders(orders, input);
+  const refunded = await withRefundRun(input.eventSlug, () => refundCancelledOrders(orders, input));
+  if (!refunded) throw new Error(REFUNDS_RUNNING);
+  const { refundedOrders, failed } = refunded;
   const failedOrders = failed.length;
 
   const voidedComplimentaryTickets = await transaction(async (client) => {

@@ -20,7 +20,7 @@ import { putEvent } from "@/features/events/store.server";
 import { resolveCheckoutOutcome } from "@/features/tickets/checkout.server";
 import { resolveTicketExchangeOutcome } from "@/features/tickets/exchange.server";
 import { issueTickets } from "@/features/tickets/tickets.server";
-import { query } from "@/lib/platform/postgres.server";
+import { query, transaction } from "@/lib/platform/postgres.server";
 import { applySchema, closeDatabase, describeWithDatabase, truncateAll } from "../helpers/postgres";
 import { stripeLedger } from "../helpers/stripe-ledger";
 
@@ -204,6 +204,27 @@ describeWithDatabase("payment after an event is cancelled (postgres)", () => {
       await expect(deliverPaid()).rejects.toThrow();
       await deliverPaid();
       expect(stripeLedger.refundedMinor(PAYMENT)).toBe(1000);
+    });
+
+    it("waits for the ticket before it takes the event", async () => {
+      const [ticket] = await seedTickets(true);
+      await seedPaidUpgrade(ticket!.id, 1000);
+      let upgrade: Promise<void> | undefined;
+      // Starting another change holds the ticket and then asks for the event.
+      await transaction(async (client) => {
+        await client.query(`select 1 from tickets where id = $1 for update`, [ticket!.id]);
+        upgrade = deliverPaid();
+        upgrade.catch(() => undefined);
+        await vi.waitFor(async () => {
+          const [waiting] = await query<{ count: number }>(
+            `select count(*)::int as count from pg_locks where not granted`,
+          );
+          expect(waiting!.count).toBeGreaterThan(0);
+        });
+        await client.query(`select 1 from events where slug = $1 for update nowait`, [SLUG]);
+      });
+      await upgrade;
+      expect((await ticketRows()).map((row) => row.ticket_type_id)).toContain("vip");
     });
 
     it("still completes while the event is going ahead", async () => {

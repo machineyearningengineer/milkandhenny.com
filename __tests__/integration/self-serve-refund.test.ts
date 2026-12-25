@@ -49,6 +49,7 @@ import {
 import {
   acceptRefundConsent,
   acceptTicketAction,
+  requestTicketAssignment,
   requestTicketTransfer,
 } from "@/features/attendee-operations/ticket-operations.server";
 import { normaliseEventInput } from "@/features/events/events.server";
@@ -215,6 +216,28 @@ describeWithDatabase("self-serve ticket refunds (postgres)", () => {
     });
     expect(await returnRequests()).toEqual(["refunded"]);
     expect(await statuses([id, otherId])).toEqual(["refunded", "valid"]);
+  });
+
+  it("does not refund a ticket somebody else claimed from the purchaser", async () => {
+    const { id, otherId } = await seed();
+    const requested = await requestTicketAssignment({
+      ticketId: otherId,
+      purchaserPersonId: BUYER,
+      recipientEmail: "guest@example.com",
+      origin: "https://example.com",
+    });
+    if (!requested.ok) throw new Error(requested.error);
+    const accepted = await acceptTicketAction(latestActionToken());
+    if (!accepted.ok) throw new Error(accepted.error);
+    browser.personId = BUYER;
+    for (const ticketId of [otherId, accepted.value.publicTicketId]) {
+      expect(await refundOwnTicketFn({ data: { ticketId } })).toEqual({
+        ok: false,
+        error: expect.stringContaining("claimed by someone else"),
+      });
+    }
+    expect(stripeLedger.refundedMinor(PAYMENT)).toBe(0);
+    expect(await statuses([id, otherId])).toEqual(["valid", "valid"]);
   });
 
   for (const problem of ["is refused", "throws"] as const) {

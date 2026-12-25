@@ -9,6 +9,7 @@ import { query, queryOne, transaction } from "@/lib/platform/postgres.server";
 import {
   createCheckoutSession,
   expireCheckoutSession,
+  listPaymentRefunds,
   refundPayment,
   retrievePaymentBalance,
   retrieveSession,
@@ -481,6 +482,92 @@ async function allocateExchangeRefunds(
   return { ok: true, value: allocations };
 }
 
+/**
+ * A downgrade we recorded as failed may have been refunded without the reply
+ * reaching us. Finish that change instead of sending the money again.
+ */
+async function resumeEarlierDowngrade(
+  exchange: ExchangeRow,
+  origin: string,
+): Promise<BeginTicketExchangeResult | null> {
+  const unanswered = await query<{ exchange_id: string; payment_ref: string }>(
+    `select refund.exchange_id, refund.payment_ref
+       from ticket_exchange_refunds refund
+       join ticket_exchanges earlier on earlier.id = refund.exchange_id
+      where earlier.ticket_id = $1 and earlier.from_ticket_type_id = $2
+        and earlier.status = 'failed'
+        and refund.status = 'failed' and refund.refund_ref is null
+      order by earlier.created_at`,
+    [exchange.ticket_id, exchange.from_ticket_type_id],
+  );
+  for (const { exchange_id: earlierId, payment_ref: paymentRef } of unanswered) {
+    const refunds = await listPaymentRefunds(paymentRef).catch(() => null);
+    if (!refunds) {
+      const error = "Could not verify the refundable balance";
+      await query(
+        `update ticket_exchanges set status = 'failed', error_message = $2, updated_at = now() where id = $1`,
+        [exchange.id, error],
+      );
+      return { ok: false, status: 502, error };
+    }
+    const sent = refunds.find(
+      (refund) =>
+        refund.metadata.ticketExchangeId === earlierId &&
+        refund.status !== "failed" &&
+        refund.status !== "canceled",
+    );
+    if (!sent) continue;
+    await transaction(async (client) => {
+      await client.query(
+        `update ticket_exchanges set status = 'cancelled', updated_at = now() where id = $1`,
+        [exchange.id],
+      );
+      await client.query(
+        `update ticket_exchanges
+            set status = 'refund_pending', error_message = null, updated_at = now()
+          where id = $1`,
+        [earlierId],
+      );
+    });
+    await completePendingExchangeRefund(sent.id, sent.status, origin, earlierId, paymentRef);
+    const rows = await query<{ status: string }>(
+      `select status from ticket_exchange_refunds where exchange_id = $1`,
+      [earlierId],
+    );
+    if (rows.some((row) => row.status !== "succeeded" && row.status !== "pending")) {
+      return {
+        ok: false,
+        status: 502,
+        error: "Part of an earlier refund succeeded. Message us and we'll complete it.",
+      };
+    }
+    if (rows.some((row) => row.status === "pending")) {
+      return {
+        ok: true,
+        value: {
+          state: "refund_pending",
+          exchangeId: earlierId,
+          message:
+            "Your earlier ticket change will complete as soon as Stripe confirms the partial refund.",
+        },
+      };
+    }
+    const earlier = await queryOne<ExchangeRow>(`select * from ticket_exchanges where id = $1`, [
+      earlierId,
+    ]);
+    return {
+      ok: true,
+      value: {
+        state: "completed",
+        exchangeId: earlierId,
+        emailQueued: earlier ? await sendConfirmation(earlier, origin) : false,
+        message: "Your earlier ticket change went through.",
+      },
+    };
+  }
+  return null;
+}
+
 export async function beginTicketExchange(input: {
   managerTicketId?: string;
   ticketId: string;
@@ -510,6 +597,8 @@ export async function beginTicketExchange(input: {
   }
 
   if (exchange.amount_delta_minor < 0) {
+    const earlier = await resumeEarlierDowngrade(exchange, input.origin);
+    if (earlier) return earlier;
     const allocated = await allocateExchangeRefunds(exchange, ticket.payment_ref);
     if (!allocated.ok) {
       await query(
@@ -531,52 +620,43 @@ export async function beginTicketExchange(input: {
           refundPurpose: "ticket_exchange",
         },
       });
-      if (!refund.ok || refund.status === "failed" || refund.status === "canceled") {
-        const message = refundStarted
-          ? "Part of the refund succeeded, but Stripe could not finish it. Message us and we'll complete it."
-          : refund.ok
-            ? "Stripe could not process the partial refund"
-            : refund.error;
-        const failed = await transaction(async (client) => {
-          const changed = await client.query(
-            `update ticket_exchange_refunds
-                set status = 'failed', updated_at = now()
-              where exchange_id = $1 and payment_ref = $2 and status in ('processing', 'failed')`,
-            [exchange.id, allocation.paymentIntentId],
-          );
-          // The webhook already confirmed this refund, so the lost or failed
-          // response we are holding is not the result.
-          if (!changed.rowCount) return false;
+      const paid = refund.ok && refund.status !== "failed" && refund.status !== "canceled";
+      const message = refundStarted
+        ? "Part of the refund succeeded, but Stripe could not finish it. Message us and we'll complete it."
+        : refund.ok
+          ? "Stripe could not process the partial refund"
+          : refund.error;
+      const standing = await transaction(async (client) => {
+        // The webhook may already have settled this refund, and then its
+        // result stands over a lost or failed response.
+        await client.query(
+          `update ticket_exchange_refunds
+              set status = $3, refund_ref = coalesce($4, refund_ref), updated_at = now()
+            where exchange_id = $1 and payment_ref = $2 and status = 'processing'`,
+          [
+            exchange.id,
+            allocation.paymentIntentId,
+            !paid ? "failed" : refund.status === "succeeded" ? "succeeded" : "pending",
+            refund.ok ? refund.refundId : null,
+          ],
+        );
+        const { rows } = await client.query<{ status: string }>(
+          `select status from ticket_exchange_refunds where exchange_id = $1 and payment_ref = $2`,
+          [exchange.id, allocation.paymentIntentId],
+        );
+        if (rows[0]?.status === "failed") {
           await client.query(
             `update ticket_exchanges
                 set status = $3, error_message = $2, updated_at = now()
               where id = $1`,
             [exchange.id, message, refundStarted ? "refund_pending" : "failed"],
           );
-          return true;
-        });
-        if (failed) return { ok: false, status: 502, error: message };
-        refundStarted = true;
-        const settled = await queryOne<{ status: string }>(
-          `select status from ticket_exchange_refunds where exchange_id = $1 and payment_ref = $2`,
-          [exchange.id, allocation.paymentIntentId],
-        );
-        pending ||= settled?.status !== "succeeded";
-        continue;
-      }
-      const refundStatus = refund.status === "succeeded" ? "succeeded" : "pending";
+        }
+        return rows[0]?.status;
+      });
+      if (standing === "failed") return { ok: false, status: 502, error: message };
       refundStarted = true;
-      await query(
-        `update ticket_exchange_refunds
-            set refund_ref = $3, status = $4, updated_at = now()
-          where exchange_id = $1 and payment_ref = $2 and status = 'processing'`,
-        [exchange.id, allocation.paymentIntentId, refund.refundId, refundStatus],
-      );
-      const settled = await queryOne<{ status: string }>(
-        `select status from ticket_exchange_refunds where exchange_id = $1 and payment_ref = $2`,
-        [exchange.id, allocation.paymentIntentId],
-      );
-      pending ||= settled?.status !== "succeeded";
+      pending ||= standing !== "succeeded";
     }
     if (pending) {
       await query(
@@ -739,7 +819,9 @@ export async function fulfilTicketExchangeCheckout(
 
   const claimed = await transaction(async (client) => {
     // Cancelling the event takes this lock too, so the change either completes
-    // before the cancellation refunds the order or does not happen at all.
+    // before the cancellation refunds the order or does not happen at all. The
+    // ticket comes first, in the same order as a new change reserves them.
+    await client.query(`select 1 from tickets where id = $1 for update`, [exchange.ticket_id]);
     const event = await client.query<{ status: string }>(
       `select status from events where slug = $1 for update`,
       [exchange.event_slug],
@@ -877,7 +959,7 @@ export async function completePendingExchangeRefund(
       await client.query(
         `update ticket_exchanges
             set status = $2, error_message = $3, updated_at = now()
-          where id = $1`,
+          where id = $1 and status <> 'completed'`,
         [
           exchange.id,
           partiallyRefunded ? "refund_pending" : "failed",
