@@ -10,7 +10,12 @@ import { useVisibilityReconciler } from "@/hooks/useVisibilityReconciler";
 import { eventIcsPath, ticketIcsPath } from "@/features/events/routes";
 import { AddressLink } from "@/features/events/ui/AddressLink";
 import { ThreeWordHint } from "@/features/events/ui/ThreeWordHint";
-import { formatEventDate, formatEventTime, formatMoney } from "@/features/events/types";
+import {
+  formatEventDate,
+  formatEventHours,
+  formatEventTime,
+  formatMoney,
+} from "@/features/events/types";
 import type { TicketStatus } from "../types";
 import {
   getCheckoutOutcomeFn,
@@ -726,12 +731,7 @@ export function PurchaseCompletePage({
           <dd className="font-serif text-sm text-foreground leading-relaxed">
             {formatEventDate(event.startsAt, event.timezone)}
             <br />
-            <span className="theme-subtle">
-              {event.doorsAt ? `Doors ${formatEventTime(event.doorsAt, event.timezone)}` : ""}
-              {event.lastEntryAt
-                ? ` · last entry ${formatEventTime(event.lastEntryAt, event.timezone)}`
-                : ""}
-            </span>
+            <span className="theme-subtle">{formatEventHours(event)}</span>
           </dd>
         </div>
 

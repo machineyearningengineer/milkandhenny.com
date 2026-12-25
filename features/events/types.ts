@@ -361,3 +361,14 @@ export function formatEventTime(iso: string, timezone: string): string {
     return date.toISOString();
   }
 }
+
+/** "Doors 21:30 · last entry 0:30", or the event's own hours when nobody set a doors time. */
+export function formatEventHours(
+  event: Pick<EventRecord, "startsAt" | "endsAt" | "doorsAt" | "lastEntryAt" | "timezone">,
+): string {
+  const time = (iso: string) => formatEventTime(iso, event.timezone);
+  const hours = event.doorsAt
+    ? `Doors ${time(event.doorsAt)}`
+    : [event.startsAt, event.endsAt].flatMap((iso) => (iso ? [time(iso)] : [])).join(" – ");
+  return event.lastEntryAt ? `${hours} · last entry ${time(event.lastEntryAt)}` : hours;
+}

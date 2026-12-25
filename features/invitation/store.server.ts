@@ -287,6 +287,15 @@ export function replyForTicket(ticketId: string): Promise<SavedReply | null> {
   );
 }
 
+/** Which invitation each ticket was signed on, by ticket id. */
+export async function designsByTicket(eventSlug: string): Promise<Map<string, InvitationDesign>> {
+  const rows = await query<{ ticket_id: string; design: InvitationDesign }>(
+    "select ticket_id, design from invitation_replies where event_slug = $1",
+    [eventSlug],
+  );
+  return new Map(rows.map((row) => [row.ticket_id, row.design]));
+}
+
 /** Only live tickets reach the wall. A cancelled guest's signature goes with their ticket. */
 export async function listWall(eventSlug: string): Promise<WallSignature[]> {
   const rows = await query<{

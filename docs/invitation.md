@@ -19,6 +19,20 @@ work as they do for any event.
 The date, city and dress code are written into the drawings and pages. Changing the event does not
 change them.
 
+**While the date might move**, `DATE_MIGHT_CHANGE` in `features/invitation/types.ts` adds "(date might
+change)" to the emails, ticket and event page. The five invitations say it in their own words:
+search for "might change" in `features/invitation/pages/` and `public/invitation/` and take both out
+together. "I'll tell you where once it's confirmed" leaves the emails when the event has a venue or
+an address.
+
+## Emails before and after the night
+
+**admin → events → messages → prepare event plan** makes three for this event, drawn like the invitation
+each guest opened: a week before (Friday noon), on the day (2pm), and two days after, only to people
+who were scanned in. They are drafts until the plan is scheduled. Create the plan once the date and
+venue are set, because the send times come from the event's date. The photos are on the guest's
+ticket, so open the shared album before the last one goes.
+
 ## Who gets in
 
 | On the invitation tab                | The guest gets                                          |

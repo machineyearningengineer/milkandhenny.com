@@ -3,10 +3,17 @@ import { log } from "@/lib/platform/logger.server";
 import { isPaymentsConfigured } from "@/lib/platform/stripe.server";
 import { buildAppUrl } from "@/lib/shared/app-url";
 import { escapeEmailHtml as escapeHtml } from "@/lib/shared/email-design";
+import {
+  extractCommunicationLinks,
+  inlineHtml,
+  plainTextBody,
+  resolveCommunicationTokens,
+} from "@/features/communications/email.server";
+import { mapSearchQuery, mapSearchUrl } from "@/features/events/maps";
 import { formatEventDateTime, type EventRecord } from "@/features/events/types";
 import { renderSignaturePng } from "./signature-image.server";
 import type { SavedReply } from "./store.server";
-import { firstName, INVITATION_PATH, PRESENT_PATH, type InvitationDesign } from "./types";
+import { dateNote, firstName, INVITATION_PATH, PRESENT_PATH, type InvitationDesign } from "./types";
 import { whatsappGroupUrl } from "./whatsapp.server";
 
 const MONO = "ui-monospace,'SF Mono',Menlo,Consolas,'Courier New',monospace";
@@ -43,7 +50,21 @@ function look(
   return { page, text, quiet, button, buttonText, ink, font };
 }
 
-/** "Friday 22 January, London" in the event's own timezone. */
+/** "10pm", or "10:30pm" when it isn't on the hour. */
+function hour(iso: string, timeZone: string): string {
+  return new Intl.DateTimeFormat("en-GB", {
+    hour: "numeric",
+    minute: "2-digit",
+    hour12: true,
+    timeZone,
+  })
+    .format(new Date(iso))
+    .replace(":00", "")
+    .replace(/\s/g, "")
+    .toLowerCase();
+}
+
+/** "Friday 22 January, 10pm to 3am, London" in the event's own timezone. */
 export function invitationDateLine(event: EventRecord): string {
   const day = new Intl.DateTimeFormat("en-GB", {
     weekday: "long",
@@ -53,9 +74,16 @@ export function invitationDateLine(event: EventRecord): string {
   })
     .format(new Date(event.startsAt))
     .replace(",", "");
-  return event.area ? `${day}, ${event.area}` : day;
+  const hours = [event.startsAt, event.endsAt]
+    .flatMap((iso) => (iso ? [hour(iso, event.timezone)] : []))
+    .join(" to ");
+  // The address already says which city.
+  return [day + dateNote(event.slug), hours, event.address ? "" : event.area]
+    .filter(Boolean)
+    .join(", ");
 }
 
+const PLACE_TO_COME = "I'll tell you where once it's confirmed.";
 const WHATSAPP_LINE = "Anything you need to know, I'll say it in there.";
 
 const row = (html: string, padding = "0 28px") =>
@@ -145,6 +173,7 @@ export async function renderInvitationTicketEmail(input: {
     `<a href="${escapeHtml(url)}" style="color:${l.text};text-decoration:underline;white-space:nowrap">${label}</a>`;
 
   const where = [
+    event.venueName || event.address ? null : PLACE_TO_COME,
     event.doorsAt ? `Doors ${formatEventDateTime(event.doorsAt, event.timezone)}` : null,
     event.lastEntryAt
       ? `Last entry ${formatEventDateTime(event.lastEntryAt, event.timezone)}`
@@ -240,6 +269,7 @@ export function renderStandingEmail(input: {
       subject: `I've got you down, ${name}.`,
       lines: [
         "I'll let you know when I accept your RSVP. The room only holds so many, so I'm going through the list myself.",
+        ...(input.event.venueName || input.event.address ? [] : [PLACE_TO_COME]),
       ],
       foot: "Need to know sooner? Reply to this.",
     },
@@ -320,4 +350,123 @@ export function renderPlusOneEmail(input: {
     "milk & henny",
   ].join("\n");
   return { subject, text, html };
+}
+
+const TICKET_BUTTON = "[Open your ticket]({{links.ticket}})";
+
+/** What guests hear between their ticket and the photos. Days count from the party; hours are local. */
+export const GUEST_EMAILS = [
+  {
+    stageKey: "week-before",
+    label: "The week before",
+    day: -7,
+    hour: 12,
+    lateJoinHours: 12,
+    subject: "It's next Friday, {{recipient.first}}.",
+    body: `{{event.when}}
+{{event.place}}
+
+If you can't come any more, reply and tell me, so I can give your place to someone else.
+
+Don't send the address around. If your friend isn't on the list, they're not getting in.
+
+You've got a week to find something shiny. Earrings don't count.
+
+${TICKET_BUTTON}
+
+Abel`,
+  },
+  {
+    stageKey: "tonight",
+    label: "On the day",
+    day: 0,
+    hour: 14,
+    lateJoinHours: 6,
+    subject: "It's tonight, {{recipient.first}}.",
+    body: `{{event.when}}
+{{event.place}}
+
+Have your ticket open before you get to the door. A screenshot is fine.
+
+One shiny piece, and be ready to dance. If you come with no shine, you're going home.
+
+${TICKET_BUTTON}
+
+See you later,
+Abel`,
+  },
+  {
+    stageKey: "after",
+    label: "After, to people who came",
+    day: 2,
+    hour: 12,
+    lateJoinHours: 12,
+    subject: "You actually danced, {{recipient.first}}.",
+    body: `Thank you for coming to my birthday.
+
+The photos are with your ticket. If you took any, put yours in too, even the bad ones.
+
+[See the photos]({{links.ticket}})
+
+Abel`,
+  },
+] as const;
+
+/** An editable email to a guest, in the clothes of the invitation they opened. */
+export function renderGuestEmail(input: {
+  event: EventRecord;
+  design: InvitationDesign;
+  subject: string;
+  body: string;
+  recipientName: string;
+  ticketUrl: string;
+  origin: string;
+}): { subject: string; text: string; html: string } {
+  const { event, origin } = input;
+  const l = LOOKS[input.design];
+  const address = mapSearchQuery({ address: event.address });
+  const own: Record<string, string> = {
+    "{{recipient.first}}": firstName(input.recipientName) || "you",
+    "{{links.ticket}}": input.ticketUrl,
+    "{{event.when}}": invitationDateLine(event),
+    "{{event.place}}": [
+      event.venueName ? `**${event.venueName}**` : "",
+      address ? `[${address}](${mapSearchUrl("google", address)})` : "",
+    ]
+      .filter(Boolean)
+      .join("\n"),
+  };
+  const fill = (value: string) =>
+    resolveCommunicationTokens(
+      value.replace(/\{\{[A-Za-z.]+\}\}/g, (token) => own[token] ?? token),
+      { event, recipientName: input.recipientName },
+      origin,
+    );
+  const subject = fill(input.subject);
+  const blocks = fill(input.body.replaceAll("\r\n", "\n"))
+    .split(/\n\s*\n/)
+    .map((block) => block.trim())
+    .filter(Boolean);
+  const html = shell(l, subject, plainTextBody(blocks[0] ?? "").replaceAll("\n", ". "), [
+    picture(origin, input.design),
+    row(heading(l, subject), "30px 28px 6px"),
+    ...blocks.map((block) => {
+      const [link, another] = extractCommunicationLinks(block);
+      return link && !another && block === `[${link.label}](${link.url})`
+        ? row(button(l, escapeHtml(link.label), link.url), "28px 28px 8px")
+        : row(
+            `<p style="margin:0;font-size:17px;line-height:1.55">${block
+              .split("\n")
+              .map((line) => inlineHtml(line, undefined, l.text))
+              .join("<br>")}</p>`,
+            "16px 28px 0",
+          );
+    }),
+    row("", "0 28px 44px"),
+  ]);
+  return {
+    subject,
+    html,
+    text: [subject, plainTextBody(blocks.join("\n\n")), "milk & henny"].join("\n\n"),
+  };
 }

@@ -242,7 +242,11 @@ function unescapeEmailHtml(value: string): string {
     .replaceAll("&#39;", "'");
 }
 
-function inlineHtml(value: string, trackingLinks?: ReadonlyMap<string, string>): string {
+export function inlineHtml(
+  value: string,
+  trackingLinks?: ReadonlyMap<string, string>,
+  linkColour = "#a16207",
+): string {
   const escaped = escapeEmailHtml(value);
   const withLinks = replaceMarkdownLinks(escaped, (label, url) => {
     const rawUrl = unescapeEmailHtml(url);
@@ -250,7 +254,7 @@ function inlineHtml(value: string, trackingLinks?: ReadonlyMap<string, string>):
     const key = safe ? communicationLinkKey(safe) : null;
     const tracked = key ? trackingLinks?.get(key) : undefined;
     return safe
-      ? `<a href="${escapeEmailHtml(tracked ?? safe)}" style="color:#a16207;text-decoration:underline;text-underline-offset:3px">${label}</a>`
+      ? `<a href="${escapeEmailHtml(tracked ?? safe)}" style="color:${linkColour};text-decoration:underline;text-underline-offset:3px">${label}</a>`
       : label;
   });
   return withLinks
@@ -307,7 +311,7 @@ function richBodyHtml(value: string, trackingLinks?: ReadonlyMap<string, string>
   return blocks.join("");
 }
 
-function plainTextBody(value: string, trackingLinks?: ReadonlyMap<string, string>): string {
+export function plainTextBody(value: string, trackingLinks?: ReadonlyMap<string, string>): string {
   return replaceMarkdownLinks(value, (label, url) => {
     const safe = safeLinkUrl(url);
     const key = safe ? communicationLinkKey(safe) : null;

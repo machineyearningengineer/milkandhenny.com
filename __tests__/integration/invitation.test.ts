@@ -21,6 +21,11 @@ import {
   invitePlusOne,
   removeGuest,
 } from "@/features/event-operations/invitation-reply.server";
+import {
+  createStarterPlan,
+  previewCommunicationStage,
+  sendCommunicationStageNow,
+} from "@/features/communications/communication-plans.server";
 import { handleStripeWebhookEvent } from "@/features/event-operations/stripe-webhook.server";
 import { normaliseEventInput } from "@/features/events/events.server";
 import { putEvent } from "@/features/events/store.server";
@@ -423,5 +428,33 @@ describeWithDatabase("invitation (postgres)", () => {
     expect((await readWallExtras(SLUG)).notes).toHaveLength(0);
     await setNotes(SLUG, false);
     expect(await eventForNote(noteToken ?? "")).toBeNull();
+  });
+
+  it("sends the party's own emails, and the thank-you only to people who came", async () => {
+    await seed();
+    const ada = await signIn("ada@example.com", "Ada Lovelace");
+    await signIn("grace@example.com", "Grace Hopper");
+    const plan = await createStarterPlan(SLUG);
+    expect(plan.stages.map((stage) => stage.stageKey)).toEqual(["week-before", "tonight", "after"]);
+
+    const [week, , after] = plan.stages;
+    expect(await sendCommunicationStageNow(week!.id)).toBe(2);
+    const sent = await query<{ message: { subject: string; html: string } }>(
+      "select message from email_outbox where kind = 'communication-stage' order by message->>'subject'",
+    );
+    expect(sent.map((row) => row.message.subject)).toEqual([
+      "It's next Friday, Ada.",
+      "It's next Friday, Grace.",
+    ]);
+    expect(sent[0]!.message.html).toContain(`/ticket/${ada}`);
+    expect(sent[1]!.message.html).not.toContain(`/ticket/${ada}`);
+    // The ring's colours: she gets the invitation she opened.
+    expect(sent[0]!.message.html).toContain("background:#b9b41c");
+
+    expect((await previewCommunicationStage(after!.id)).recipientCount).toBe(0);
+    await query("update tickets set redeemed_at = now() where email = 'ada@example.com'");
+    expect((await previewCommunicationStage(after!.id)).recipients.map((r) => r.email)).toEqual([
+      "ada@example.com",
+    ]);
   });
 });

@@ -11,7 +11,18 @@ import { BASE_URL, getBaseUrlForRequest } from "@/lib/shared/config";
 import { buildAppUrl } from "@/lib/shared/app-url";
 import { isValidEmail, normaliseEmail } from "@/lib/shared/email-address";
 import { getEvent } from "@/features/events/store.server";
+import { buildTicketUrl } from "@/features/events/routes";
+import type { EventRecord } from "@/features/events/types";
+import { GUEST_EMAILS, renderGuestEmail } from "@/features/invitation/email.server";
+import { designsByTicket } from "@/features/invitation/store.server";
+import {
+  INVITATION_DESIGNS,
+  INVITATION_EVENT_SLUG,
+  INVITATION_PATH,
+  type InvitationDesign,
+} from "@/features/invitation/types";
 import { listTicketsForEvent } from "@/features/tickets/store.server";
+import { ticketPublicId } from "@/features/tickets/types";
 import {
   renderCommunicationMessage,
   type CommunicationEmailContext,
@@ -203,6 +214,10 @@ function fromStage(row: Record<string, unknown>): CommunicationPlanStage {
   };
 }
 
+/** The thank-you goes only to people who were scanned in. */
+const AFTER = "after";
+const STAGE_TICKETS = `(s.stage_key <> '${AFTER}' or ticket.redeemed_at is not null)`;
+
 async function rowsForPlans(where = "", values: unknown[] = []): Promise<CommunicationPlan[]> {
   const rows = await query<Record<string, unknown>>(
     `select p.id, p.event_slug, p.name, p.status, p.created_at, p.updated_at,
@@ -228,6 +243,7 @@ async function rowsForPlans(where = "", values: unknown[] = []): Promise<Communi
                   from tickets ticket
                  where ticket.event_slug = p.event_slug
                    and ticket.status = 'valid'
+                   and ${STAGE_TICKETS}
                    and ticket.email is not null
               ),
               'received_count', (
@@ -235,6 +251,7 @@ async function rowsForPlans(where = "", values: unknown[] = []): Promise<Communi
                   from tickets ticket
                  where ticket.event_slug = p.event_slug
                    and ticket.status = 'valid'
+                   and ${STAGE_TICKETS}
                    and ticket.email is not null
                    and exists (
                      select 1
@@ -249,6 +266,7 @@ async function rowsForPlans(where = "", values: unknown[] = []): Promise<Communi
                   from tickets ticket
                  where ticket.event_slug = p.event_slug
                    and ticket.status = 'valid'
+                   and ${STAGE_TICKETS}
                    and ticket.email is not null
                    and not exists (
                      select 1
@@ -649,6 +667,7 @@ export async function createStarterPlan(eventSlug: string): Promise<Communicatio
   if (!event) throw new Error("Event not found");
   const existing = await listCommunicationPlans(eventSlug);
   if (existing[0]) return existing[0];
+  if (eventSlug === INVITATION_EVENT_SLUG) return createGuestPlan(event);
   const surveyId = await ensureSurvey(eventSlug, event.title);
   const planId = randomUUID();
   const isCurrentAfterSchool = eventSlug === "after-school-club-2026-09-01";
@@ -667,7 +686,7 @@ export async function createStarterPlan(eventSlug: string): Promise<Communicatio
   const gettingThereMascot = `${emailMascotBase}/walking-to-studio.gif${mediaVersion}`;
   const dayOfMascot = `${emailMascotBase}/today.png${mediaVersion}`;
   const feedbackMascot = `${emailMascotBase}/feedback-card.png${mediaVersion}`;
-  const stages = [
+  const stages: NewStage[] = [
     {
       stageKey: "prepare",
       label: "Optional preparation",
@@ -754,9 +773,38 @@ export async function createStarterPlan(eventSlug: string): Promise<Communicatio
     },
   ];
 
+  return savePlan(planId, event, stages);
+}
+
+/** The party's own emails, in the host's words rather than the event template's. */
+function createGuestPlan(event: EventRecord): Promise<CommunicationPlan> {
+  return savePlan(
+    randomUUID(),
+    event,
+    GUEST_EMAILS.map(({ day, hour, ...email }, position) => ({
+      ...email,
+      position,
+      kind: "event_service" as const,
+      media: [],
+      sendAt: localDateAt(event, day, hour),
+      surveyId: null,
+    })),
+  );
+}
+
+type NewStage = Pick<
+  CommunicationPlanStage,
+  "stageKey" | "label" | "position" | "kind" | "subject" | "body" | "media" | "surveyId"
+> & { sendAt: Date; lateJoinHours: number };
+
+async function savePlan(
+  planId: string,
+  event: EventRecord,
+  stages: NewStage[],
+): Promise<CommunicationPlan> {
   await query(`insert into communication_plans (id, event_slug, name) values ($1,$2,$3)`, [
     planId,
-    eventSlug,
+    event.slug,
     `${event.title} · event plan`,
   ]);
   for (const stage of stages) {
@@ -795,7 +843,7 @@ export async function createStarterPlan(eventSlug: string): Promise<Communicatio
       ],
     );
   }
-  const created = await listCommunicationPlans(eventSlug);
+  const created = await listCommunicationPlans(event.slug);
   if (!created[0]) throw new Error("Event plan was not saved");
   return created[0];
 }
@@ -983,21 +1031,60 @@ async function stageDetails(
   };
 }
 
+type StageGuest = { ticketUrl: string; design: InvitationDesign };
+
+/** Every stage email is drawn here, so a preview, a test and the real one match. */
+function renderStage(input: {
+  stage: CommunicationPlanStage;
+  event: EventRecord;
+  origin: string;
+  surveyUrl?: string;
+  recipientName?: string;
+  guest?: StageGuest;
+  trackingLinks?: ReadonlyMap<string, string>;
+}) {
+  const { stage, event, origin, recipientName } = input;
+  if (event.slug === INVITATION_EVENT_SLUG) {
+    return renderGuestEmail({
+      event,
+      design: input.guest?.design ?? "letter",
+      subject: stage.subject,
+      body: stage.body,
+      recipientName: recipientName ?? "",
+      ticketUrl: input.guest?.ticketUrl ?? buildAppUrl(origin, INVITATION_PATH),
+      origin,
+    });
+  }
+  return renderCommunicationMessage({
+    kind: stage.kind,
+    subject: stage.subject,
+    body: stage.body,
+    media: stage.media,
+    recipientName,
+    origin,
+    meta: event.title,
+    context: { event, surveyUrl: input.surveyUrl, recipientName },
+    trackingLinks: input.trackingLinks,
+  });
+}
+
+/** A test shows a different invitation each time, so one test plan covers several looks. */
+function sampleGuest(origin: string, position: number): StageGuest {
+  return {
+    ticketUrl: buildAppUrl(origin, INVITATION_PATH),
+    design: INVITATION_DESIGNS[position % INVITATION_DESIGNS.length] ?? "letter",
+  };
+}
+
 export async function previewCommunicationStageEmail(stageId: string, request?: Request) {
   const details = await stageDetails(stageId, request);
-  return renderCommunicationMessage({
-    kind: details.stage.kind,
-    subject: details.stage.subject,
-    body: details.stage.body,
-    media: details.stage.media,
+  return renderStage({
+    stage: details.stage,
+    event: details.event,
     origin: details.origin,
-    meta: details.event.title,
-    context: {
-      event: details.event,
-      surveyUrl: details.surveyUrl,
-      recipientName: "Test recipient",
-    },
+    surveyUrl: details.surveyUrl,
     recipientName: "Test recipient",
+    guest: sampleGuest(details.origin, details.stage.position),
   });
 }
 
@@ -1032,15 +1119,13 @@ export async function sendCommunicationPlanTest(
         recipientHash: hashEmailRecipient(testEmail),
       },
     });
-    const rendered = renderCommunicationMessage({
-      kind: stage.kind,
-      subject: `[TEST] ${stage.subject}`,
-      body: stage.body,
-      media: stage.media,
+    const rendered = renderStage({
+      stage: { ...stage, subject: `[TEST] ${stage.subject}` },
+      event,
       origin,
-      meta: event.title,
-      context,
+      surveyUrl,
       recipientName: "Test recipient",
+      guest: sampleGuest(origin, stage.position),
       trackingLinks,
     });
     const result = await enqueueEmail(
@@ -1070,6 +1155,8 @@ type StageRecipient = {
   displayName: string | null;
   emailHash: string;
   issuedAt: string;
+  ticketId: string;
+  design: InvitationDesign;
 };
 
 function localDayKey(value: string, timeZone: string): string {
@@ -1101,10 +1188,16 @@ async function recipientsForStage(
   eventSlug: string,
 ): Promise<StageRecipient[]> {
   if (stage.audience !== "event_attendees") return [];
-  const tickets = await listTicketsForEvent(eventSlug);
+  const [tickets, designs] = await Promise.all([
+    listTicketsForEvent(eventSlug),
+    eventSlug === INVITATION_EVENT_SLUG
+      ? designsByTicket(eventSlug)
+      : new Map<string, InvitationDesign>(),
+  ]);
   const recipients = new Map<string, StageRecipient>();
   for (const ticket of tickets) {
     if (ticket.status !== "valid" || !ticket.email) continue;
+    if (stage.stageKey === AFTER && !ticket.redeemedAt) continue;
     const email = ticket.email.trim().toLowerCase();
     const emailHash = hashEmailRecipient(email);
     const existing = recipients.get(emailHash);
@@ -1114,6 +1207,8 @@ async function recipientsForStage(
         emailHash,
         displayName: ticket.holderName || null,
         issuedAt: ticket.issuedAt,
+        ticketId: ticketPublicId(ticket),
+        design: designs.get(ticket.id) ?? "letter",
       });
     } else if (new Date(ticket.issuedAt).getTime() < new Date(existing.issuedAt).getTime()) {
       existing.issuedAt = ticket.issuedAt;
@@ -1324,15 +1419,16 @@ async function fanOutClaimedStages(
         media: stage.media,
         source: { sourceType: "stage", sourceId: stage.id, recipientHash: recipient.emailHash },
       });
-      const rendered = renderCommunicationMessage({
-        kind: stage.kind,
-        subject: stage.subject,
-        body: stage.body,
-        media: stage.media,
-        recipientName: recipient.displayName ?? undefined,
+      const rendered = renderStage({
+        stage,
+        event,
         origin,
-        meta: event.title,
-        context,
+        surveyUrl,
+        recipientName: recipient.displayName ?? undefined,
+        guest: {
+          ticketUrl: buildTicketUrl(origin, recipient.ticketId),
+          design: recipient.design,
+        },
         trackingLinks,
       });
       const linked = await transaction(async (client) => {

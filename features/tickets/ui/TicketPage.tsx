@@ -4,11 +4,13 @@ import { Link } from "@tanstack/react-router";
 import { AppImage } from "@/components/AppImage";
 import { CONTACT_EMAIL, SITE_BRAND } from "@/lib/shared/config";
 import { useQrCode } from "@/hooks/useQrCode";
+import { dateNote } from "@/features/invitation/types";
 import { ticketIcsPath } from "@/features/events/routes";
 import { AddressLink } from "@/features/events/ui/AddressLink";
 import { ThreeWordHint } from "@/features/events/ui/ThreeWordHint";
 import {
   formatEventDate,
+  formatEventHours,
   formatEventTime,
   type EventAlbumView,
   type TicketHolderEvent,
@@ -281,13 +283,9 @@ export function TicketPage({
             </dt>
             <dd className="font-serif text-sm text-foreground leading-relaxed">
               {formatEventDate(event.startsAt, event.timezone)}
+              {dateNote(event.slug)}
               <br />
-              <span className="theme-subtle">
-                {event.doorsAt ? `Doors ${formatEventTime(event.doorsAt, event.timezone)}` : ""}
-                {event.lastEntryAt
-                  ? ` · last entry ${formatEventTime(event.lastEntryAt, event.timezone)}`
-                  : ""}
-              </span>
+              <span className="theme-subtle">{formatEventHours(event)}</span>
             </dd>
           </div>
 

@@ -73,7 +73,7 @@ function afterParty(o) {
     x.textAlign = "center";
     x.textBaseline = "alphabetic";
     line("I'm in. Are you?", H * 0.815, 64, o.weight || 800);
-    line("Friday 22 January, London", H * 0.86, 31, 600);
+    line("Friday 22 January (date might change), London", H * 0.86, 31, 600);
     line("milkandhenny.com", H * 0.9, 31, 600);
   }
   /* part of a canvas (in page pixels), as big as it goes inside a box, standing on the bottom of it */
