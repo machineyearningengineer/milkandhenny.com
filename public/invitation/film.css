@@ -829,3 +829,10 @@ canvas.wait {
   display: block;
   text-align: left;
 }
+
+#done .pair > * {
+  flex: 1 1 0;
+}
+#done .wa {
+  text-transform: uppercase;
+}

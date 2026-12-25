@@ -1590,8 +1590,8 @@ void main(){float cd=1.;if(cutM>.5)cd=sd(C);if(cutM>1.5&&cd<0.)discard;
       cx = A - 0.15 - 0.42 * S;
       fl = -0.64;
     } else {
-      // Someone still waiting has no buttons, so the trousers start under the words.
-      const under = live.standing() === "waiting" ? $("#dt") : $(".done .after") || $("#share"),
+      // Someone still waiting has at most the one button, so the trousers start under that.
+      const under = live.standing() === "waiting" ? $(".done .wa") || $("#dt") : $(".done .after") || $("#share"),
         t = under.getBoundingClientRect(),
         top = 1 - (t.bottom + (H < 620 ? 0 : 6)) / (H / 2);
       fl = -1 + 44 / (H / 2) + 0.075;
@@ -1612,7 +1612,7 @@ void main(){float cd=1.;if(cutM>.5)cd=sd(C);if(cutM>1.5&&cd<0.)discard;
       s.cssText = wide
         ? "right:9vw;bottom:8vh;height:78vh;width:34vw"
         : "left:15%;right:15%;bottom:24px;top:" +
-          ($("#share").getBoundingClientRect().bottom + 16) +
+          ($(".done .acts").getBoundingClientRect().bottom + 16) +
           "px";
       return;
     }
@@ -2264,7 +2264,8 @@ void main(){float cd=1.;if(cutM>.5)cd=sd(C);if(cutM>1.5&&cd<0.)discard;
     resew(c, false, 4.2, 6, 11);
     $("#dt").textContent =
       `${gl ? `That's your name down the leg, ${first}.` : `Nice handwriting, ${first}.`} ${live.ticketLine("Your ticket's in your email.")}`;
-    $("#share").style.visibility = live.canBring() ? "" : "hidden";
+    $("#share").hidden = !live.canBring();
+    live.whatsapp($("#share"), "go");
     if (gl) {
       const l = document.createElement("canvas");
       l.width = 1024;
@@ -2429,7 +2430,7 @@ void main(){float cd=1.;if(cutM>.5)cd=sd(C);if(cutM>1.5&&cd<0.)discard;
         if (!sent) return;
         const f = sent.name;
         $("#dt").textContent = `${f}'s invite is on its way. No signature, no ${f}, so chase them.`;
-        $("#share").style.visibility = "hidden";
+        $("#share").hidden = true;
         page("done");
       });
   };

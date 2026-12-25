@@ -1746,6 +1746,10 @@ function makeGL(cv, scr, gly, eng, sig) {
           : 0.2,
     );
     Snd.setE(mode === "play" ? Math.min(3, tr + 1) : mode === "done" ? 4 : mode === "no" ? 1 : 3);
+    if (mode === "done") {
+      const wa = live.whatsapp($("aft"), live.standing() === "waiting" ? "solo" : "aft");
+      if (wa && live.standing() !== "waiting") document.querySelector(".after").prepend(wa);
+    }
     glyph();
     layout();
     say();

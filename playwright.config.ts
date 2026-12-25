@@ -64,6 +64,7 @@ export default defineConfig({
         DATA_ENCRYPTION_KEY: "playwright-data-encryption-key-at-least-thirty-two-characters",
         ADMIN_PASSWORD: "playwright-admin-password",
         UPLOAD_PIN: "playwright-upload-pin",
+        INVITATION_WHATSAPP_URL: "https://chat.whatsapp.com/PlaywrightGroup",
         R2_ACCOUNT_ID: "test",
         R2_PUBLIC_ACCESS_KEY: "test-public-access-key",
         R2_PUBLIC_SECRET_KEY: "test-public-secret-key",

@@ -54,12 +54,17 @@ const live = (() => {
 
   const waiting = new WeakSet();
   let answer = null;
+  let group = null;
   /* Until Abel says yes there's no ticket to bring someone on, film or thank anyone for. */
   const style = document.createElement("style");
   style.textContent = ".on-hold :is(.after,.clip,.give){display:none!important}";
   /* Only the homepage offers a way past: anyone sent the link came for the party. */
   if (!config.site)
     style.textContent += '.skip.mono,.site,#skip,#site,[data-go="site"]{display:none!important}';
+  style.textContent +=
+    ".pair{display:flex;gap:10px}.pair>*{white-space:nowrap}.pair>[hidden]{display:none}" +
+    ".wa{display:flex;align-items:center;justify-content:center;text-decoration:none;pointer-events:auto}" +
+    ".wa i{font-style:inherit}.pair>:not([hidden])+.wa i{display:none}";
   document.head.append(style);
 
   return {
@@ -140,6 +145,27 @@ const live = (() => {
         again: "You were already on the list, so I've sent your ticket again.",
         in: usual,
       }[this.standing()];
+    },
+
+    /* The way into the WhatsApp. It shares a row with `plus`, the +1 button, and has the row to itself
+       while there's no +1 to bring: waiting for a yes, or already brought. */
+    whatsapp(plus, look) {
+      const url = (answer || this.guest || {}).whatsapp;
+      if (!url) return null;
+      if (!group) {
+        group = document.createElement("a");
+        group.target = "_blank";
+        group.rel = "noopener";
+        const pair = document.createElement("div");
+        pair.className = "pair";
+        plus.replaceWith(pair);
+        pair.append(plus, group);
+      }
+      group.href = url;
+      group.className = `wa ${look}`;
+      group.setAttribute("aria-label", "Join the WhatsApp");
+      group.innerHTML = "<span><i>Join the </i>WhatsApp</span>";
+      return group;
     },
 
     /* Only somebody holding their own ticket can bring someone, and only once. */
