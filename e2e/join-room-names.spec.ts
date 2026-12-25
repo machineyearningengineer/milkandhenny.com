@@ -15,6 +15,13 @@ const games = [
     join: "joinLiarsRoomFn",
     settings: { mode: "mafia" },
   },
+  {
+    path: "/things/same-brain",
+    functions: "/features/things/same-brain/same-brain-room.functions.ts",
+    create: "createSameBrainRoomFn",
+    join: "joinSameBrainRoomFn",
+    settings: {},
+  },
 ];
 
 /** Opens one phone per name, each remembering that name, plus a new room for them to join. */
