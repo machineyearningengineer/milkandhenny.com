@@ -28,8 +28,10 @@ type RefundReply =
  */
 type Behaviour = "succeeded" | "pending" | "timed-out" | "unreachable" | "declined";
 
+type Session = { paymentIntentId: string; [field: string]: unknown };
+
 const payments = new Map<string, { amountMinor: number; refunds: LedgerRefund[] }>();
-const sessions = new Map<string, unknown>();
+const sessions = new Map<string, Session>();
 const savedReplies = new Map<string, RefundReply>();
 const behaviours: Behaviour[] = [];
 let beforeReply: ((refund: LedgerRefund) => Promise<void>) | null = null;
@@ -100,7 +102,7 @@ export const stripeLedger = {
   addPayment(paymentIntentId: string, amountMinor: number) {
     payments.set(paymentIntentId, { amountMinor, refunds: [] });
   },
-  addSession(sessionId: string, session: unknown) {
+  addSession(sessionId: string, session: Session) {
     sessions.set(sessionId, session);
   },
   refunds: (paymentIntentId: string) => payment(paymentIntentId).refunds,
@@ -121,7 +123,12 @@ export const stripeModule = {
   expireCheckoutSession: vi.fn(async () => false),
   retrievePaymentMetadata: vi.fn(async () => ({})),
   refundPayment,
-  retrieveSession: vi.fn(async (sessionId: string) => sessions.get(sessionId) ?? null),
+  retrieveSession: vi.fn(async (sessionId: string) => {
+    const session = sessions.get(sessionId);
+    return session
+      ? { ...session, amountRefundedMinor: refundedMinor(session.paymentIntentId) }
+      : null;
+  }),
   listPaymentRefunds: vi.fn(async (paymentIntentId: string) =>
     payment(paymentIntentId).refunds.map((refund) => ({ ...refund })),
   ),

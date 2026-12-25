@@ -254,6 +254,7 @@ export type IssueOutcome =
   | { ok: false; reason: "sold-out"; remaining: number }
   | { ok: false; reason: "per-person-limit"; limit: number }
   | { ok: false; reason: "not-on-sale" }
+  | { ok: false; reason: "cancelled" }
   | { ok: false; reason: "unknown-type" };
 
 /**
@@ -281,6 +282,9 @@ export async function insertTicketsWithCapacity(
     ]);
     const event = eventResult.rows[0];
     if (!event) return { ok: false as const, reason: "unknown-type" as const };
+    // Checked under the event lock, so a cancellation either sees this ticket
+    // and refunds it or stops it from being issued.
+    if (event.status === "cancelled") return { ok: false as const, reason: "cancelled" as const };
 
     const typeResult = await client.query<{
       name: string;

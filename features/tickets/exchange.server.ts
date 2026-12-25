@@ -75,6 +75,7 @@ export type ExchangeOutcome =
   | { state: "unknown" }
   | { state: "pending"; message: string }
   | { state: "failed"; message: string }
+  | { state: "refunded"; message: string }
   | { state: "complete"; message: string; ticketId: string };
 
 type RefundAllocation = { paymentIntentId: string; amountMinor: number };
@@ -705,7 +706,9 @@ export async function fulfilTicketExchangeCheckout(
   if (exchange.status === "completed") {
     return { state: "complete", message: "Ticket changed.", ticketId: exchange.ticket_id };
   }
-  if (exchange.status !== "awaiting_payment") {
+  // A closed change can still turn out to be paid. That money goes back below.
+  const closed = exchange.status === "cancelled" || exchange.status === "expired";
+  if (exchange.status !== "awaiting_payment" && !closed) {
     return activeStatus(exchange.status)
       ? { state: "pending", message: "Your ticket change is still processing." }
       : {
@@ -715,7 +718,12 @@ export async function fulfilTicketExchangeCheckout(
   }
   const session = await retrieveSession(sessionId);
   if (!session?.paid)
-    return { state: "pending", message: "Waiting for Stripe to confirm payment." };
+    return closed
+      ? {
+          state: "failed",
+          message: exchange.error_message ?? "This ticket change could not be completed.",
+        }
+      : { state: "pending", message: "Waiting for Stripe to confirm payment." };
   if (
     session.amountMinor !== exchange.amount_delta_minor ||
     session.currency?.toLowerCase() !== exchange.currency.toLowerCase() ||
@@ -730,6 +738,27 @@ export async function fulfilTicketExchangeCheckout(
   }
 
   const claimed = await transaction(async (client) => {
+    // Cancelling the event takes this lock too, so the change either completes
+    // before the cancellation refunds the order or does not happen at all.
+    const event = await client.query<{ status: string }>(
+      `select status from events where slug = $1 for update`,
+      [exchange.event_slug],
+    );
+    const eventCancelled = event.rows[0]?.status === "cancelled";
+    if (closed || eventCancelled) {
+      const unused = await client.query<{ error_message: string }>(
+        `update ticket_exchanges
+            set status = 'cancelled', payment_ref = $2, error_message = $3, updated_at = now()
+          where id = $1 and status in ('awaiting_payment', 'cancelled', 'expired')
+          returning error_message`,
+        [
+          exchange.id,
+          session.paymentIntentId,
+          `${eventCancelled ? "This event was cancelled" : "This ticket change had already closed"}, so your ticket was not changed. Your payment is on its way back to you.`,
+        ],
+      );
+      return unused.rows[0] ? { refund: unused.rows[0].error_message } : false;
+    }
     const result = await client.query<ExchangeRow>(
       `update ticket_exchanges
           set status = 'processing', payment_ref = $2, updated_at = now()
@@ -742,6 +771,20 @@ export async function fulfilTicketExchangeCheckout(
     await completeExchange(client, row);
     return true;
   });
+  if (typeof claimed === "object") {
+    if (session.amountRefundedMinor >= exchange.amount_delta_minor)
+      return { state: "refunded", message: claimed.refund };
+    const refund = await refundPayment({
+      paymentIntentId: session.paymentIntentId,
+      reference: `exchange-unused:${exchange.id}`,
+      metadata: { ticketExchangeId: exchange.id, refundPurpose: "ticket_exchange_unused" },
+    });
+    // Throwing makes Stripe deliver the payment again until the refund is made.
+    if (!refund.ok) throw new Error(`Unused upgrade payment was not refunded: ${refund.error}`);
+    if (refund.status === "failed" || refund.status === "canceled")
+      throw new Error("Unused upgrade payment was not refunded");
+    return { state: "refunded", message: claimed.refund };
+  }
   if (claimed)
     await sendConfirmation({ ...exchange, payment_ref: session.paymentIntentId }, origin);
   return {

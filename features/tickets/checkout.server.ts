@@ -979,8 +979,8 @@ export async function fulfilCheckout(sessionId: string, origin: string): Promise
   }
 
   if (!issued.ok) {
-    // Sold out between paying and fulfilling. Give the money back rather than
-    // hold it for an event they cannot attend.
+    // Sold out or cancelled between paying and fulfilling. Give the money back
+    // rather than hold it for an event they cannot attend.
     log.error("checkout.fulfil", "Issuance failed after payment; refunding", {
       sessionId,
       reason: issued.error,
@@ -1875,12 +1875,16 @@ type CheckoutOutcomeRow = {
   amount_minor: number;
   currency: string;
   fulfil_ready: boolean;
+  event_cancelled: boolean;
 };
 
 function readCheckoutOutcomeRow(sessionId: string) {
   return queryOne<CheckoutOutcomeRow>(
     `select status, event_slug, order_id, email, amount_minor, currency,
-            (updated_at < now() - interval '3 seconds') as fulfil_ready
+            (updated_at < now() - interval '3 seconds') as fulfil_ready,
+            exists (
+              select 1 from events where slug = event_slug and status = 'cancelled'
+            ) as event_cancelled
        from checkout_sessions
       where id = $1`,
     [sessionId],
@@ -1944,6 +1948,17 @@ export async function resolveCheckoutOutcome(
     };
   }
 
+  if (
+    row.event_cancelled &&
+    !row.order_id &&
+    (row.status === "refunded" || row.status === "refund_pending")
+  ) {
+    return {
+      state: "problem",
+      message:
+        "This event was cancelled, so no tickets were issued. Your payment is on its way back to you.",
+    };
+  }
   const problem = PROBLEM_MESSAGES[row.status];
   if (problem) return { state: "problem", message: problem };
 
