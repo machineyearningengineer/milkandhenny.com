@@ -37,7 +37,10 @@ export function gamePreferencesKey(game: string, version = 1) {
   return gameBrowserKey(game, version, "preferences");
 }
 
-function coerce<T extends Preferences>(stored: unknown, defaults: T): Widen<T> {
+export function coerceGamePreferences<T extends Preferences>(
+  stored: unknown,
+  defaults: T,
+): Widen<T> {
   if (!stored || typeof stored !== "object" || Array.isArray(stored)) return defaults as Widen<T>;
   const source = stored as Record<string, unknown>;
   const result = { ...defaults } as Widen<T>;
@@ -66,7 +69,7 @@ export function useGamePreferences<T extends Preferences>(game: string, defaults
   useEffect(() => {
     try {
       const stored: unknown = JSON.parse(localStorage.getItem(key) ?? "null");
-      setPreferences(coerce(stored, defaultsRef.current));
+      setPreferences(coerceGamePreferences(stored, defaultsRef.current));
     } catch {
       // Unreadable or unavailable; the defaults already stand.
     }
@@ -111,7 +114,7 @@ export function useGamePreferences<T extends Preferences>(game: string, defaults
 
   const replace = useCallback(
     (value: unknown) => {
-      const next = coerce(value, defaultsRef.current);
+      const next = coerceGamePreferences(value, defaultsRef.current);
       setPreferences(next);
       persist(next);
     },

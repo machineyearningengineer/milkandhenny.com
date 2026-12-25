@@ -224,8 +224,8 @@ workflows import only its rate-limit key builders, passed as identities to the g
 Browser state remains on the device: transfer upload recovery and last result in session storage,
 gallery selections, local multiplayer credentials/invites/pending commands/drafts and preferences,
 game-pool membership/client ID, and Pitch Studio IndexedDB credentials/drafts/media (plus its
-device ID in local storage). [Active room recovery](../../features/things/shared/active-room-recovery.ts)
-discovers local and session credentials by key pattern. Server migration must preserve their
+device ID in local storage). Active room recovery, since removed,
+discovered local and session credentials by key pattern. Server migration must preserve their
 existing expiry, credential and action-reconciliation contracts without a browser wipe.
 
 ## Source ownership map

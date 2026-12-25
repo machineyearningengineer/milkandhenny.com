@@ -532,63 +532,6 @@
   }
 }
 
-@keyframes score-celebration-in {
-  from {
-    opacity: 0;
-    transform: translateY(1rem) scale(0.96);
-  }
-  to {
-    opacity: 1;
-    transform: translateY(0) scale(1);
-  }
-}
-
-@keyframes score-balance-delta-in {
-  from {
-    opacity: 0;
-    transform: translateY(0.4rem) scale(0.92);
-  }
-  to {
-    opacity: 1;
-    transform: translateY(0) scale(1);
-  }
-}
-
-@keyframes score-balance-settle {
-  0% {
-    transform: translateY(0);
-  }
-  45% {
-    transform: translateY(-0.08em);
-  }
-  100% {
-    transform: translateY(0);
-  }
-}
-
-@keyframes active-room-notice-in {
-  from {
-    opacity: 0;
-    transform: translateY(1rem) scale(0.985);
-  }
-  to {
-    opacity: 1;
-    transform: translateY(0) scale(1);
-  }
-}
-
-@keyframes active-room-pulse {
-  0%,
-  100% {
-    opacity: 0.7;
-    transform: scale(0.88);
-  }
-  50% {
-    opacity: 1;
-    transform: scale(1.08);
-  }
-}
-
 @layer components {
   .mh-disclosure > .mh-disclosure-trigger {
     position: relative;
@@ -639,26 +582,6 @@
     .mh-disclosure > .mh-disclosure-trigger,
     .mh-disclosure > .mh-disclosure-trigger::after {
       transition: none;
-    }
-  }
-
-  .score-celebration {
-    animation: score-celebration-in 320ms cubic-bezier(0.16, 1, 0.3, 1) both;
-  }
-
-  .score-balance-delta {
-    animation: score-balance-delta-in 420ms 120ms cubic-bezier(0.16, 1, 0.3, 1) both;
-  }
-
-  .score-balance-total--settled {
-    animation: score-balance-settle 240ms ease-out both;
-  }
-
-  @media (prefers-reduced-motion: reduce) {
-    .score-celebration,
-    .score-balance-delta,
-    .score-balance-total--settled {
-      animation: none;
     }
   }
 }
@@ -1458,16 +1381,14 @@
   }
 
   /*
-    The active-room notice is mounted beside the route outlet, so ordinary inheritance cannot
+    The offline notice is mounted beside the route outlet, so ordinary inheritance cannot
     see a game's intentionally stronger art direction. These semantic variables keep the notice
     on the site palette by default and let every shared game tone provide the matching surface.
   */
   .themed-floating-notice {
     --floating-notice-surface: color-mix(in oklab, var(--background) 96%, transparent);
     --floating-notice-foreground: var(--foreground);
-    --floating-notice-muted: var(--stone-500);
     --floating-notice-border: var(--stone-200);
-    --floating-notice-accent: var(--prose-hashtag);
 
     color: var(--floating-notice-foreground);
     background: var(--floating-notice-surface);
@@ -1475,168 +1396,9 @@
     box-shadow: 0 1.25rem 3rem color-mix(in oklab, var(--foreground) 14%, transparent);
   }
 
-  .themed-floating-notice-muted {
-    color: var(--floating-notice-muted);
-  }
-
-  .themed-floating-notice-border {
-    border-color: var(--floating-notice-border);
-  }
-
-  .active-room-notice {
-    --active-room-notice-bottom: 1rem;
-    overflow: hidden;
-    border-radius: 1.5rem;
-    animation: active-room-notice-in 360ms cubic-bezier(0.16, 1, 0.3, 1) both;
-    isolation: isolate;
-  }
-
-  .active-room-notice::before {
-    content: "";
-    position: absolute;
-    inset: 0 0 auto;
-    height: 0.2rem;
-    background: var(--floating-notice-accent);
-  }
-
-  .active-room-notice::after {
-    content: "";
-    position: absolute;
-    top: -5rem;
-    left: -4rem;
-    z-index: -1;
-    width: 12rem;
-    height: 12rem;
-    border-radius: 9999px;
-    background: color-mix(in oklab, var(--floating-notice-accent) 10%, transparent);
-    filter: blur(1.5rem);
-    pointer-events: none;
-  }
-
-  .active-room-notice__body {
-    display: flex;
-    align-items: flex-start;
-    gap: 0.875rem;
-    padding: 1.125rem;
-  }
-
-  .active-room-notice__beacon {
-    display: grid;
-    width: 3rem;
-    height: 3rem;
-    flex: none;
-    place-items: center;
-    border: 1px solid color-mix(in oklab, var(--floating-notice-accent) 34%, transparent);
-    border-radius: 9999px;
-    background: color-mix(in oklab, var(--floating-notice-accent) 10%, transparent);
-    color: var(--floating-notice-accent);
-  }
-
-  .active-room-notice__eyebrow {
-    display: flex;
-    align-items: center;
-    gap: 0.5rem;
-    color: var(--floating-notice-accent);
-  }
-
-  .active-room-notice__pulse {
-    width: 0.45rem;
-    height: 0.45rem;
-    flex: none;
-    border-radius: 9999px;
-    background: currentColor;
-    box-shadow: 0 0 0 0.2rem color-mix(in oklab, currentColor 14%, transparent);
-    animation: active-room-pulse 2.4s ease-in-out infinite;
-  }
-
-  .active-room-notice__dismiss {
-    display: flex;
-    min-width: 2.75rem;
-    min-height: 2.75rem;
-    align-items: center;
-    justify-content: center;
-    gap: 0.5rem;
-    margin: -0.5rem -0.5rem 0 0;
-    padding-inline: 0.5rem;
-  }
-
-  .active-room-notice__room {
-    display: flex;
-    min-height: 4rem;
-    align-items: center;
-    justify-content: space-between;
-    gap: 1rem;
-    color: var(--floating-notice-foreground);
-  }
-
-  .active-room-notice__return {
-    display: inline-flex;
-    min-height: 2.75rem;
-    flex: none;
-    align-items: center;
-    gap: 0.65rem;
-    color: var(--floating-notice-foreground);
-  }
-
-  .active-room-notice__arrow {
-    display: grid;
-    width: 2rem;
-    height: 2rem;
-    place-items: center;
-    border-radius: 9999px;
-    background: var(--floating-notice-foreground);
-    color: var(--floating-notice-surface);
-    transition: transform 160ms cubic-bezier(0.16, 1, 0.3, 1);
-  }
-
-  .active-room-notice__room:hover .active-room-notice__arrow {
-    transform: translateX(0.2rem);
-  }
-
-  @media (max-width: 30rem) {
-    .active-room-notice__body {
-      gap: 0;
-      padding: 1.125rem 1rem 0.875rem;
-    }
-
-    .active-room-notice__beacon {
-      display: none;
-    }
-
-    .active-room-notice__return > :first-child {
-      position: absolute;
-      width: 1px;
-      height: 1px;
-      overflow: hidden;
-      clip: rect(0, 0, 0, 0);
-      white-space: nowrap;
-      clip-path: inset(50%);
-    }
-  }
-
-  @media (min-width: 40rem) {
-    .active-room-notice__body {
-      gap: 1.125rem;
-      padding: 1.25rem 1.375rem 1.125rem;
-    }
-
-    .active-room-notice__beacon {
-      width: 3.25rem;
-      height: 3.25rem;
-    }
-  }
-
-  @media (prefers-reduced-motion: reduce) {
-    .active-room-notice,
-    .active-room-notice__pulse {
-      animation: none;
-    }
-  }
-
   body:has(.things-game--night) .themed-floating-notice {
     --floating-notice-surface: color-mix(in oklab, var(--things-night) 96%, transparent);
     --floating-notice-foreground: var(--things-dark-foreground);
-    --floating-notice-muted: var(--things-dark-muted);
     --floating-notice-border: color-mix(
       in oklab,
       var(--floating-notice-foreground) 16%,
@@ -1647,7 +1409,6 @@
   body:has(.things-game--amber) .themed-floating-notice {
     --floating-notice-surface: color-mix(in oklab, var(--things-amber) 96%, transparent);
     --floating-notice-foreground: var(--things-light-foreground);
-    --floating-notice-muted: var(--things-light-muted);
     --floating-notice-border: color-mix(
       in oklab,
       var(--floating-notice-foreground) 18%,
@@ -1658,7 +1419,6 @@
   body:has(.things-game--green) .themed-floating-notice {
     --floating-notice-surface: color-mix(in oklab, var(--things-green) 96%, transparent);
     --floating-notice-foreground: var(--things-light-foreground);
-    --floating-notice-muted: var(--things-green-muted);
     --floating-notice-border: color-mix(
       in oklab,
       var(--floating-notice-foreground) 18%,
@@ -1669,7 +1429,6 @@
   body:has(.things-game--stone) .themed-floating-notice {
     --floating-notice-surface: color-mix(in oklab, var(--things-stone) 96%, transparent);
     --floating-notice-foreground: var(--things-light-foreground);
-    --floating-notice-muted: var(--things-light-muted);
     --floating-notice-border: color-mix(
       in oklab,
       var(--floating-notice-foreground) 18%,
@@ -1680,16 +1439,11 @@
   body:has(.things-game--cream) .themed-floating-notice {
     --floating-notice-surface: color-mix(in oklab, var(--things-cream) 96%, transparent);
     --floating-notice-foreground: var(--things-light-foreground);
-    --floating-notice-muted: var(--things-light-muted);
     --floating-notice-border: color-mix(
       in oklab,
       var(--floating-notice-foreground) 16%,
       transparent
     );
-  }
-
-  body:has(.offline-platform-notice) .active-room-notice {
-    --active-room-notice-bottom: 5.5rem;
   }
 
   .country-reveal-reference,
