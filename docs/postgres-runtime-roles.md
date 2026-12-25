@@ -12,11 +12,18 @@ The application now supports two schema startup modes:
 | `migrate` (default)    | Apply ordered migrations under an advisory lock, then start scheduled work                | Existing privileged development credential |
 | `verify`               | Read and verify every migration checksum and required pitch-document schema; issue no DDL | Non-superuser runtime credential           |
 
-Migration errors keep database readiness failed. The release process must run
-`DATABASE_URL=<administrator URL> pnpm database:migrate` before starting a `verify` runtime.
-The command is safe to rerun with unchanged source migrations. For preflight, run
+In production the Railway service `migrate` applies them. It redeploys only when
+`lib/platform/migration*` changes, runs `node .output/migrate/index.mjs` and exits. `web` and
+`media-worker` start at the same time and wait for it, for up to the five-minute health-check
+timeout, while the previous version keeps serving. If a migration fails, its transaction rolls
+back, the new version never becomes healthy and the previous one stays up: read the `migrate` logs.
+The previous version serves against the new schema for a minute or two, so a migration must not
+remove or rename anything it still uses. A build older than the newest applied migration will not
+start, so roll forward rather than back. To apply them by hand, run
+`DATABASE_URL=<administrator URL> pnpm database:migrate`. It is safe to rerun. For preflight, run
 `DATABASE_URL=<runtime URL> pnpm database:verify` using the exact web/worker credential.
-Do not put a privileged migration URL in web or worker environments.
+Do not put a privileged migration URL in web or worker environments. Only `migrate` has it, as a
+reference to the `Postgres` service, so nobody copies the password.
 
 Install [the runtime-role grants](../ops/postgres-runtime-role.sql) as the owner of public
 migrations. It creates a no-login `mah_app_runtime` role, grants DML on existing public tables,

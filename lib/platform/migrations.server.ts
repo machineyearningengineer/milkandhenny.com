@@ -5517,6 +5517,36 @@ export async function runMigrations(): Promise<MigrationResult> {
   return { applied, alreadyApplied, pitchDocuments };
 }
 
+/** This build expects migrations the database has not had yet. */
+export class SchemaBehindError extends Error {
+  constructor(observed: number, expected: number) {
+    super(`Database schema is behind source migrations: ${observed}/${expected}`);
+    this.name = "SchemaBehindError";
+  }
+}
+
+/**
+ * Verify, waiting while the database is behind. A deploy starts this build and the `migrate` service
+ * together, so being behind for a minute or two is normal. Any other fault is reported at once.
+ */
+export async function waitForMigrations(
+  options: { includePitchDocuments?: boolean; timeoutMs?: number; intervalMs?: number } = {},
+): Promise<MigrationResult> {
+  const { timeoutMs = 10 * 60_000, intervalMs = 2_000, ...verify } = options;
+  const deadline = Date.now() + timeoutMs;
+  let waiting = false;
+  for (;;) {
+    try {
+      return await verifyMigrations(verify);
+    } catch (error) {
+      if (!(error instanceof SchemaBehindError) || Date.now() >= deadline) throw error;
+      if (!waiting) log.info("postgres.migrate", "Waiting for migrations", { why: error.message });
+      waiting = true;
+      await new Promise((resolve) => setTimeout(resolve, intervalMs));
+    }
+  }
+}
+
 /** Read-only startup gate for runtimes using a role without schema privileges. */
 export async function verifyMigrations(
   options: { includePitchDocuments?: boolean } = {},
@@ -5547,7 +5577,7 @@ export async function verifyMigrations(
     observed.add(row.id);
   }
   if (observed.size !== hashes.size) {
-    throw new Error(`Database schema is behind source migrations: ${observed.size}/${hashes.size}`);
+    throw new SchemaBehindError(observed.size, hashes.size);
   }
   // The media worker only needs the migration ledger and transfer tables. Pitch documents are
   // verified by the web role; querying them here would expand the worker's database privileges.

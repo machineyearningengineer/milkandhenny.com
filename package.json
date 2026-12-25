@@ -18,7 +18,7 @@
     "media:email-mascots": "node scripts/generate-email-mascot-media.mjs",
     "event-scoring:print": "python3 scripts/event-scoring-print.py",
     "event-scoring": "tsx --tsconfig tsconfig.cli.json scripts/event-scoring-cli.ts",
-    "build": "node --max-old-space-size=6144 node_modules/vite/bin/vite.js build",
+    "build": "node --max-old-space-size=6144 node_modules/vite/bin/vite.js build && vite build --config vite.migrate.config.ts",
     "postbuild": "node scripts/copy-hot-and-cold-assets.mjs",
     "start": "node .output/server/index.mjs",
     "lint": "oxlint --deny-warnings .",
