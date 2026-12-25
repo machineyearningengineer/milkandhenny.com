@@ -536,35 +536,51 @@ export async function beginTicketExchange(input: {
           : refund.ok
             ? "Stripe could not process the partial refund"
             : refund.error;
-        await transaction(async (client) => {
-          await client.query(
+        const failed = await transaction(async (client) => {
+          const changed = await client.query(
             `update ticket_exchange_refunds
                 set status = 'failed', updated_at = now()
-              where exchange_id = $1 and payment_ref = $2`,
+              where exchange_id = $1 and payment_ref = $2 and status in ('processing', 'failed')`,
             [exchange.id, allocation.paymentIntentId],
           );
+          // The webhook already confirmed this refund, so the lost or failed
+          // response we are holding is not the result.
+          if (!changed.rowCount) return false;
           await client.query(
             `update ticket_exchanges
                 set status = $3, error_message = $2, updated_at = now()
               where id = $1`,
             [exchange.id, message, refundStarted ? "refund_pending" : "failed"],
           );
+          return true;
         });
-        return { ok: false, status: 502, error: message };
+        if (failed) return { ok: false, status: 502, error: message };
+        refundStarted = true;
+        const settled = await queryOne<{ status: string }>(
+          `select status from ticket_exchange_refunds where exchange_id = $1 and payment_ref = $2`,
+          [exchange.id, allocation.paymentIntentId],
+        );
+        pending ||= settled?.status !== "succeeded";
+        continue;
       }
       const refundStatus = refund.status === "succeeded" ? "succeeded" : "pending";
       refundStarted = true;
-      pending ||= refundStatus === "pending";
       await query(
         `update ticket_exchange_refunds
             set refund_ref = $3, status = $4, updated_at = now()
-          where exchange_id = $1 and payment_ref = $2`,
+          where exchange_id = $1 and payment_ref = $2 and status = 'processing'`,
         [exchange.id, allocation.paymentIntentId, refund.refundId, refundStatus],
       );
+      const settled = await queryOne<{ status: string }>(
+        `select status from ticket_exchange_refunds where exchange_id = $1 and payment_ref = $2`,
+        [exchange.id, allocation.paymentIntentId],
+      );
+      pending ||= settled?.status !== "succeeded";
     }
     if (pending) {
       await query(
-        `update ticket_exchanges set status = 'refund_pending', updated_at = now() where id = $1`,
+        `update ticket_exchanges set status = 'refund_pending', updated_at = now()
+          where id = $1 and status = 'processing'`,
         [exchange.id],
       );
       return {
@@ -849,16 +865,6 @@ export async function completePendingExchangeRefund(
   return true;
 }
 
-export async function exchangeRefundTotalForPayment(paymentIntentId: string): Promise<number> {
-  const rows = await query<{ amount: string }>(
-    `select coalesce(sum(amount_minor), 0)::text as amount
-       from ticket_exchange_refunds
-      where payment_ref = $1 and status in ('processing', 'pending', 'succeeded')`,
-    [paymentIntentId],
-  );
-  return Number(rows[0]?.amount ?? 0);
-}
-
 export async function findExchangeByPayment(paymentIntentId: string): Promise<ExchangeRow | null> {
   return queryOne<ExchangeRow>(`select * from ticket_exchanges where payment_ref = $1`, [
     paymentIntentId,
@@ -871,7 +877,7 @@ async function setExchangeTicketValidity(input: {
   reference: string | null;
 }): Promise<void> {
   await transaction(async (client) => {
-    await client.query(
+    const changed = await client.query(
       `update tickets
           set status = $2, refund_ref = $3
         where id = $1 and status = $4`,
@@ -882,6 +888,8 @@ async function setExchangeTicketValidity(input: {
         input.status === "void" ? "valid" : "void",
       ],
     );
+    // A ticket refunded another way keeps its own status, and so does its guest.
+    if (!changed.rowCount) return;
     await client.query(
       `update event_participants set status = $2, updated_at = now()
         where ticket_id = $1`,

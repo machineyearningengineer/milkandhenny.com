@@ -3,6 +3,7 @@ import {
   expireCheckout,
   fulfilCheckout,
   markUnfulfilledCheckoutDisputed,
+  readUnattributedRefunds,
   reconcilePaymentRefunds,
   reopenWonDisputeCheckout,
   updateAllocatedTicketRefund,
@@ -22,7 +23,10 @@ import {
   restoreDisputedTickets,
 } from "@/features/tickets/store.server";
 import { log } from "@/lib/platform/logger.server";
-import { retrievePaymentMetadata } from "@/lib/platform/payment-provider-context.server";
+import {
+  listPaymentRefunds,
+  retrievePaymentMetadata,
+} from "@/lib/platform/payment-provider-context.server";
 import { constructWebhookEvent } from "@/lib/platform/stripe.server";
 import { recordWaitlistConversionForCheckout } from "./waitlist-conversion.server";
 
@@ -76,11 +80,18 @@ export async function handleStripeWebhookEvent(
         metadata?: Record<string, string>;
       };
       if (!charge.payment_intent) break;
+      // Our own refunds name their ticket or exchange and are settled by their
+      // `refund.*` events. This event only applies what those do not explain.
+      const { unattributedMinor } = await readUnattributedRefunds(
+        charge.payment_intent,
+        charge.amount_refunded ?? 0,
+      );
       if (
-        await voidExchangePaymentRefund(
+        unattributedMinor > 0 &&
+        (await voidExchangePaymentRefund(
           charge.payment_intent,
           charge.metadata?.checkoutReference ?? charge.payment_intent,
-        )
+        ))
       ) {
         log.error("stripe.webhook", "Upgrade payment refunded; ticket voided", {
           paymentIntent: charge.payment_intent,
@@ -117,22 +128,32 @@ export async function handleStripeWebhookEvent(
         typeof refund.payment_intent === "string"
           ? refund.payment_intent
           : (refund.payment_intent?.id ?? null);
-      await updateCheckoutRefundStatus(refund.id, refund.status);
-      const allocated = await updateAllocatedTicketRefund(refund.id, refund.status);
+      // Events can arrive late and out of order, so act on the refund's status
+      // now rather than the one this event was created with.
+      const live = paymentIntentId
+        ? (await listPaymentRefunds(paymentIntentId)).find((entry) => entry.id === refund.id)
+        : undefined;
+      const status = live?.status ?? refund.status;
+      await updateCheckoutRefundStatus(refund.id, status);
+      const allocated = await updateAllocatedTicketRefund(
+        refund.id,
+        status,
+        refund.metadata?.allocationId,
+      );
       if (
         await completePendingExchangeRefund(
           refund.id,
-          refund.status,
+          status,
           origin,
           refund.metadata?.ticketExchangeId,
           refund.metadata?.ticketExchangePaymentRef,
         )
       )
         break;
-      if (paymentIntentId && refund.status === "succeeded" && !allocated) {
+      if (paymentIntentId && status === "succeeded" && !allocated) {
         await reconcilePaymentRefunds(paymentIntentId);
       }
-      if (refund.status === "failed" && !allocated) {
+      if (status === "failed" && !allocated) {
         const affected = await markRefundFailed(refund.id);
         log.error("stripe.webhook", "Refund failed; manual repayment is required", {
           refundId: refund.id,

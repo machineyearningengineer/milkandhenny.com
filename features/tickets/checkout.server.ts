@@ -36,11 +36,7 @@ import { sendRefundEmail, sendTicketEmail } from "./email.server";
 import { getCheckoutMinimumMinor, isCheckoutTotalSupported } from "./payment-limits";
 import { assessEmailAddress, normaliseEmail } from "@/lib/shared/email-address";
 import { MAX_TICKETS_PER_ORDER, type TicketRecord } from "./types";
-import {
-  cancelAwaitingOrderExchanges,
-  exchangeRefundTotalForPayment,
-  listOrderExchangePayments,
-} from "./exchange.server";
+import { cancelAwaitingOrderExchanges, listOrderExchangePayments } from "./exchange.server";
 import {
   attachCreditReservationToCheckout,
   redeemCreditReservation,
@@ -654,7 +650,52 @@ export async function reopenWonDisputeCheckout(
   return row?.id ?? null;
 }
 
-/** Reconcile successful Stripe refunds to tickets from Stripe's full history. */
+type UnattributedRefunds = {
+  amountRefundedMinor: number;
+  /** What our own ticket and exchange refunds do not account for. */
+  unattributedMinor: number;
+  /** The newest provider refund behind that remainder, when Stripe lists one. */
+  refundRef: string | null;
+};
+
+/**
+ * Split what Stripe refunded into refunds we asked for, each of which names
+ * its own ticket or exchange, and the remainder that still needs matching.
+ *
+ * `authoritativeAmountMinor` is a charge total. Only the part Stripe's refund
+ * list does not show at all is added, so a total that also counts our own
+ * pending or failed refunds cannot be mistaken for somebody else's refund.
+ */
+export async function readUnattributedRefunds(
+  paymentIntentId: string,
+  authoritativeAmountMinor = 0,
+): Promise<UnattributedRefunds> {
+  const [refunds, recorded] = await Promise.all([
+    listPaymentRefunds(paymentIntentId),
+    query<{ refund_ref: string }>(
+      `select refund_ref from ticket_refund_allocations
+        where payment_ref = $1 and refund_ref is not null
+       union
+       select refund_ref from ticket_exchange_refunds
+        where payment_ref = $1 and refund_ref is not null`,
+      [paymentIntentId],
+    ),
+  ]);
+  const ours = new Set(recorded.map((row) => row.refund_ref));
+  const succeeded = refunds.filter((refund) => refund.status === "succeeded");
+  const unattributed = succeeded.filter(
+    (refund) =>
+      !ours.has(refund.id) && !refund.metadata.allocationId && !refund.metadata.ticketExchangeId,
+  );
+  const total = (list: typeof refunds) => list.reduce((sum, refund) => sum + refund.amountMinor, 0);
+  return {
+    amountRefundedMinor: Math.max(authoritativeAmountMinor, total(succeeded)),
+    unattributedMinor: total(unattributed) + Math.max(0, authoritativeAmountMinor - total(refunds)),
+    refundRef: unattributed.at(-1)?.id ?? null,
+  };
+}
+
+/** Match refunds made outside our own ticket and exchange flows to tickets. */
 export async function reconcilePaymentRefunds(
   paymentIntentId: string,
   authoritativeAmountMinor = 0,
@@ -662,22 +703,14 @@ export async function reconcilePaymentRefunds(
   amountRefundedMinor: number;
   tickets: TicketRecord[];
 }> {
-  const refunds = await listPaymentRefunds(paymentIntentId);
-  const succeeded = refunds.filter((refund) => refund.status === "succeeded");
-  const amountRefundedMinor = Math.max(
+  const { amountRefundedMinor, unattributedMinor, ...unattributed } = await readUnattributedRefunds(
+    paymentIntentId,
     authoritativeAmountMinor,
-    succeeded.reduce((sum, refund) => sum + refund.amountMinor, 0),
   );
-  if (amountRefundedMinor === 0) return { amountRefundedMinor, tickets: [] };
+  if (unattributedMinor === 0) return { amountRefundedMinor, tickets: [] };
 
-  // A cheaper ticket exchange is a partial refund without cancelling the QR.
-  // Remove those exchange refunds before applying the remainder to admission.
-  const exchangeRefundedMinor = await exchangeRefundTotalForPayment(paymentIntentId);
-  const cancellationRefundedMinor = Math.max(0, amountRefundedMinor - exchangeRefundedMinor);
-  if (cancellationRefundedMinor === 0) return { amountRefundedMinor, tickets: [] };
-
-  const refundRef = succeeded.at(-1)?.id ?? paymentIntentId;
-  const tickets = await markOrderRefunded(paymentIntentId, refundRef, cancellationRefundedMinor);
+  const refundRef = unattributed.refundRef ?? paymentIntentId;
+  const tickets = await markOrderRefunded(paymentIntentId, refundRef, unattributedMinor);
   const confirmationTickets =
     tickets.length > 0 ? tickets : await listRefundedTicketsForPayment(paymentIntentId, refundRef);
   if (confirmationTickets.length > 0) {
@@ -1273,41 +1306,81 @@ export async function refundTicket(input: {
         refundPurpose: "ticket_refund",
       },
     });
-    if (!refund.ok || refund.status === "failed" || refund.status === "canceled") {
-      const failure = refund.ok ? "Provider rejected the refund" : refund.error;
-      const partial = refundStarted;
-      await transaction(async (client) => {
-        await client.query(
-          `update ticket_refund_allocations
-              set state = 'failed',failure_reason = $2,updated_at = now(),completed_at = now()
-            where id = $1`,
-          [allocation.id, failure],
+    const response = !refund.ok
+      ? { state: "failed", refundRef: null, failure: refund.error }
+      : refund.status === "failed" || refund.status === "canceled"
+        ? {
+            state: "failed",
+            refundRef: refund.refundId,
+            failure: "Provider rejected the refund",
+          }
+        : {
+            state: refund.status === "succeeded" ? "succeeded" : "pending",
+            refundRef: refund.refundId,
+            failure: null,
+          };
+    const partial = refundStarted;
+    const standing = await transaction(async (client) => {
+      // The webhook takes the same ticket lock, and may already have settled
+      // this refund. Only an allocation still in `processing` is ours to move.
+      await client.query(`select 1 from tickets where id = $1 for update`, [prepared.ticket.id]);
+      await client.query(
+        `update ticket_refund_allocations
+            set state = $2,refund_ref = coalesce($3,refund_ref),failure_reason = $4,
+                updated_at = now(),
+                completed_at = case when $2 = 'pending' then null else now() end
+          where id = $1 and state = 'processing'`,
+        [allocation.id, response.state, response.refundRef, response.failure],
+      );
+      const { rows } = await client.query<{ state: string; refund_ref: string | null }>(
+        `select state,refund_ref from ticket_refund_allocations where id = $1`,
+        [allocation.id],
+      );
+      const current = rows[0]!;
+      if (current.state !== "failed") return current;
+      // Later parts were never sent. Left in `processing` they would block
+      // every new attempt to refund this ticket.
+      await client.query(
+        `update ticket_refund_allocations
+            set state = 'failed',failure_reason = 'Not sent after an earlier part failed',
+                updated_at = now(),completed_at = now()
+          where request_id = $1 and state = 'processing'`,
+        [prepared.requestId],
+      );
+      if (!partial) {
+        const restored = await client.query(
+          `update tickets set status = 'valid'
+            where id = $1 and status = 'void'
+              and not exists (
+                select 1 from ticket_refund_allocations
+                 where ticket_id = $1 and state in ('processing','pending','succeeded')
+              )`,
+          [prepared.ticket.id],
         );
-        if (!partial) {
-          await client.query(
-            `update tickets set status = 'valid' where id = $1 and status = 'void'`,
-            [prepared.ticket.id],
-          );
+        if (restored.rowCount) {
           await client.query(
             `update event_participants set status = 'active',updated_at = now()
               where ticket_id = $1 and status = 'void'`,
             [prepared.ticket.id],
           );
         }
-        if (prepared.returnRequestId) {
-          await client.query(
-            `update ticket_return_requests
-                set status = $2,resolved_at = case when $2 = 'failed' then now() else null end,
-                    resolution_reason = $3,updated_at = now()
-              where id = $1`,
-            [
-              prepared.returnRequestId,
-              partial ? "under-review" : "failed",
-              partial ? "provider-partial-refund-failure" : failure,
-            ],
-          );
-        }
-      });
+      }
+      if (prepared.returnRequestId) {
+        await client.query(
+          `update ticket_return_requests
+              set status = $2,resolved_at = case when $2 = 'failed' then now() else null end,
+                  resolution_reason = $3,updated_at = now()
+            where id = $1 and status in ('refund-pending','under-review')`,
+          [
+            prepared.returnRequestId,
+            partial ? "under-review" : "failed",
+            partial ? "provider-partial-refund-failure" : response.failure,
+          ],
+        );
+      }
+      return current;
+    });
+    if (standing.state === "failed") {
       const { emitDomainEvent } =
         await import("@/features/attendee-operations/notifications.server");
       await emitDomainEvent({
@@ -1342,17 +1415,9 @@ export async function refundTicket(input: {
             : refund.error,
       };
     }
-    const state = refund.status === "succeeded" ? "succeeded" : "pending";
     refundStarted = true;
-    pending ||= state === "pending";
-    refundRefs.push(refund.refundId);
-    await query(
-      `update ticket_refund_allocations
-          set state = $2,refund_ref = $3,updated_at = now(),
-              completed_at = case when $2 = 'succeeded' then now() else null end
-        where id = $1`,
-      [allocation.id, state, refund.refundId],
-    );
+    pending ||= standing.state !== "succeeded";
+    if (standing.refund_ref) refundRefs.push(standing.refund_ref);
   }
   if (pending) {
     const { emitDomainEvent } = await import("@/features/attendee-operations/notifications.server");
@@ -1373,7 +1438,7 @@ export async function refundTicket(input: {
     await query(
       `update ticket_return_requests
           set status = 'refunded',resolved_at = now(),resolution_reason = 'refund-succeeded',updated_at = now()
-        where id = $1`,
+        where id = $1 and status = 'refund-pending'`,
       [prepared.returnRequestId],
     );
   }
@@ -1410,45 +1475,152 @@ export async function refundTicket(input: {
   };
 }
 
+/**
+ * Apply a provider refund result to the ticket refund that asked for it.
+ *
+ * The refund is found by its id or, when our own response was lost before the
+ * id was saved, by the allocation id in its metadata. A provider success
+ * always stands, including over a failure we recorded ourselves.
+ */
 export async function updateAllocatedTicketRefund(
   refundId: string,
   status: string | null,
+  allocationId?: string,
 ): Promise<boolean> {
-  if (status !== "succeeded" && status !== "failed" && status !== "canceled") return false;
-  const existing = await queryOne<{
-    state: string;
+  const allocation = await queryOne<{
+    id: string;
     request_id: string;
     ticket_id: string;
+    payment_ref: string;
     event_slug: string;
   }>(
-    `select state,request_id,ticket_id,event_slug
-       from ticket_refund_allocations where refund_ref = $1`,
-    [refundId],
+    `select id,request_id,ticket_id,payment_ref,event_slug
+       from ticket_refund_allocations where refund_ref = $1 or id = $2
+      order by (refund_ref is not distinct from $1) desc limit 1`,
+    [refundId, allocationId ?? null],
   );
-  if (!existing) return false;
-  if (existing.state === "succeeded" || existing.state === "failed") return true;
-  const rows = await query<{ ticket_id: string; event_slug: string; request_id: string }>(
-    `update ticket_refund_allocations
-        set state = $2,updated_at = now(),completed_at = now(),
-            failure_reason = case when $2 = 'failed' then 'Provider reported refund failure' else null end
-      where refund_ref = $1 and state in ('processing','pending')
-      returning ticket_id,event_slug,request_id`,
-    [refundId, status === "succeeded" ? "succeeded" : "failed"],
-  );
-  const allocation = rows[0];
   if (!allocation) return false;
-  if (status === "succeeded") {
-    const group = await query<{ state: string }>(
-      `select state from ticket_refund_allocations where request_id = $1`,
-      [allocation.request_id],
-    );
-    if (group.some((entry) => entry.state !== "succeeded")) return true;
-    await query(
-      `update ticket_return_requests
-          set status = 'refunded',resolved_at = now(),resolution_reason = 'refund-succeeded',updated_at = now()
-        where ticket_id = $1 and status = 'refund-pending'`,
+  const next =
+    status === "succeeded"
+      ? "succeeded"
+      : status === "failed" || status === "canceled"
+        ? "failed"
+        : "pending";
+
+  const outcome = await transaction(async (client) => {
+    const ticketRows = await client.query<{ redeemed_at: Date | null }>(
+      `select redeemed_at from tickets where id = $1 for update`,
       [allocation.ticket_id],
     );
+    const group = await client.query<{ id: string; state: string }>(
+      `select id,state from ticket_refund_allocations where request_id = $1 for update`,
+      [allocation.request_id],
+    );
+    const current = group.rows.find((row) => row.id === allocation.id)?.state;
+    if (current === "succeeded" || current === next) return null;
+    if (next === "pending") {
+      await client.query(
+        `update ticket_refund_allocations
+            set state = 'pending',refund_ref = $2,updated_at = now()
+          where id = $1 and state = 'processing'`,
+        [allocation.id, refundId],
+      );
+      return null;
+    }
+    const siblings = group.rows.filter((row) => row.id !== allocation.id);
+
+    if (next === "failed") {
+      await client.query(
+        `update ticket_refund_allocations
+            set state = 'failed',refund_ref = $2,updated_at = now(),completed_at = now(),
+                failure_reason = 'Provider reported refund failure'
+          where id = $1`,
+        [allocation.id, refundId],
+      );
+      const partial = siblings.some(
+        (sibling) => sibling.state !== "failed" && sibling.state !== "cancelled",
+      );
+      await client.query(
+        `update ticket_return_requests
+            set status = $2,resolved_at = case when $2 = 'failed' then now() else null end,
+                resolution_reason = 'provider-reported-refund-failure',updated_at = now()
+          where ticket_id = $1 and status = 'refund-pending'`,
+        [allocation.ticket_id, partial ? "under-review" : "failed"],
+      );
+      if (!partial) {
+        await client.query(
+          `update tickets set status = 'valid' where id = $1 and status = 'void'`,
+          [allocation.ticket_id],
+        );
+        await client.query(
+          `update event_participants set status = 'active',updated_at = now()
+            where ticket_id = $1 and status = 'void'`,
+          [allocation.ticket_id],
+        );
+      }
+      return partial ? "partly-failed" : "failed";
+    }
+
+    const laterAttempt = await client.query(
+      `select 1 from ticket_refund_allocations
+        where ticket_id = $1 and payment_ref = $2 and id <> $3
+          and state in ('processing','pending','succeeded') limit 1`,
+      [allocation.ticket_id, allocation.payment_ref, allocation.id],
+    );
+    if (laterAttempt.rowCount) {
+      await client.query(
+        `update ticket_refund_allocations
+            set refund_ref = $2,updated_at = now(),
+                failure_reason = 'Provider completed this refund after another attempt began'
+          where id = $1`,
+        [allocation.id, refundId],
+      );
+      return "duplicate";
+    }
+    await client.query(
+      `update ticket_refund_allocations
+          set state = 'succeeded',refund_ref = $2,failure_reason = null,
+              updated_at = now(),completed_at = now()
+        where id = $1`,
+      [allocation.id, refundId],
+    );
+    const refunded = siblings.every((sibling) => sibling.state === "succeeded");
+    const waiting = siblings.some(
+      (sibling) => sibling.state === "processing" || sibling.state === "pending",
+    );
+    if (!refunded) {
+      // Money has left, so a ticket restored by an earlier failure is void again.
+      await client.query(`update tickets set status = 'void' where id = $1 and status = 'valid'`, [
+        allocation.ticket_id,
+      ]);
+      await client.query(
+        `update event_participants set status = 'void',updated_at = now()
+          where ticket_id = $1 and status = 'active'`,
+        [allocation.ticket_id],
+      );
+      if (waiting) return null;
+    }
+    await client.query(
+      `update ticket_return_requests
+          set status = $2,resolved_at = case when $2 = 'refunded' then now() else null end,
+              resolution_reason = $3,updated_at = now()
+        where id = (
+          select id from ticket_return_requests
+           where ticket_id = $1 order by created_at desc limit 1
+        ) and status in ('refund-pending','under-review','failed')`,
+      [
+        allocation.ticket_id,
+        refunded ? "refunded" : "under-review",
+        refunded ? "refund-succeeded" : "provider-partial-refund-failure",
+      ],
+    );
+    if (!refunded) return "partly-succeeded";
+    return ticketRows.rows[0]?.redeemed_at ? "succeeded-after-check-in" : "succeeded";
+  });
+  if (!outcome) return true;
+
+  const { emitDomainEvent } = await import("@/features/attendee-operations/notifications.server");
+  if (outcome === "succeeded" || outcome === "succeeded-after-check-in") {
     const ticket = await markTicketStatus(
       allocation.ticket_id,
       "refunded",
@@ -1463,7 +1635,6 @@ export async function updateAllocatedTicketRefund(
         idempotencyKey: `tickets:refund:${ticket.id}:${allocation.request_id}`,
       });
     }
-    const { emitDomainEvent } = await import("@/features/attendee-operations/notifications.server");
     await emitDomainEvent({
       kind: "refund.completed",
       deduplicationKey: `refund-request:${allocation.request_id}:completed`,
@@ -1471,36 +1642,12 @@ export async function updateAllocatedTicketRefund(
       eventSlug: allocation.event_slug,
       entityRefs: { ticketId: allocation.ticket_id, refundRequestId: allocation.request_id },
     });
-  } else {
-    const siblings = await query<{ state: string }>(
-      `select state from ticket_refund_allocations
-        where request_id = $1 and refund_ref is distinct from $2`,
-      [allocation.request_id, refundId],
-    );
-    const partial = siblings.some(
-      (sibling) => sibling.state !== "failed" && sibling.state !== "cancelled",
-    );
-    await query(
-      `update ticket_return_requests
-          set status = $2,resolved_at = case when $2 = 'failed' then now() else null end,
-              resolution_reason = 'provider-reported-refund-failure',updated_at = now()
-        where ticket_id = $1 and status = 'refund-pending'`,
-      [allocation.ticket_id, partial ? "under-review" : "failed"],
-    );
-    if (!partial) {
-      await query(`update tickets set status = 'valid' where id = $1 and status = 'void'`, [
-        allocation.ticket_id,
-      ]);
-      await query(
-        `update event_participants set status = 'active',updated_at = now()
-          where ticket_id = $1 and status = 'void'`,
-        [allocation.ticket_id],
-      );
-    }
-    const { emitDomainEvent } = await import("@/features/attendee-operations/notifications.server");
+  }
+  const review = REFUND_REVIEW[outcome];
+  if (review) {
     await emitDomainEvent({
       kind: "refund.failed",
-      deduplicationKey: `refund-request:${allocation.request_id}:failed`,
+      deduplicationKey: `refund-request:${allocation.request_id}:${review.key}`,
       actorType: "system",
       eventSlug: allocation.event_slug,
       entityRefs: {
@@ -1510,10 +1657,8 @@ export async function updateAllocatedTicketRefund(
       },
       severity: "critical",
       admin: {
-        title: partial ? "Ticket refund partly completed" : "Ticket refund failed",
-        body: partial
-          ? "One part of a multi-payment refund failed. The ticket remains void and needs review."
-          : "A pending per-ticket refund failed at the payment provider. The ticket was restored.",
+        title: review.title,
+        body: review.body,
         deepLink: `/admin?view=operations&ticket=${encodeURIComponent(allocation.ticket_id)}`,
         category: "refund-failed",
         createCase: true,
@@ -1522,6 +1667,35 @@ export async function updateAllocatedTicketRefund(
   }
   return true;
 }
+
+/** Provider results that leave something for a person to decide. */
+const REFUND_REVIEW: Record<string, { key: string; title: string; body: string } | undefined> = {
+  failed: {
+    key: "failed",
+    title: "Ticket refund failed",
+    body: "A pending per-ticket refund failed at the payment provider. The ticket was restored.",
+  },
+  "partly-failed": {
+    key: "failed",
+    title: "Ticket refund partly completed",
+    body: "One part of a multi-payment refund failed. The ticket remains void and needs review.",
+  },
+  "partly-succeeded": {
+    key: "partly-succeeded",
+    title: "Ticket refund partly completed",
+    body: "The provider completed one part of a refund that was recorded as failed. The ticket is void and the rest needs review.",
+  },
+  duplicate: {
+    key: "duplicate",
+    title: "Ticket refunded more than once",
+    body: "The provider completed an earlier refund attempt after another one began. Check what the buyer received.",
+  },
+  "succeeded-after-check-in": {
+    key: "after-check-in",
+    title: "Refund completed after check-in",
+    body: "The provider completed a refund recorded as failed, and the ticket had already checked in.",
+  },
+};
 
 /**
  * Bulk-refund an order for event-cancellation operations.

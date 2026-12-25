@@ -614,9 +614,32 @@ export async function markOrderRefunded(
   amountRefundedMinor?: number,
 ): Promise<TicketRecord[]> {
   return transaction(async (client) => {
-    const { rows: order } = await client.query<TicketRow>(
-      `select * from tickets
+    // A ticket with its own refund record is settled by that record, never by
+    // this guess. For the rest, `value` is what this payment covers: not an
+    // upgrade paid for separately, but including any downgrade that was
+    // refunded from another payment.
+    const { rows: order } = await client.query<TicketRow & { value: number }>(
+      `select tickets.*,
+              (coalesce(amount_paid_minor, 0)
+                - coalesce((
+                    select sum(upgrade.amount_delta_minor) from ticket_exchanges upgrade
+                     where upgrade.ticket_id = tickets.id and upgrade.status = 'completed'
+                       and upgrade.amount_delta_minor > 0
+                       and upgrade.payment_ref is distinct from $1
+                  ), 0)
+                + coalesce((
+                    select sum(refund.amount_minor) from ticket_exchange_refunds refund
+                      join ticket_exchanges downgrade on downgrade.id = refund.exchange_id
+                     where downgrade.ticket_id = tickets.id and downgrade.status = 'completed'
+                       and refund.payment_ref <> $1
+                  ), 0))::int as value
+         from tickets
         where payment_ref = $1
+          and not exists (
+            select 1 from ticket_refund_allocations allocation
+             where allocation.ticket_id = tickets.id
+               and allocation.state in ('processing', 'pending', 'succeeded')
+          )
         order by issued_at, id
         for update`,
       [paymentRef],
@@ -629,12 +652,12 @@ export async function markOrderRefunded(
     // partial refund void too many tickets.
     let covered = order;
     if (typeof amountRefundedMinor === "number" && amountRefundedMinor > 0) {
-      const total = order.reduce((sum, row) => sum + (row.amount_paid_minor ?? 0), 0);
+      const total = order.reduce((sum, row) => sum + row.value, 0);
       if (amountRefundedMinor < total) {
         covered = [];
         let remaining = amountRefundedMinor;
         for (const row of order) {
-          const price = row.amount_paid_minor ?? 0;
+          const price = row.value;
           if (price <= 0 || price > remaining) break;
           remaining -= price;
           covered.push(row);
