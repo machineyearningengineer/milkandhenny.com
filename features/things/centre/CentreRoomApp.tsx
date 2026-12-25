@@ -686,6 +686,16 @@ export function CentreRoom({
             <button type="button" aria-pressed={sound.effects} onClick={() => sound.cycle()}>
               {sound.effects ? "sound on" : "sound off"}
             </button>
+            {snapshot.canControl &&
+            (snapshot.phase === "racing" || snapshot.phase === "finishing") ? (
+              <CentreEndRaceButton
+                key={course!.hash}
+                onEnd={async () => {
+                  const result = await send({ type: "race.end", courseHash: course!.hash }, true);
+                  return Boolean(result?.ok && result.accepted);
+                }}
+              />
+            ) : null}
           </div>
           <p role="status" className="centre-message">
             {live.message}
@@ -818,6 +828,52 @@ function CentreLobby({
         </p>
       </main>
     </GameFrame>
+  );
+}
+
+function CentreEndRaceButton({ onEnd }: { onEnd: () => Promise<boolean> }) {
+  const [open, setOpen] = useState(false);
+  const [pending, setPending] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  return (
+    <>
+      <button
+        type="button"
+        onClick={() => {
+          setError(null);
+          setOpen(true);
+        }}
+        aria-haspopup="dialog"
+      >
+        end race
+      </button>
+      {open ? (
+        <GameActionDialog
+          tone="dark"
+          eyebrow="end race"
+          title="End the race for everyone?"
+          description="Anyone who has not reached the centre will not get a time. Finished times stay."
+          error={error}
+          cancelLabel="keep racing"
+          confirmLabel="end race"
+          pending={pending}
+          pendingLabel="ending…"
+          onCancel={() => {
+            setError(null);
+            setOpen(false);
+          }}
+          onConfirm={() => {
+            setError(null);
+            setPending(true);
+            void onEnd().then((ended) => {
+              setPending(false);
+              if (ended) setOpen(false);
+              else setError("Couldn’t end the race. Try again.");
+            });
+          }}
+        />
+      ) : null}
+    </>
   );
 }
 
