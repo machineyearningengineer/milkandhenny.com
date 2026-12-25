@@ -62,8 +62,9 @@ with the site's normal transfer.
 
 ## Rules
 
-- `mh-invitation` remembers the design for 60 days. `mh-site` means "just the site" for a week.
-- Only the homepage offers "just here for the site". `/shiny-shokoto` doesn't.
+- `mh-invitation` remembers the design for 60 days.
+- While the switch is on, `/` is the invitation on every visit and for link previews. Nothing on it
+  leads to the ordinary site. `/?site=1` still opens it.
 - `?design=ring` shows one without dealing it. `?ticket=…` reopens a guest's own, already signed.
 - A second reply from the same email sends the first ticket again. The page never shows that ticket.
 - Instagram is optional and only admins see it: it links to their profile beside each name in the admin.

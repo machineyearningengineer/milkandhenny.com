@@ -113,7 +113,7 @@ test("a note from a phone reaches the wall", async ({ page }) => {
     .toMatchObject([{ name: "Ada", body: "Happy birthday" }]);
 });
 
-test("the homepage switch, the way past it, and the wall", async ({ page, context }) => {
+test("the homepage switch, with no way past it, and the wall", async ({ page, context }) => {
   // Eight page loads, most of them heavy, take over 30 seconds on a slow CI machine.
   test.setTimeout(90_000);
   await pool.query(
@@ -129,11 +129,15 @@ test("the homepage switch, the way past it, and the wall", async ({ page, contex
   }).toPass({ timeout: 20_000 });
   for (const design of ["letter", "film", "player", "ring", "cloth"]) {
     await page.goto(`/?design=${design}`);
-    await expect(page.getByRole("button", { name: /site/i })).toBeVisible();
+    await expect(page.locator("#invitation")).toBeAttached();
+    await expect(page.getByRole("button", { name: /site/i })).toBeHidden();
   }
 
   await context.addCookies([{ name: "mh-site", value: "1", url: new URL(page.url()).origin }]);
   await page.goto("/");
+  await expect(page.locator("#invitation")).toBeAttached();
+
+  await page.goto("/?site=1");
   await expect(page.getByText("thoughts, stories, and things worth sharing")).toBeVisible();
 
   await page.goto("/wall/wal_abcdefghijklmnopqrstuvwxyz0");
