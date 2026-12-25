@@ -15,7 +15,8 @@ async function handleGET(request: Request, slug: string, photoId: string) {
 
   const album = await readAlbumManifest(slug);
   const photo = album?.photos.find((item) => item.id === photoId);
-  const width = photo?.widths.at(-1);
+  const requestedWidth = Number(new URL(request.url).searchParams.get("width"));
+  const width = photo?.widths.includes(requestedWidth) ? requestedWidth : photo?.widths.at(-1);
   if (!photo || !width) return Response.json({ error: "Photo not found" }, { status: 404 });
 
   const key = `albums/${slug}/images/${photoId}/${width}.webp`;
