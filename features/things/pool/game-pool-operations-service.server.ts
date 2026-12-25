@@ -14,13 +14,20 @@ import { MultiplayerRealtimeBackplane } from "../shared/multiplayer-realtime-bac
 
 export class GamePoolOperationError extends Data.TaggedError("GamePoolOperationError")<{
   readonly cause: unknown;
+  readonly message?: string;
   readonly operation: string;
 }> {}
+
+/** A room's own refusal is written for the player. Any other failure stays on the server. */
+function playerMessage(cause: unknown) {
+  return cause instanceof Error && cause.name === "GamePoolJoinError" ? cause.message : "";
+}
 
 function attempt<A>(operation: string, run: () => Promise<A>) {
   return Effect.tryPromise({
     try: (signal) => withOperationSignal(signal, run),
-    catch: (cause) => new GamePoolOperationError({ cause, operation }),
+    catch: (cause) =>
+      new GamePoolOperationError({ cause, message: playerMessage(cause), operation }),
   }).pipe(
     Effect.timeout(15_000),
     Effect.mapError((cause) =>
