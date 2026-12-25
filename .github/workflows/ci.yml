@@ -14,29 +14,12 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
-  verify:
+  scope:
     runs-on: ubuntu-latest
-    timeout-minutes: 40
-    services:
-      redis:
-        image: redis:7-alpine
-        ports:
-          - 56379:6379
-      postgres:
-        image: postgres:18-alpine
-        env:
-          POSTGRES_PASSWORD: test
-          POSTGRES_DB: mah_test
-        ports:
-          - 55432:5432
-        options: >-
-          --health-cmd "pg_isready -U postgres -d mah_test"
-          --health-interval 5s
-          --health-timeout 5s
-          --health-retries 10
-    env:
-      REDIS_URL: redis://127.0.0.1:56379
-      TEST_DATABASE_URL: postgres://postgres:test@127.0.0.1:55432/mah_test
+    timeout-minutes: 5
+    outputs:
+      code: ${{ steps.scope.outputs.code }}
+      judging: ${{ steps.scope.outputs.judging }}
     steps:
       - uses: actions/checkout@v7
         with:
@@ -71,43 +54,114 @@ jobs:
           if [[ "$code" == false ]]; then
             echo 'Documentation-only change: code verification is not needed.' >> "$GITHUB_STEP_SUMMARY"
           fi
+
+  test:
+    needs: scope
+    if: needs.scope.outputs.code == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    services:
+      redis:
+        image: redis:7-alpine
+        ports:
+          - 56379:6379
+      postgres:
+        image: postgres:18-alpine
+        env:
+          POSTGRES_PASSWORD: test
+          POSTGRES_DB: mah_test
+        ports:
+          - 55432:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres -d mah_test"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+    env:
+      REDIS_URL: redis://127.0.0.1:56379
+      TEST_DATABASE_URL: postgres://postgres:test@127.0.0.1:55432/mah_test
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
       - uses: pnpm/action-setup@v6
-        if: steps.scope.outputs.code == 'true'
       - uses: actions/setup-node@v7
-        if: steps.scope.outputs.code == 'true'
         with:
           node-version: 22
           cache: pnpm
       - name: Install dependencies
-        if: steps.scope.outputs.code == 'true'
         run: pnpm install --frozen-lockfile
       - name: Check source
-        if: steps.scope.outputs.code == 'true'
         run: pnpm check
       - name: Check changed game judging assets
-        if: steps.scope.outputs.judging == 'true'
+        if: needs.scope.outputs.judging == 'true'
         run: pnpm check:game-judging --base "$GAME_JUDGING_BASE"
         env:
           GAME_JUDGING_BASE: ${{ github.event.pull_request.base.sha || github.event.before }}
       - name: Install media test tools
-        if: steps.scope.outputs.code == 'true'
         run: |
           if ! command -v ffmpeg || ! command -v exiftool; then
             sudo apt-get update
             sudo apt-get install -y --no-install-recommends ffmpeg libimage-exiftool-perl
           fi
       - name: Test
-        if: steps.scope.outputs.code == 'true'
         run: pnpm test
       - name: Build
-        if: steps.scope.outputs.code == 'true'
         run: pnpm build
+
+  browser:
+    needs: scope
+    if: needs.scope.outputs.code == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    services:
+      redis:
+        image: redis:7-alpine
+        ports:
+          - 56379:6379
+      postgres:
+        image: postgres:18-alpine
+        env:
+          POSTGRES_PASSWORD: test
+          POSTGRES_DB: mah_test
+        ports:
+          - 55432:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres -d mah_test"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+    env:
+      REDIS_URL: redis://127.0.0.1:56379
+      TEST_DATABASE_URL: postgres://postgres:test@127.0.0.1:55432/mah_test
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+      - uses: pnpm/action-setup@v6
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+          cache: pnpm
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
+      - name: Install media test tools
+        run: |
+          if ! command -v ffmpeg || ! command -v exiftool; then
+            sudo apt-get update
+            sudo apt-get install -y --no-install-recommends ffmpeg libimage-exiftool-perl
+          fi
       - name: Install Chromium
-        if: steps.scope.outputs.code == 'true'
         run: pnpm exec playwright install --with-deps chromium
+      - name: Migrate database
+        run: pnpm database:migrate
+        env:
+          DATABASE_URL: ${{ env.TEST_DATABASE_URL }}
+      # `pnpm build` and `pnpm dev` copy these; Playwright starts Vite directly.
+      - name: Copy drawing fonts
+        run: node scripts/copy-excalidraw-fonts.mjs
       - name: Browser journeys
         id: browser
-        if: steps.scope.outputs.code == 'true'
         run: pnpm test:e2e --max-failures=1 --global-timeout=1200000
       - name: Save browser failure evidence
         if: failure() && steps.browser.outcome == 'failure'
@@ -117,3 +171,27 @@ jobs:
           path: test-results/
           retention-days: 7
           if-no-files-found: ignore
+
+  # The required check. It always runs, because GitHub counts a skipped required
+  # check as passed. Code jobs may be skipped only for a documentation-only change.
+  verify:
+    needs: [scope, test, browser]
+    if: always()
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Check job results
+        env:
+          CODE: ${{ needs.scope.outputs.code }}
+          SCOPE: ${{ needs.scope.result }}
+          TEST: ${{ needs.test.result }}
+          BROWSER: ${{ needs.browser.result }}
+        shell: bash
+        run: |
+          echo "code=$CODE scope=$SCOPE test=$TEST browser=$BROWSER"
+          case "$CODE" in
+            true) expected=success ;;
+            false) expected=skipped ;;
+            *) exit 1 ;;
+          esac
+          [[ "$SCOPE" == success && "$TEST" == "$expected" && "$BROWSER" == "$expected" ]]

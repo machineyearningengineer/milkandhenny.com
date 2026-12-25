@@ -21,20 +21,23 @@ evidence. Do not repeatedly run the full suite while iterating.
 
 ## CI
 
-[CI](../.github/workflows/ci.yml) has one `verify` job on pull requests, pushes to
-`main`, and manual dispatch. Code changes run `pnpm check`, `pnpm test`,
-`pnpm build`, then the Chromium journeys. CI supplies Postgres, Redis, and media
-tools. Browser runs stop after the first failed test (including its retry) and
-have a twenty-minute global limit, leaving time to upload failure evidence before
-the job limit. Browser failures retain screenshots and traces for seven days.
+[CI](../.github/workflows/ci.yml) runs on pull requests, pushes to `main`, and
+manual dispatch. For code changes, two jobs run at the same time: `test` runs
+`pnpm check`, `pnpm test`, and `pnpm build`; `browser` migrates its own database
+and runs the Chromium journeys. Each has its own Postgres, Redis, and media
+tools. `verify` runs last and is the required check: it fails if a job failed,
+was cancelled, or was skipped for a code change. Browser runs stop after the
+first failed test (including its retry) and have a twenty-minute global limit,
+leaving time to upload failure evidence before the job limit. Browser failures
+retain screenshots and traces for seven days.
 
 Only changes entirely within `README.md`, `AGENTS.md`, Markdown files under
-`docs/`, or rule files under `.cursor/rules/` skip code verification. The job
-still runs and checks diff whitespace, so a required check can complete.
-Service containers still start for these runs; dependency installation, tests,
-and builds are skipped. Content, unknown paths, configuration, and workflow
-changes receive full verification. Renames include both old and new paths.
-Manual runs and unavailable comparison commits default to full verification.
+`docs/`, or rule files under `.cursor/rules/` skip code verification. The `scope`
+job decides this and checks diff whitespace. The `test` and `browser` jobs are
+then skipped, and `verify` still completes. Content, unknown paths,
+configuration, and workflow changes receive full verification. Renames include
+both old and new paths. Manual runs and unavailable comparison commits default to
+full verification.
 
 Changed Hot & Cold assets also run the judging-version guard. The full Git
 history supports PR merge-base comparisons and multi-commit pushes. Generated
