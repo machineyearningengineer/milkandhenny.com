@@ -582,11 +582,8 @@ button {
 /* A phone browser with its bars showing: keep the buttons above the heap. */
 @media (max-height: 780px) and (max-width: 799px) {
   .reply h2 {
-    font-size: 44px;
-    margin: 18px 0 14px;
-  }
-  .reply h2 br {
-    display: none;
+    margin-top: 16px;
+    margin-bottom: 14px;
   }
   .reply .f {
     margin-bottom: 11px;
@@ -684,4 +681,21 @@ button {
   .done .after {
     margin-top: 0;
   }
+}
+
+/* phone and Instagram share a row, so "optional" is said once */
+.two {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  column-gap: 20px;
+  align-items: start;
+}
+.two > * {
+  min-width: 0;
+}
+.two .opt {
+  grid-column: 1 / -1;
+  color: var(--soft);
+  font-size: 15px;
+  margin: -4px 0 12px;
 }

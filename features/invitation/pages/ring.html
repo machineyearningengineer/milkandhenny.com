@@ -80,23 +80,26 @@
               />
               <p class="err" id="e-e"></p>
             </div>
-            <div class="f">
-              <label for="t" data-fly>text me on (only if you like)</label
-              ><input id="t" name="tel" type="tel" autocomplete="tel" aria-describedby="t-e" />
-              <p class="err" id="t-e"></p>
-            </div>
-            <div class="f">
-              <label for="ig" data-fly>my instagram is (if you have one)</label
-              ><input
-                id="ig"
-                name="ig"
-                autocapitalize="none"
-                autocorrect="off"
-                spellcheck="false"
-                maxlength="100"
-                aria-describedby="ig-e"
-              />
-              <p class="err" id="ig-e"></p>
+            <div class="two" role="group" aria-label="Both optional">
+              <div class="f">
+                <label for="t" data-fly>text me on</label
+                ><input id="t" name="tel" type="tel" autocomplete="tel" aria-describedby="t-e" />
+                <p class="err" id="t-e"></p>
+              </div>
+              <div class="f">
+                <label for="ig" data-fly>my insta is</label
+                ><input
+                  id="ig"
+                  name="ig"
+                  autocapitalize="none"
+                  autocorrect="off"
+                  spellcheck="false"
+                  maxlength="100"
+                  aria-describedby="ig-e"
+                />
+                <p class="err" id="ig-e"></p>
+              </div>
+              <p class="opt" data-fly>(both optional)</p>
             </div>
             <div class="f">
               <label class="tick"

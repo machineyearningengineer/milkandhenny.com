@@ -100,18 +100,19 @@
               ><span>Email, so I can tell you</span
               ><input name="e" type="email" inputmode="email" autocomplete="email"
             /></label>
-            <label
-              ><span>Number, if you want texts</span
-              ><input name="t" type="tel" autocomplete="tel" /></label
-            ><label
-              ><span>Instagram, if you have one</span
-              ><input
-                name="ig"
-                autocapitalize="none"
-                autocorrect="off"
-                spellcheck="false"
-                maxlength="100"
-            /></label>
+            <div class="two" role="group" aria-label="Both optional">
+              <label><span>Number</span><input name="t" type="tel" autocomplete="tel" /></label
+              ><label
+                ><span>Instagram</span
+                ><input
+                  name="ig"
+                  autocapitalize="none"
+                  autocorrect="off"
+                  spellcheck="false"
+                  maxlength="100"
+              /></label>
+              <p class="opt">Both optional</p>
+            </div>
             <label class="ck"
               ><input type="checkbox" name="s" /><span
                 >I'll wear something shiny and I will dance.</span

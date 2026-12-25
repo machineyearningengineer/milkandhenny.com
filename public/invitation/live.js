@@ -71,7 +71,13 @@ const live = (() => {
     /* A phone only lets sound start as a finger lifts, and a call or an alarm can stop it.
        So every tap puts it right, as long as it's `wanted`. */
     keepAwake(ctx, wanted = () => true) {
+      // Back from the email, nobody has tapped yet. Some browsers would play anyway; wait to be asked.
+      if (navigator.userActivation && !navigator.userActivation.hasBeenActive) {
+        ctx.resume = () => Promise.resolve();
+        void ctx.suspend();
+      }
       const again = () => {
+        delete ctx.resume;
         if (ctx.state !== "running" && ctx.state !== "closed" && wanted())
           ctx.resume().catch(() => {});
       };
