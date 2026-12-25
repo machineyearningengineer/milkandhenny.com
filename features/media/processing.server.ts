@@ -558,10 +558,6 @@ type ProcessedImage = {
   thumb: ImageVariant;
   /** WebP full-size at FULL_WIDTH */
   full: ImageVariant;
-  /** JPEG original (source converted to JPEG for consistent downloads) */
-  original: ImageVariant;
-  /** JPEG at OG_WIDTH×OG_HEIGHT for Open Graph / social sharing */
-  og: ImageVariant;
   /** Original dimensions from Sharp metadata */
   width: number;
   height: number;
@@ -569,8 +565,6 @@ type ProcessedImage = {
   takenAt: string | null;
   /** Still-image Live Photo content identifier, if available. */
   livePhotoContentId?: string | null;
-  /** Tiny base64 data URI for blur-up placeholder (~300 bytes) */
-  blur: string;
 };
 
 type ProcessedAlbumSource = {
@@ -770,48 +764,26 @@ async function processResponsiveImage(
 /* ─── Processing ─── */
 
 /**
- * Process a raw image buffer into thumb + full + original + og variants + blur placeholder.
+ * Process a transfer image into the two sizes a transfer shows. Downloads serve the uploaded file.
  *
  * - thumb: 600px WebP (gallery grids)
  * - full: 1600px WebP (lightbox viewing)
- * - original: JPEG 95 for downloads (passthrough if already JPEG)
- * - og: 1200×630 JPEG for social sharing
- * - blur: tiny base64 data URI for instant placeholder (~300 bytes)
- *
- * All formats are handled cross-platform by Sharp (EXIF for JPEG/PNG/TIFF/WebP,
- * libheif for HEIC/HIF container rotation). Optional `rotationOverride` forces
- * portrait or landscape when EXIF data is missing or wrong.
  */
 async function processImageVariants(
   raw: Buffer,
-  sourceExt: string,
-  focalPercent?: FocalPercent,
-  ogOverlay?: OgOverlay,
-  rotationOverride?: RotationOverride,
+  sourceExtOrFilename: string,
 ): Promise<ProcessedImage> {
-  const ext = sourceExt.toLowerCase();
+  const ext = path.extname(sourceExtOrFilename).toLowerCase() || sourceExtOrFilename.toLowerCase();
   const {
     buffer: processingSource,
     takenAt,
     livePhotoContentId: sourceLivePhotoContentId,
   } = await resolveImageProcessingSource(raw, ext);
-  const { buffer: rotated, width, height } = await autoRotate(processingSource, rotationOverride);
+  const { buffer: rotated, width, height } = await autoRotate(processingSource);
 
-  // Generate all variants in parallel where possible
-  const [thumb, full, blur, originalBuffer, og, livePhotoContentId] = await Promise.all([
+  const [thumb, full, livePhotoContentId] = await Promise.all([
     sharp(rotated).resize(THUMB_WIDTH).webp({ quality: 80 }).toBuffer(),
     sharp(rotated).resize(FULL_WIDTH).webp({ quality: 85 }).toBuffer(),
-    generateBlurDataUri(rotated),
-    ext === ".jpg" || ext === ".jpeg"
-      ? Promise.resolve(rotated)
-      : sharp(rotated).jpeg({ quality: 95 }).toBuffer(),
-    (async () => {
-      let ogPipeline = await cropToOg(rotated, focalPercent);
-      if (ogOverlay) {
-        ogPipeline = ogPipeline.composite([{ input: buildOgOverlaySvg(ogOverlay) }]);
-      }
-      return ogPipeline.jpeg({ quality: 70, mozjpeg: true }).toBuffer();
-    })(),
     HEIF_EXTENSIONS.test(ext)
       ? Promise.resolve(sourceLivePhotoContentId ?? null)
       : Promise.resolve(sourceLivePhotoContentId ?? null).then((value) =>
@@ -819,22 +791,13 @@ async function processImageVariants(
         ),
   ]);
 
-  const isJpeg = ext === ".jpg" || ext === ".jpeg";
-
   return {
     thumb: { buffer: thumb, contentType: "image/webp", ext: ".webp" },
     full: { buffer: full, contentType: "image/webp", ext: ".webp" },
-    original: {
-      buffer: originalBuffer,
-      contentType: "image/jpeg",
-      ext: isJpeg ? ext : ".jpg",
-    },
-    og: { buffer: og, contentType: "image/jpeg", ext: ".jpg" },
     width,
     height,
     takenAt,
     ...(livePhotoContentId ? { livePhotoContentId } : {}),
-    blur,
   };
 }
 
@@ -1120,8 +1083,8 @@ async function processVideoVariantsFromSource(
 
 /**
  * Process a single image to a web-optimised WebP.
- * Simpler than processImageVariants — one output, not three.
- * Used for blog images where thumb/full/original split isn't needed.
+ * Simpler than processImageVariants — one output, not two.
+ * Used for blog images where the thumb/full split isn't needed.
  */
 async function processToWebP(
   raw: Buffer,
