@@ -5192,6 +5192,16 @@ const MIGRATIONS: Migration[] = [
       ));
     `,
   },
+  {
+    id: "0124_invitation_instagram",
+    sql: `
+      -- Optional, so whoever says yes can see who is asking.
+      alter table invitation_requests
+        add column instagram text check (instagram ~ '^[a-z0-9._]{1,30}$');
+      alter table invitation_replies
+        add column instagram text check (instagram ~ '^[a-z0-9._]{1,30}$');
+    `,
+  },
 ];
 
 interface PitchDocumentSchemaRow extends QueryResultRow {

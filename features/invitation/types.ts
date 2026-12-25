@@ -53,6 +53,18 @@ export function parseSignature(value: unknown): InvitationSignature | null {
   return clean.length > 0 ? { aspect: round(aspect), strokes: clean } : null;
 }
 
+/** The handle from "@abel", "abel" or a profile link. Undefined when blank, null when it isn't one. */
+export function parseInstagram(value: unknown): string | null | undefined {
+  if (typeof value !== "string" || !value.trim()) return undefined;
+  const handle = value
+    .trim()
+    .replace(/^(https?:\/\/)?(www\.|m\.)?instagram\.com\//i, "")
+    .replace(/^@/, "")
+    .replace(/\/?([?#].*)?$/, "")
+    .toLowerCase();
+  return /^[a-z0-9._]{1,30}$/.test(handle) ? handle : null;
+}
+
 export function firstName(name: string): string {
   return name.trim().split(/\s+/)[0]?.slice(0, 24) ?? "";
 }
@@ -81,6 +93,7 @@ export type InvitationReplyView = {
   name: string;
   email?: string;
   phone?: string;
+  instagram?: string;
   design: InvitationDesign;
   signature: InvitationSignature;
   hidden: boolean;
@@ -95,6 +108,7 @@ export type InvitationRequestView = {
   name: string;
   email: string;
   phone?: string;
+  instagram?: string;
   design: InvitationDesign;
   signature: InvitationSignature;
   status: "waiting" | "out";

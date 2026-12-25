@@ -49,8 +49,10 @@ with the site's normal transfer.
 ## Rules
 
 - `mh-invitation` remembers the design for 60 days. `mh-site` means "just the site" for a week.
+- Only the homepage offers "just here for the site". `/shiny-shokoto` doesn't.
 - `?design=ring` shows one without dealing it. `?ticket=…` reopens a guest's own, already signed.
 - A second reply from the same email sends the first ticket again. The page never shows that ticket.
+- Instagram is optional and only admins see it: it links to their profile beside each name in the admin.
 - A guest has one +1. The +1 gets an email, signs for themselves, and is let in like anyone else.
 - The clip is made in the browser. Nothing is uploaded.
 - A fault in the invitation falls back to the ordinary homepage.

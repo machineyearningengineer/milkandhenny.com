@@ -581,6 +581,16 @@ button {
 }
 /* A phone browser with its bars showing: keep the buttons above the heap. */
 @media (max-height: 780px) and (max-width: 799px) {
+  .reply h2 {
+    font-size: 44px;
+    margin: 18px 0 14px;
+  }
+  .reply h2 br {
+    display: none;
+  }
+  .reply .f {
+    margin-bottom: 11px;
+  }
   .invite .in {
     padding-top: 14px;
     padding-bottom: calc(var(--heap, 0px) + 12px);
@@ -626,7 +636,7 @@ button {
   .reply h2 br {
     display: none;
   }
-  .f {
+  .reply .f {
     margin-bottom: 9px;
   }
   .f input:not([type="checkbox"]) {

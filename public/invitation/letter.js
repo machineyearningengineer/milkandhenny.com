@@ -549,10 +549,12 @@ function player() {
     from = 0,
     off = false,
     lvl = 0,
+    asked = 0,
+    level = [0, 19000],
     raw = live.song();
   const prime = () => {
     if (A) {
-      if (A.state === "suspended") A.resume();
+      if (A.state !== "running") A.resume().catch(() => {});
       return;
     }
     const C = window.AudioContext || window.webkitAudioContext;
@@ -567,7 +569,8 @@ function player() {
     g.connect(A.destination);
     buf = raw.then((bytes) => A.decodeAudioData(bytes));
     buf.catch(() => {});
-    A.resume();
+    A.resume().catch(() => {});
+    live.keepAwake(A);
   };
   const to = (v, f, s) => {
     lvl = v;
@@ -581,10 +584,17 @@ function player() {
   const start = async (b0, v) => {
     prime();
     if (!A) return;
-    const b = (B_ = await buf);
+    const mine = ++asked;
+    level = [v, 19000];
+    try {
+      B_ = await buf;
+    } catch {
+      return; // no song, still an invitation
+    }
+    if (mine !== asked) return; // they moved on while it was loading
     src?.stop();
     src = A.createBufferSource();
-    src.buffer = b;
+    src.buffer = B_;
     src.loop = true;
     src.loopStart = BEAT0 + 8 * SPB;
     src.loopEnd = BEAT0 + 64 * SPB;
@@ -592,11 +602,11 @@ function player() {
     from = b0;
     t0 = A.currentTime;
     src.start(t0, BEAT0 + b0 * SPB);
-    to(v, 19000, 0.03);
+    to(...level, 0.03);
   };
   document.addEventListener(
     "visibilitychange",
-    () => A && (document.hidden ? A.suspend() : A.resume()),
+    () => A && (document.hidden ? A.suspend() : A.resume().catch(() => {})),
   );
   let B_;
   return {
@@ -606,9 +616,11 @@ function player() {
     leak: () => start(6.6, 0.6),
     full: () => start(20, 0.9),
     under() {
-      src && to(0.17, 700, 0.9);
+      level = [0.17, 700];
+      if (src) to(...level, 0.9);
     },
     stop() {
+      asked++;
       if (!src || !A) return;
       const n = A.currentTime,
         s = src;
@@ -911,8 +923,10 @@ function invite(el, mode) {
     el.querySelector(".after").hidden = s !== "done";
     $(".front").inert = s !== "front";
     $(".seal").inert = s !== "back";
-    $(".mute").classList.toggle("gone", s !== "done");
-    $(".mute").inert = s !== "done";
+    const heard = ["letter", "reply", "sign", "done"].includes(s);
+    $(".mute").classList.toggle("gone", !heard);
+    $(".mute").classList.toggle("paper", s !== "done");
+    $(".mute").inert = !heard;
     if (s === "done") {
       step = 0;
       doneAt = performance.now();
@@ -1156,6 +1170,7 @@ function invite(el, mode) {
             name: f.n.value,
             email: f.e.value,
             phone: f.t.value,
+            instagram: f.ig.value,
             shiny: f.s.checked,
             marketing: f.m.checked,
             signature: sig.strokes.text

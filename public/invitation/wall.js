@@ -385,11 +385,17 @@
       b0 = now;
       return;
     }
-    au = au || new AudioContext();
-    await au.resume();
-    if (!song.b) {
-      const response = await fetch("/audio/shiny-shokoto-v1.mp3");
-      song.b = await au.decodeAudioData(await response.arrayBuffer());
+    if (song.loading) return; // pressed twice: still only one of it
+    song.loading = true;
+    try {
+      au = au || new AudioContext();
+      await au.resume();
+      if (!song.b) {
+        const response = await fetch("/audio/shiny-shokoto-v1.mp3");
+        song.b = await au.decodeAudioData(await response.arrayBuffer());
+      }
+    } finally {
+      song.loading = false;
     }
     const q = 60 / 121.6;
     src = au.createBufferSource();

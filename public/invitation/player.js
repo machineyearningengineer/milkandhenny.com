@@ -97,6 +97,7 @@ const Snd = (() => {
       if (A)
         try {
           build(new A());
+          live.keepAwake(C);
           load(C);
         } catch (e) {}
     }
@@ -1448,7 +1449,7 @@ function makeGL(cv, scr, gly, eng, sig) {
       h = "Fair enough.";
       b = ["I'll live."];
       ka = "wait, yes";
-      kb = "to the site";
+      kb = live.site ? "to the site" : "";
     }
     const age = now - trAt,
       show = calm || !h ? 1e9 : Math.floor(age * 46);
@@ -1664,7 +1665,7 @@ function makeGL(cv, scr, gly, eng, sig) {
       lb = {
         play: tr === 4 ? "Not this year" : "Next track",
         done: canBring() ? "Add a +1" : "",
-        no: "Go to the site",
+        no: live.site ? "Go to the site" : "",
       }[mode];
     A.hidden = !la;
     B.hidden = !lb;
@@ -1812,7 +1813,7 @@ function makeGL(cv, scr, gly, eng, sig) {
       refresh();
     } else if (mode === "play") nextTrack();
     else if (mode === "done") openPlus();
-    else if (mode === "no") live.leave();
+    else if (mode === "no" && live.site) live.leave();
   }
   function openCard() {
     cd = $("card");
@@ -2352,7 +2353,7 @@ function makeGL(cv, scr, gly, eng, sig) {
     $("signing").classList.remove("on");
     yawTo = Math.round(yaw / (Math.PI * 2)) * Math.PI * 2;
     openCard();
-    const id = { n: "n", e: "m", t: "p" }[field];
+    const id = { n: "n", e: "m", t: "p", ig: "ig" }[field];
     $("e" + id).textContent = message;
     $(id).setAttribute("aria-invalid", true);
     cardSize();
@@ -2382,6 +2383,7 @@ function makeGL(cv, scr, gly, eng, sig) {
           name: $("n").value,
           email: $("m").value,
           phone: $("p").value,
+          instagram: $("ig").value,
           shiny: $("s").checked,
           marketing: $("x").checked,
           signature: ink.typed.trim()

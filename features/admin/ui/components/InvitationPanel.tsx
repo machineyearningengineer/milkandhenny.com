@@ -61,12 +61,13 @@ function csvCell(value: string | undefined): string {
 
 function downloadList(replies: InvitationReplyView[], requests: InvitationRequestView[]): void {
   const rows = [
-    ["status", "name", "email", "phone", "+1", "invitation", "answered", "arrived"],
+    ["status", "name", "email", "phone", "instagram", "+1", "invitation", "answered", "arrived"],
     ...requests.map((request) => [
       request.status === "waiting" ? "waiting" : "said no",
       request.name,
       request.email,
       request.phone,
+      request.instagram,
       undefined,
       request.design,
       request.createdAt,
@@ -77,6 +78,7 @@ function downloadList(replies: InvitationReplyView[], requests: InvitationReques
       reply.name,
       reply.email,
       reply.phone,
+      reply.instagram,
       reply.plusOne,
       reply.design,
       reply.createdAt,
@@ -99,7 +101,7 @@ function Guest({
   faded = false,
   children,
 }: {
-  guest: Pick<InvitationReplyView, "name" | "email" | "phone" | "signature">;
+  guest: Pick<InvitationReplyView, "name" | "email" | "phone" | "instagram" | "signature">;
   details: (string | null | undefined)[];
   faded?: boolean;
   children: ReactNode;
@@ -114,6 +116,17 @@ function Guest({
         <span className="mt-1 block break-words font-mono text-micro theme-muted">
           {[guest.email, guest.phone].filter(Boolean).join(" · ")}
         </span>
+        {guest.instagram ? (
+          <a
+            href={`https://www.instagram.com/${guest.instagram}/`}
+            target="_blank"
+            rel="noreferrer"
+            aria-label={`${guest.name} on Instagram`}
+            className="inline-flex min-h-11 items-center font-mono text-micro text-foreground underline underline-offset-4"
+          >
+            @{guest.instagram}
+          </a>
+        ) : null}
         <span className="mt-1 block font-mono text-micro theme-faint">
           {details.filter(Boolean).join(" · ")}
         </span>

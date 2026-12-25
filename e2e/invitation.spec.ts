@@ -43,8 +43,10 @@ for (const design of ["letter", "film", "player", "ring", "cloth"]) {
     });
     await page.setViewportSize({ width: 390, height: 844 });
     await page.goto(`/shiny-shokoto?design=${design}`);
-    await expect(page.getByRole("button", { name: /site/i })).toBeVisible();
+    await expect(page.getByRole("button").first()).toBeVisible();
     await page.waitForTimeout(500);
+    // Only the homepage offers the way past.
+    await expect(page.getByRole("button", { name: /site/i })).toHaveCount(0);
     expect(faults).toEqual([]);
   });
 }
@@ -119,6 +121,10 @@ test("the homepage switch, the way past it, and the wall", async ({ page, contex
     await page.goto("/");
     await expect(page.locator("#invitation")).toBeAttached({ timeout: 500 });
   }).toPass({ timeout: 20_000 });
+  for (const design of ["letter", "film", "player", "ring", "cloth"]) {
+    await page.goto(`/?design=${design}`);
+    await expect(page.getByRole("button", { name: /site/i })).toBeVisible();
+  }
 
   await context.addCookies([{ name: "mh-site", value: "1", url: new URL(page.url()).origin }]);
   await page.goto("/");

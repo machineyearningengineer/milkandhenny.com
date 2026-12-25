@@ -20,7 +20,7 @@
     [0.17, "Last January I said outdress me or go home. A few hundred of you tried."],
     [0.37, "It's my birthday, so we go again. Friday 22 January, London."],
     [0.55, "This one's theme is Shiny Shokoto. Shokoto is Yoruba for trousers."],
-    [0.71, "Wear one shiny piece. Trousers, shirt, boots. Tiny accessories don't count."],
+    [0.71, "Wear one shiny piece. Trouser, shirt, boot. Tiny accessories don't count."],
     [0.87, "And be ready to dance, or you're not getting in."],
   ];
   /* the cut follows the song: [beat, place in the take]. the trousers drop on 16, turn round and shake on 24, and "take all my money" lands with the question on 40 */
@@ -457,6 +457,7 @@
     if (!C) return;
     if (!A.c) {
       A.c = new C();
+      live.keepAwake(A.c, () => S.hold || S.auto != null || S.state != "film");
       A.f = A.c.createBiquadFilter();
       A.f.type = "lowpass";
       A.f.frequency.value = 240;
@@ -532,6 +533,7 @@
     if (st == "film") {
       v = S.hold || S.auto != null ? mix(0.95, 0.8, ss(0.1, 0.6, S.p)) : 0;
       cut = open;
+      v *= mix(0.76, 1, ss(300, 5000, A.cut)); // the underwater filter boosts the bass: leave it room
     } else if (st == "ask") {
       v = 0.5;
       cut = 3600;
@@ -1246,12 +1248,13 @@
           name: $("#n").value,
           email: $("#e").value,
           phone: $("#t").value,
+          instagram: $("#ig").value,
           shiny: $("#s").checked,
           marketing: $("#x").checked,
           signature: typed.trim() ? { typed } : { strokes, aspect: 2 },
         }),
       (error) => {
-        if (!V[error.field] && error.field != "t") {
+        if (!V[error.field] && !["t", "ig"].includes(error.field)) {
           $("#ei").textContent = error.message;
           return;
         }

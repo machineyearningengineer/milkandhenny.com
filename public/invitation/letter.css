@@ -1061,6 +1061,11 @@
   opacity: 0.75;
   transition: opacity 0.4s;
 }
+.mute.paper {
+  color: #2b1a0c;
+  top: max(16px, env(safe-area-inset-top));
+  right: 20px;
+}
 .plus {
   position: absolute;
   left: 0;

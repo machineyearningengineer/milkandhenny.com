@@ -2,7 +2,7 @@ import { createFileRoute } from "@tanstack/react-router";
 
 import { answerInvitation } from "@/features/event-operations/invitation-reply.server";
 import { cleanName, failed, readRecord, tooMany } from "@/features/invitation/request.server";
-import { isInvitationDesign, parseSignature } from "@/features/invitation/types";
+import { isInvitationDesign, parseInstagram, parseSignature } from "@/features/invitation/types";
 import { apiErrorFromRequest } from "@/lib/platform/api-error";
 import { getBaseUrlForRequest } from "@/lib/shared/config";
 import { assessEmailAddress } from "@/lib/shared/email-address";
@@ -33,6 +33,9 @@ async function handlePOST(request: Request) {
   const phone = readPhone(body.phone);
   if (phone === null)
     return failed(400, "That number doesn't look right. Fix it or leave it out.", "t");
+  const instagram = parseInstagram(body.instagram);
+  if (instagram === null)
+    return failed(400, "That Instagram doesn't look right. Fix it or leave it out.", "ig");
   if (body.shiny !== true) return failed(400, "No shine, no dance, no entry.");
   const signature = parseSignature(body.signature);
   if (!signature) return failed(400, "I can't read that signature. Give it another go.");
@@ -44,6 +47,7 @@ async function handlePOST(request: Request) {
         name,
         email: email.normalized,
         phone,
+        instagram,
         marketingOptIn: body.marketing === true,
         signature,
       },

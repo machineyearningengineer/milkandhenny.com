@@ -54,11 +54,12 @@ export type InvitationRequest = {
   email: string;
   name: string;
   phone: string | null;
+  instagram: string | null;
   design: InvitationDesign;
   signature: InvitationSignature;
   status: "waiting" | "in" | "out";
 };
-const REQUEST_COLUMNS = "id, email, name, phone, design, signature, status";
+const REQUEST_COLUMNS = "id, email, name, phone, instagram, design, signature, status";
 
 export function requestById(eventSlug: string, id: string): Promise<InvitationRequest | null> {
   if (!UUID.test(id)) return Promise.resolve(null);
@@ -84,18 +85,20 @@ export function saveRequest(input: {
   email: string;
   name: string;
   phone?: string;
+  instagram?: string;
   design: InvitationDesign;
   signature: InvitationSignature;
 }): Promise<InvitationRequest | null> {
   return queryOne<InvitationRequest>(
-    `insert into invitation_requests (event_slug, email, name, phone, design, signature)
-     values ($1, $2, $3, $4, $5, $6::jsonb)
+    `insert into invitation_requests (event_slug, email, name, phone, instagram, design, signature)
+     values ($1, $2, $3, $4, $5, $6, $7::jsonb)
      on conflict (event_slug, email) do nothing returning ${REQUEST_COLUMNS}`,
     [
       input.eventSlug,
       input.email,
       input.name,
       input.phone ?? null,
+      input.instagram ?? null,
       input.design,
       JSON.stringify(input.signature),
     ],
@@ -133,8 +136,8 @@ export async function ticketForReply(eventSlug: string, id: string): Promise<Rep
 export async function markRemoved(eventSlug: string, replyId: string): Promise<void> {
   await query(
     `insert into invitation_requests
-            (event_slug, email, name, phone, design, signature, status, decided_at)
-     select r.event_slug, lower(t.email), t.holder_name, r.phone, r.design, r.signature, 'out', now()
+            (event_slug, email, name, phone, instagram, design, signature, status, decided_at)
+     select r.event_slug, lower(t.email), t.holder_name, r.phone, r.instagram, r.design, r.signature, 'out', now()
        from invitation_replies r join tickets t on t.id = r.ticket_id
       where r.event_slug = $1 and r.id = $2 and t.email is not null
      on conflict (event_slug, email) do update set status = 'out', decided_at = now()`,
@@ -250,10 +253,11 @@ export async function saveReply(input: {
   design: InvitationDesign;
   signature: InvitationSignature;
   phone?: string;
+  instagram?: string;
 }): Promise<void> {
   await query(
-    `insert into invitation_replies (ticket_id, order_id, event_slug, design, signature, phone)
-     values ($1, $2, $3, $4, $5::jsonb, $6)
+    `insert into invitation_replies (ticket_id, order_id, event_slug, design, signature, phone, instagram)
+     values ($1, $2, $3, $4, $5::jsonb, $6, $7)
      on conflict (ticket_id) do nothing`,
     [
       input.ticketId,
@@ -262,6 +266,7 @@ export async function saveReply(input: {
       input.design,
       JSON.stringify(input.signature),
       input.phone ?? null,
+      input.instagram ?? null,
     ],
   );
 }
@@ -364,7 +369,7 @@ export async function readAdminView(eventSlug: string): Promise<InvitationAdminV
         brought_by: string | null;
       }
     >(
-      `select q.id, q.email, q.name, q.phone, q.design, q.signature, q.status, q.created_at,
+      `select q.id, q.email, q.name, q.phone, q.instagram, q.design, q.signature, q.status, q.created_at,
               (select t.holder_name
                  from invitation_plus_ones p join tickets t on t.id = p.ticket_id
                 where p.guest_email = q.email and t.event_slug = q.event_slug
@@ -384,6 +389,7 @@ export async function readAdminView(eventSlug: string): Promise<InvitationAdminV
       holder_name: string;
       email: string | null;
       phone: string | null;
+      instagram: string | null;
       design: InvitationDesign;
       signature: InvitationSignature;
       hidden_at: Date | null;
@@ -391,7 +397,7 @@ export async function readAdminView(eventSlug: string): Promise<InvitationAdminV
       created_at: Date;
       guest_name: string | null;
     }>(
-      `select r.id, t.holder_name, t.email, r.phone, r.design, r.signature, r.hidden_at,
+      `select r.id, t.holder_name, t.email, r.phone, r.instagram, r.design, r.signature, r.hidden_at,
               t.redeemed_at, r.created_at, p.guest_name
          from invitation_replies r
          join tickets t on t.id = r.ticket_id
@@ -412,6 +418,7 @@ export async function readAdminView(eventSlug: string): Promise<InvitationAdminV
       name: request.name,
       email: request.email,
       phone: request.phone ?? undefined,
+      instagram: request.instagram ?? undefined,
       design: request.design,
       signature: request.signature,
       status: request.status,
@@ -424,6 +431,7 @@ export async function readAdminView(eventSlug: string): Promise<InvitationAdminV
       name: row.holder_name,
       email: row.email ?? undefined,
       phone: row.phone ?? undefined,
+      instagram: row.instagram ?? undefined,
       design: row.design,
       signature: row.signature,
       hidden: row.hidden_at !== null,
