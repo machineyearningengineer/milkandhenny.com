@@ -43,7 +43,21 @@ function look(
   return { page, text, quiet, button, buttonText, ink, font };
 }
 
-/** "Friday 22 January, London" in the event's own timezone. */
+/** "10pm", or "10:30pm" when it isn't on the hour. */
+function hour(iso: string, timeZone: string): string {
+  return new Intl.DateTimeFormat("en-GB", {
+    hour: "numeric",
+    minute: "2-digit",
+    hour12: true,
+    timeZone,
+  })
+    .format(new Date(iso))
+    .replace(":00", "")
+    .replace(/\s/g, "")
+    .toLowerCase();
+}
+
+/** "Friday 22 January, 10pm to 3am, London" in the event's own timezone. */
 export function invitationDateLine(event: EventRecord): string {
   const day = new Intl.DateTimeFormat("en-GB", {
     weekday: "long",
@@ -53,7 +67,10 @@ export function invitationDateLine(event: EventRecord): string {
   })
     .format(new Date(event.startsAt))
     .replace(",", "");
-  return event.area ? `${day}, ${event.area}` : day;
+  const hours = [event.startsAt, event.endsAt]
+    .flatMap((iso) => (iso ? [hour(iso, event.timezone)] : []))
+    .join(" to ");
+  return [day, hours, event.area].filter(Boolean).join(", ");
 }
 
 const WHATSAPP_LINE = "Anything you need to know, I'll say it in there.";

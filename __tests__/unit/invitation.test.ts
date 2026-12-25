@@ -1,6 +1,8 @@
 import { describe, expect, it } from "vitest";
 
 import { isPresentPayment, startPresent } from "@/features/event-operations/present.server";
+import { formatEventHours, type EventRecord } from "@/features/events/types";
+import { invitationDateLine } from "@/features/invitation/email.server";
 import {
   firstName,
   isPresentAmount,
@@ -8,6 +10,27 @@ import {
   parseSignature,
 } from "@/features/invitation/types";
 import { renderSignaturePng } from "@/features/invitation/signature-image.server";
+
+describe("when the night is", () => {
+  const night = {
+    startsAt: "2027-01-22T22:00:00Z",
+    endsAt: "2027-01-23T03:00:00Z",
+    timezone: "Europe/London",
+    area: "London",
+  } as EventRecord;
+
+  it("puts the hours in the emails", () => {
+    expect(invitationDateLine(night)).toBe("Friday 22 January, 10pm to 3am, London");
+    expect(
+      invitationDateLine({ ...night, startsAt: "2027-01-22T22:30:00Z", endsAt: undefined }),
+    ).toBe("Friday 22 January, 10:30pm, London");
+  });
+
+  it("puts the hours on the ticket until there's a doors time", () => {
+    expect(formatEventHours(night)).toBe("22:00 – 3:00");
+    expect(formatEventHours({ ...night, doorsAt: "2027-01-22T21:30:00Z" })).toBe("Doors 21:30");
+  });
+});
 
 describe("invitation signatures", () => {
   it("keeps drawn strokes, rounded, and drops anything else on the point", () => {
