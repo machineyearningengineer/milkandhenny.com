@@ -601,6 +601,9 @@ void main(){float cd=1.;if(cutM>.5)cd=sd(C);if(cutM>1.5&&cd<0.)discard;
       E: 0,
       goE: 0,
       ph: 0,
+      back: 0,
+      run: 0,
+      stride: 0,
       rcIdx: map.get("c"),
       R,
       rc,
@@ -759,7 +762,7 @@ void main(){float cd=1.;if(cutM>.5)cd=sd(C);if(cutM>1.5&&cd<0.)discard;
       J = pose(b),
       cy = Math.cos(b.yaw + J.turn),
       sy = Math.sin(b.yaw + J.turn);
-    const wld = (x, y, z) => [cx + (x * cy + z * sy) * S, floor + y * S, (-x * sy + z * cy) * S + (b.back || 0)];
+    const wld = (x, y, z) => [cx + (x * cy + z * sy) * S, floor + y * S, (-x * sy + z * cy) * S + b.back];
     const ct = Math.cos(J.twist),
       st = Math.sin(J.twist),
       cr = Math.cos(J.roll),
@@ -1468,7 +1471,10 @@ void main(){float cd=1.;if(cutM>.5)cd=sd(C);if(cutM>1.5&&cd<0.)discard;
     sheet.shear(0.4);
     heapFloor(sheet);
     hideBehind();
-    if (tr) caught = { t: 0, heard: 0, step: 0 };
+    if (tr) {
+      tr.show = true;
+      caught = { t: 0, heard: 0, step: 0 };
+    }
     sheet.hooks
       .filter((h) => h.on)
       .sort((a, b) => Math.abs(a.x - x) - Math.abs(b.x - x))
@@ -1493,16 +1499,15 @@ void main(){float cd=1.;if(cutM>.5)cd=sd(C);if(cutM>1.5&&cd<0.)discard;
     tr.back = -0.75;
     for (let i = 0; i < tr.n; i++) tr.p[i * 3 + 2] = tr.q[i * 3 + 2] += tr.back;
     meshN(tr);
+    mesh(tr, tr.uv, tr.idx);
+    gl.bindBuffer(gl.ARRAY_BUFFER, tr.m.c);
+    gl.bufferSubData(gl.ARRAY_BUFFER, 0, tr.leg);
+    tr.goE = 1; // it isn't drawn, and doesn't move, until the cloth comes off
     for (let i = 0; i < 45; i++) {
       stepTrousers(tr, 1 / 90);
       if (i % 3 === 0) meshN(tr);
     }
     meshN(tr);
-    mesh(tr, tr.uv, tr.idx);
-    gl.bindBuffer(gl.ARRAY_BUFFER, tr.m.c);
-    gl.bufferSubData(gl.ARRAY_BUFFER, 0, tr.leg);
-    tr.goE = 1;
-    tr.show = true;
   }
   /* a hip into the back of the cloth, one side then the other, on the beat. Before anyone has touched it there's no song,
      so it only fidgets now and then */
@@ -1515,8 +1520,8 @@ void main(){float cd=1.;if(cutM>.5)cd=sd(C);if(cutM>1.5&&cd<0.)discard;
     poke = {
       x: (n % 2 ? 0.17 : -0.17) * S,
       y: 0.3 * S - 0.1,
-      r: 0.42,
-      f: on ? -0.01 : -0.006,
+      r: on ? 0.42 : 0.5,
+      f: on ? -0.01 : -0.0018,
       vx: 0,
       vy: 0,
       die: performance.now() + 90,
@@ -1544,7 +1549,7 @@ void main(){float cd=1.;if(cutM>.5)cd=sd(C);if(cutM>1.5&&cd<0.)discard;
     if (state === "cloth") invite();
     b.run = ss(0, 0.16, t);
     b.yaw = 1.45 * ss(0, 0.22, t);
-    b.stride = (b.stride || 0) + dt * 23;
+    b.stride += dt * 23;
     const foot = Math.floor(b.stride / Math.PI);
     if (foot !== c.step) {
       c.step = foot;
@@ -2767,7 +2772,7 @@ void main(){float cd=1.;if(cutM>.5)cd=sd(C);if(cutM>1.5&&cd<0.)discard;
     bump();
     if (caught) runAway(dt);
     lean = mix(lean, leanT, 0.05);
-    acc = Math.min(acc + dt, 0.05);
+    acc = Math.min(acc + dt, caught ? 0.025 : 0.05); // two cloths at once: a slow phone goes slower, not jerkier
     const h = 1 / 120;
     let any = 0;
     if (live) {
@@ -2790,7 +2795,7 @@ void main(){float cd=1.;if(cutM>.5)cd=sd(C);if(cutM>1.5&&cd<0.)discard;
         if (state === "cloth" && !dropping) trackLabel();
         if (sheet.floor && dropping) {
           settled += dt;
-          if (settled > 3.4) sheet.asleep = 1;
+          if (settled > (tr?.run ? 2.2 : 3.4)) sheet.asleep = 1; // the heap's still by then, and running needs the room
         }
       }
     } else {
@@ -2798,7 +2803,8 @@ void main(){float cd=1.;if(cutM>.5)cd=sd(C);if(cutM>1.5&&cd<0.)discard;
     }
     if (tr && tr.show) {
       const b = tr;
-      const still = paused || (!RM && !b.goE && Math.abs(b.vy) < 0.02);
+      const still =
+        paused || (caught?.stop && !b.run && caught.t - caught.stop > 0.2) || (!RM && !b.goE && Math.abs(b.vy) < 0.02);
       if (!still) {
         b.E += ((RM ? 0.12 : b.goE) - b.E) * Math.min(1, dt * (RM ? 3 : 18));
         const T = RM ? (time * 0.6) % 16 : b.back ? bt % 11 : b.goE ? lap(bt) : 20,
@@ -2810,7 +2816,7 @@ void main(){float cd=1.;if(cutM>.5)cd=sd(C);if(cutM>1.5&&cd<0.)discard;
           const tgt = Math.round(b.yaw / 6.2832) * 6.2832 + 0.24 * Math.sin(b.ph * 0.25) * b.E;
           b.yaw += (tgt - b.yaw) * dt * 1.4;
         }
-        const ns = clamp(Math.round(dt * 120), 1, 5);
+        const ns = clamp(Math.round(dt * 120), 1, caught ? 2 : 5);
         for (let i = 1; i <= ns; i++) {
           b.beat = mix(b0, T, i / ns);
           b.ph = b.beat * Math.PI * (RM ? 0.5 : 1);
