@@ -244,6 +244,40 @@ test("survey choices can be typed one per line", async ({ page }) => {
   }
 });
 
+test("a survey question added after removing one keeps its own answers", async ({ page }) => {
+  test.setTimeout(120_000);
+  const database = new Pool({ connectionString: process.env.TEST_DATABASE_URL });
+  const slug = `survey-questions-${Date.now()}`;
+  try {
+    await unlock(page);
+    await page.goto("/admin?view=communications&communicationTab=feedback");
+    await waitForAppHydration(page);
+    await page.getByRole("button", { name: "new survey", exact: true }).click();
+    await page.getByLabel("title", { exact: true }).fill("Survey questions QA");
+    await page.getByLabel("slug", { exact: true }).fill(slug);
+    const prompts = page.getByLabel("prompt", { exact: true });
+    const add = page.getByRole("button", { name: "add question", exact: true });
+    await prompts.fill("First");
+    await add.click();
+    await prompts.nth(1).fill("Second");
+    await add.click();
+    await prompts.nth(2).fill("Third");
+    await page.getByRole("button", { name: "remove", exact: true }).nth(1).click();
+    await add.click();
+    await prompts.nth(2).fill("Fourth");
+    await page.getByRole("button", { name: "save survey", exact: true }).click();
+    await expect(page.getByText("edit survey", { exact: true })).toBeVisible();
+    const { questions } = (
+      await database.query("select questions from surveys where slug=$1", [slug])
+    ).rows[0] as { questions: Array<{ id: string; label: string }> };
+    expect(questions.map((question) => question.label)).toEqual(["First", "Third", "Fourth"]);
+    expect(new Set(questions.map((question) => question.id)).size).toBe(3);
+  } finally {
+    await database.query("delete from surveys where slug=$1", [slug]);
+    await database.end();
+  }
+});
+
 test("stage edits preserve UTC seconds and reject a newer server version", async ({
   browser,
 }, testInfo) => {

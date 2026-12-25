@@ -1,6 +1,6 @@
 import { raceLockedWrite } from "../helpers/locked-write";
 import { createHash, randomUUID } from "node:crypto";
-import { afterAll, beforeAll, beforeEach, expect, it, vi } from "vitest";
+import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 
 import {
   prepareCommunicationLinkMap,
@@ -11,6 +11,7 @@ import {
   getSurveyExperience,
   listSurveyInvitations,
   listSurveyResponses,
+  saveSurvey,
   submitSurvey,
 } from "@/features/surveys/surveys.server";
 import { query } from "@/lib/platform/postgres.server";
@@ -149,5 +150,56 @@ describeWithDatabase("survey invitation lifecycle (postgres)", () => {
     await expect(
       submitSurvey({ slug: identified.slug, answers: { feeling: "No invite" } }),
     ).rejects.toThrow("personal survey link");
+  });
+
+  describe("question ids", () => {
+    const repeated = [
+      { id: "question-1", type: "long_text", label: "First", required: false },
+      { id: "question-1", type: "long_text", label: "Second", required: false },
+    ];
+    const survey = {
+      title: "Repeated",
+      intro: "",
+      identityMode: "optional",
+      status: "open",
+    } as const;
+
+    it("refuses two questions that would share one answer", async () => {
+      await expect(
+        saveSurvey({ ...survey, slug: "repeated", questions: repeated }),
+      ).rejects.toThrow("Two questions share the same answer");
+      const rows = await query(`select id from surveys where slug = 'repeated'`);
+      expect(rows).toEqual([]);
+    });
+
+    it.each(["closed", "archived"] as const)(
+      "lets an older survey without answers be %s",
+      async (status) => {
+        const id = randomUUID();
+        await query(
+          `insert into surveys (id,slug,title,questions,identity_mode,status)
+           values ($1,'repeated','Repeated',$2::jsonb,'optional','open')`,
+          [id, JSON.stringify(repeated)],
+        );
+        await expect(
+          saveSurvey({ ...survey, id, slug: "repeated", questions: repeated, status }),
+        ).resolves.toMatchObject({ status });
+      },
+    );
+
+    it("can still close and reopen an older survey that already has answers", async () => {
+      const id = randomUUID();
+      await query(
+        `insert into surveys (id,slug,title,questions,identity_mode,status,response_count)
+         values ($1,'repeated','Repeated',$2::jsonb,'optional','open',1)`,
+        [id, JSON.stringify(repeated)],
+      );
+      await expect(
+        saveSurvey({ ...survey, id, slug: "repeated", questions: repeated, status: "closed" }),
+      ).resolves.toMatchObject({ status: "closed" });
+      await expect(
+        saveSurvey({ ...survey, id, slug: "repeated", questions: repeated }),
+      ).resolves.toMatchObject({ status: "open" });
+    });
   });
 });

@@ -1546,7 +1546,7 @@ export function FeedbackView(props: {
                       questions: [
                         ...current.questions,
                         {
-                          id: `question-${current.questions.length + 1}`,
+                          id: crypto.randomUUID(),
                           type: "long_text",
                           label: "",
                           required: false,
