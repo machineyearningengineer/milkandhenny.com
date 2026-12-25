@@ -20,6 +20,7 @@ import type {
   RemoteSyncedSnapshot,
 } from "./types";
 import { useRemoteSocket } from "./useRemoteSocket";
+import { useRetryAfterFailure } from "./useRetryAfterFailure";
 import { remoteBrowserKeys } from "./remote-keys";
 import {
   clearExpiredGameLocalStorage,
@@ -108,6 +109,7 @@ export function RemoteJudgeApp({ roomId }: { roomId: string }) {
   const [tokensReadyForRoom, setTokensReadyForRoom] = useState<string | null>(null);
   const [snapshot, setSnapshot] = useState<RemoteSyncedSnapshot | null>(null);
   const [playerConnected, setPlayerConnected] = useState(false);
+  const [failedReads, setFailedReads] = useState(0);
   const [judgeActive, setJudgeActive] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [sending, setSending] = useState(false);
@@ -155,6 +157,7 @@ export function RemoteJudgeApp({ roomId }: { roomId: string }) {
           },
         });
         if (!isCurrent()) return;
+        setFailedReads(0);
         if (!result.ok) {
           setError(result.error ?? "This invite is no longer available.");
           setPlayerConnected(false);
@@ -190,6 +193,7 @@ export function RemoteJudgeApp({ roomId }: { roomId: string }) {
       } catch {
         if (isCurrent()) {
           setPlayerConnected(false);
+          setFailedReads((count) => count + 1);
           setError("Reconnecting…");
         }
       }
@@ -203,6 +207,7 @@ export function RemoteJudgeApp({ roomId }: { roomId: string }) {
     roomKey: tokens.judgeToken ? `${roomId}:${tokens.judgeToken}` : null,
     reconcile,
   });
+  useRetryAfterFailure(failedReads, pollNow);
 
   const { state: transportState, notify: notifySocket } = useRemoteSocket({
     roomId: tokens.judgeToken ? roomId : null,
@@ -210,6 +215,11 @@ export function RemoteJudgeApp({ roomId }: { roomId: string }) {
     token: tokens.judgeToken || null,
     onWake: () => void pollNow(),
   });
+
+  // The player only learns that a judge is here from a sync made after the judge's first read.
+  useEffect(() => {
+    if (transportState === "connected" && playerConnected && judgeActive) notifySocket();
+  }, [judgeActive, notifySocket, playerConnected, transportState]);
 
   const send = useCallback(
     async (command: RemoteCommandInput) => {
