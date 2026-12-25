@@ -56,6 +56,9 @@ Production logs are one-line JSON objects with stable fields:
 }
 ```
 
+A failure also has `error`: a `message` that names the operation and then each underlying reason, and a
+`stack`.
+
 Never log passwords, PINs, tokens, cookies, presigned URLs, or direct personal identifiers.
 
 ## Minimum monitoring

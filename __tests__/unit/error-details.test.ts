@@ -20,7 +20,9 @@ import { TransferMediaOperationError } from "@/features/transfers/transfer-media
 import { TransferOperationError } from "@/features/transfers/transfer-operations-service.server";
 import { WordMediaOperationError } from "@/features/words/word-media-service.server";
 import { WordOperationError } from "@/features/words/word-operations-service.server";
+import { cleanErrorText } from "@/lib/platform/error-details.server";
 import { log } from "@/lib/platform/logger.server";
+import { __migrationsForTesting } from "@/lib/platform/migrations.server";
 import { InfrastructureError } from "@/lib/platform/provider-services.server";
 import { ScheduledJobError } from "@/lib/platform/scheduled-jobs.server";
 
@@ -135,6 +137,47 @@ describe("logged error reasons", () => {
     expect(logged.stack).toMatch(/error-details\.test\.ts:\d+:\d+/);
   });
 
+  it("keeps the name of every migration", () => {
+    const migrations = __migrationsForTesting();
+    expect(migrations.length).toBeGreaterThan(100);
+    for (const { id } of migrations) {
+      const message = `Applied migration checksum mismatch: ${id}`;
+      expect(loggedError(new Error(message)).message).toBe(message);
+    }
+  });
+
+  it.each([
+    "Missing authorization: the worker role lacks access to bucket",
+    "Invalid token: expired at noon",
+    "Invalid token: expired",
+    "R2_PRIVATE_ACCESS_KEY is not configured",
+    "Unknown command play_again_with_everyone",
+  ])("keeps the reason in %s", (message) => {
+    expect(loggedError(new Error(message)).message).toBe(message);
+  });
+
+  it.each(["ERR_HTTP2_STREAM_CANCEL", "ERR_SSL_TLSV1_ALERT_PROTOCOL_VERSION"])(
+    "keeps the code %s, but not the same shape as a secret",
+    (code) => {
+      expect(loggedError(Object.assign(new Error("closed"), { code })).message).toBe(
+        `Error (${code}): closed`,
+      );
+      for (const label of ["token=", "password: ", "Authorization: ", '"secret":"']) {
+        expect(cleanErrorText(`rejected ${label}${code}`)).not.toContain(code);
+      }
+    },
+  );
+
+  it("leaves no part of a value that crosses the length limit", () => {
+    const address = "guest.name@example.co.uk";
+    for (let length = 19_970; length <= 20_000; length += 1) {
+      const text = `https://example.com/?q=${"x".repeat(length - 24)} ${address} ${"y ".repeat(50)}`;
+      expect(cleanErrorText(text)).not.toContain("guest");
+    }
+    const value = `invalid input syntax for type uuid: "sam jones ${"z ".repeat(15_000)}"`;
+    expect(cleanErrorText(value)).not.toContain("sam");
+  });
+
   it("stops at circular causes", () => {
     const first = new Error("first");
     const second = new Error("second", { cause: first });
@@ -163,7 +206,15 @@ describe("logged error reasons", () => {
     expect(loggedError(new Error("outer", { cause: { row: "guest@example.com" } })).message).toBe(
       "outer: Error",
     );
-    expect(loggedError(new Error("outer", { cause: throwing })).message).toBe("Unreadable error");
+    expect(loggedError(new Error("outer", { cause: throwing })).message).toBe(
+      "outer: Unreadable error",
+    );
+    const unreadableCause = Object.defineProperty(new Error("outer"), "cause", {
+      get() {
+        throw new Error("getter failed");
+      },
+    });
+    expect(loggedError(unreadableCause).message).toBe("outer: Unreadable error");
   });
 
   it("prints the reason in development too", async () => {
@@ -234,6 +285,11 @@ describe("private data in nested errors", () => {
     ["a bearer token", "sent Authorization: Bearer abc.def", "abc.def"],
     ["a cookie", "sent Cookie: a=one; session=two", "two"],
     ["a named secret", 'rejected {"password":"hunter two"}', "hunter two"],
+    ["an escaped named secret", String.raw`rejected {\"password\":\"hunter two\"}`, "two"],
+    ["a quoted secret with a quote in it", String.raw`rejected {"password":"hun\"ter two"}`, "two"],
+    ["a list of secrets", 'rejected {"token": ["abc123", "def456"]}', "def456"],
+    ["a list of cookies", 'sent "cookie": [\n  "sid=abc123def"\n]', "abc123def"],
+    ["an authorization value after a reason word", "authorization: the-key", "the-key"],
     ["a payment key", "Invalid API Key provided: sk_live_abc123", "sk_live_abc123"],
     ["a payment client secret", "used pi_3Nabc_secret_Xyz789abcdef", "Xyz789abcdef"],
     ["a session id", "unknown session 0b8c2f64-1c1d-4f0e-9d55-0a1b2c3d4e5f", "0b8c2f64"],
@@ -247,6 +303,16 @@ describe("private data in nested errors", () => {
     expect(line).toContain("[removed]");
     expect(line).toContain("InfrastructureError (r2.list)");
   });
+
+  it.each(["award", "drp", "mah", "nte", "ord", "play", "scn", "tex", "vt", "wal"])(
+    "removes a %s_ token that has no digits",
+    (prefix) => {
+      const link = `${prefix}_QhZkvRtLmWcYbNsH`;
+      expect(loggedError(new Error(`GET /open/${link} failed`)).message).toBe(
+        "GET /open/[removed] failed",
+      );
+    },
+  );
 
   it("removes private data before shortening", () => {
     const line = loggedLine(new Error(`${"x ".repeat(490)}${email} ${"y ".repeat(50)}`));

@@ -6,8 +6,29 @@ const MAX_SCANNED = 20_000;
 
 const REMOVED = "[removed]";
 
+/** "Invalid token: expired at noon" gives a reason, not a token. */
+const REASON = String.raw`\s(?:the|this|it|is|was|has|not|no|expired|missing|invalid|required|revoked|malformed|unknown)(?:\s[a-z]+\b|[.,;]?\s*$)`;
+
+const HEADER = new RegExp(
+  String.raw`\b((?:set-)?cookie|authorization)(\\{0,8}["']?\s{0,5}[:=])(?!${REASON})(?:\s{0,5}\[[^\]]*)?.*`,
+  "gi",
+);
+
+/** The value is a list, a quoted text whose quotes may themselves be escaped, or one word. */
+const NAMED_SECRET = new RegExp(
+  String.raw`([\w-]{0,40}(?:password|secret|token|signature|credential|api[-_]?key|access[-_]?key)[\w-]{0,40}\\{0,8}["']?\s{0,5}[:=])(?!${REASON})\s{0,5}(?:\[[^\]]*\]?|(\\{0,8}["'])[\s\S]*?(?:(?<!\\)\2|$)|[^\s,;&]+)`,
+  "gi",
+);
+
 function cleanUrl(url: string): string {
   return url.replace(/:\/\/.*@/, `://${REMOVED}@`).replace(/[?#].*$/, `?${REMOVED}`);
+}
+
+/** Stops between words, so half an address or token cannot slip past the patterns. */
+function limitScan(text: string): string {
+  if (text.length <= MAX_SCANNED) return text;
+  const head = text.slice(0, MAX_SCANNED);
+  return `${head.slice(0, Math.max(head.lastIndexOf(" "), head.lastIndexOf("\n")) + 1)}…`;
 }
 
 /**
@@ -15,25 +36,35 @@ function cleanUrl(url: string): string {
  * token, a signed URL or a query value. Keep the reason and drop the quoted data.
  */
 export function cleanErrorText(text: string): string {
+  const scanned = limitScan(text);
   return (
-    text
-      .slice(0, MAX_SCANNED)
+    // JSON.parse quotes the input. The check keeps a long run of quotes from being slow.
+    (
+      /"(?:\.{3})? is not valid JSON/.test(scanned)
+        ? scanned.replace(/"[\s\S]*"(?:\.{3})? is not valid JSON/, `${REMOVED} is not valid JSON`)
+        : scanned
+    )
       // Upstash appends the command with its arguments, or the start of the response.
       .replace(/\b(command was|parse response body): [\s\S]*/, `$1: ${REMOVED}`)
-      // JSON.parse quotes the input. Postgres quotes the value it could not read.
-      .replace(/"[\s\S]*"(?:\.{3})? is not valid JSON/, `${REMOVED} is not valid JSON`)
-      .replace(/(invalid input (?:syntax|value) for [^:]{1,100}: )"[\s\S]*"/i, `$1${REMOVED}`)
+      // Postgres quotes the value it could not read.
+      .replace(/(invalid input (?:syntax|value) for [^:]{1,100}: )"[\s\S]*/i, `$1${REMOVED}`)
       .replace(/\b[a-z][a-z0-9+.-]{0,20}:\/\/[^\s"'<>]+/gi, cleanUrl)
-      .replace(/\b((?:set-)?cookie|authorization)(["']?\s{0,5}[:=]).*/gi, `$1$2 ${REMOVED}`)
+      .replace(HEADER, `$1$2 ${REMOVED}`)
       .replace(/\b(bearer|basic)\s{1,5}[\w.~+/=-]{8,}/gi, `$1 ${REMOVED}`)
-      .replace(
-        /([\w-]{0,40}(?:password|secret|token|signature|credential|api[-_]?key|access[-_]?key)[\w-]{0,40}["']?\s{0,5}[:=]\s{0,5})(?:"[^"]*"|'[^']*'|[^\s,;&]+)/gi,
-        `$1${REMOVED}`,
-      )
+      .replace(NAMED_SECRET, `$1 ${REMOVED}`)
       .replace(/[^\s@<>"'(),:;=]{1,64}(?:@|%40)[a-z0-9.-]{1,253}\.[a-z]{2,24}/gi, REMOVED)
       .replace(/\b(?:sk|rk|pk|whsec)_[\w*]+/g, REMOVED)
-      // Anything long, unbroken and numbered: access tokens, session ids, hashes.
-      .replace(/(?<![\w-])(?=[\w-]*\d)[\w-]{20,}/g, REMOVED)
+      // This app's own links and tickets. All-lower-case names such as `play_again` stay.
+      .replace(
+        /\b(?:award|drp|mah|nte|ord|play|scn|tex|vt|wal)_(?=[\w-]{0,60}[A-Z\d-])[\w-]{12,}/g,
+        REMOVED,
+      )
+      // Anything long, unbroken and numbered: access tokens, session ids, hashes. Migration ids
+      // stay, and so do capital names such as ERR_HTTP2_STREAM_CANCEL: they say what to fix.
+      .replace(
+        /(?<![\w-])(?!(?:\d{4}_[a-z]+\d?(?:_[a-z]+\d?)*|[A-Z][A-Z\d]*(?:_[A-Z\d]+)+)(?![\w-]))(?=[\w-]*\d)[\w-]{20,}/g,
+        REMOVED,
+      )
   );
 }
 
@@ -97,26 +128,26 @@ function innerError(error: unknown): unknown {
 
 /** One readable line and stack for an error and everything it wraps, safe to log. */
 export function describeError(error: unknown): { message: string; stack?: string } {
+  const seen = new Set<unknown>();
+  const reasons: string[] = [];
+  const stacks: string[] = [];
   try {
-    const seen = new Set<unknown>();
-    const reasons: string[] = [];
-    const stacks: string[] = [];
     let current = error;
     while (reasons.length <= MAX_CAUSES && !seen.has(current)) {
       seen.add(current);
       const text = shorten(errorText(current));
-      const frames = stackFrames(current);
       reasons.push(text);
+      const frames = stackFrames(current);
       if (frames.length > 0) stacks.push([text, ...frames].join("\n"));
       current = innerError(current);
       if (current === undefined || current === null) break;
     }
-    return {
-      message: reasons.join(": "),
-      ...(stacks.length > 0 ? { stack: stacks.join("\nCaused by: ") } : {}),
-    };
   } catch {
-    // A failing getter must not turn a log line into a second failure.
-    return { message: "Unreadable error" };
+    // A failing getter must not turn a log line into a second failure, or hide the outer reasons.
+    reasons.push("Unreadable error");
   }
+  return {
+    message: reasons.join(": "),
+    ...(stacks.length > 0 ? { stack: stacks.join("\nCaused by: ") } : {}),
+  };
 }
