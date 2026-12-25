@@ -550,6 +550,7 @@ function player() {
     off = false,
     lvl = 0,
     asked = 0,
+    shut = false,
     level = [0, 19000],
     raw = live.song();
   const prime = () => {
@@ -581,11 +582,11 @@ function player() {
     lp.frequency.cancelScheduledValues(n);
     lp.frequency.setTargetAtTime(f, n, s);
   };
-  const start = async (b0, v) => {
+  const start = async (b0, v, f = 19000) => {
     prime();
     if (!A) return;
     const mine = ++asked;
-    level = [v, 19000];
+    level = [v, f];
     try {
       B_ = await buf;
     } catch {
@@ -613,13 +614,23 @@ function player() {
     prime,
     at: (b) => start(b, 0.9),
     raw: () => ({ ctx: A, buf: B_ }),
-    leak: () => start(6.6, 0.6),
+    /* Shut inside the envelope, from their first tap: as muffled as a phone's speaker can still play. */
+    inside() {
+      if (!A || shut) return;
+      shut = true;
+      start(0, 0.6, 450);
+    },
+    leak() {
+      shut = false;
+      start(6.6, 0.6);
+    },
     full: () => start(20, 0.9),
     under() {
       level = [0.17, 700];
       if (src) to(...level, 0.9);
     },
     stop() {
+      shut = false;
       asked++;
       if (!src || !A) return;
       const n = A.currentTime,
@@ -908,6 +919,10 @@ function invite(el, mode) {
     for (const k in o) G.u(k, ...[].concat(o[k]));
     G.draw();
   };
+  const mutable = (on) => {
+    $(".mute").classList.toggle("gone", !on);
+    $(".mute").inert = !on;
+  };
   function go(s) {
     lock(RM ? 80 : s === "front" || s === "back" ? 300 : 550);
     st = s;
@@ -923,16 +938,16 @@ function invite(el, mode) {
     el.querySelector(".after").hidden = s !== "done";
     $(".front").inert = s !== "front";
     $(".seal").inert = s !== "back";
-    const heard = ["letter", "reply", "sign", "done"].includes(s);
-    $(".mute").classList.toggle("gone", !heard);
-    $(".mute").classList.toggle("paper", s !== "done");
-    $(".mute").inert = !heard;
+    const sealed = s === "front" || s === "back";
+    if (sealed) tune.inside();
+    mutable(["letter", "reply", "sign", "done"].includes(s) || (sealed && tune.raw().ctx));
+    $(".mute").classList.toggle("paper", !sealed && s !== "done");
     if (s === "done") {
       step = 0;
       doneAt = performance.now();
       tune.full();
     } else if (["reply", "sign"].includes(s)) tune.under();
-    else if (s !== "letter") tune.stop();
+    else if (s !== "letter" && !sealed) tune.stop();
     if (s === "front") {
       el.classList.remove("back", "open", "out");
       brokeAt = flapT = 0;
@@ -1028,6 +1043,11 @@ function invite(el, mode) {
   }
   el.addEventListener("pointerdown", () => tune.prime());
   el.addEventListener("keydown", () => tune.prime());
+  el.addEventListener("click", () => {
+    if ((st !== "front" && st !== "back") || busy) return;
+    tune.inside();
+    mutable(true);
+  });
   $(".front").onclick = (e) => {
     if (!e.target.closest(".stamp") && !game.on) go("back");
   };
@@ -1262,7 +1282,8 @@ function invite(el, mode) {
       tx = Math.max(-1, Math.min(1, e.gamma / 28));
       ty = Math.max(-1, Math.min(1, (e.beta - 45) / 32));
     });
-  let last = performance.now();
+  let last = performance.now(),
+    nod = 0;
   const knee = (h, a, s) => {
     const d = a.map((v, i) => v - h[i]),
       l = Math.hypot(...d),
@@ -1286,6 +1307,15 @@ function invite(el, mode) {
       hold = Math.min(1, hold + dt / 1.05);
       if (hold >= 1) open();
     } else if (!busy) hold = Math.max(0, hold - dt * 2.2);
+    if (st === "front" && !RM && !game.on) {
+      // He nods along on the stamp, to the song once it's playing. Bigger while he's daring them.
+      const b = tune.beat() ?? T / SPB,
+        big = $(".stamp").classList.contains("dares") ? 1 : 0.55;
+      nod += (big - nod) * 0.06;
+      const down = Math.pow(0.5 + 0.5 * Math.cos(2 * Math.PI * b), 1.6);
+      $(".head").style.transform =
+        `translateY(${(5 * down * nod).toFixed(2)}px) rotate(${(7 * Math.sin(Math.PI * b + 0.5) * nod).toFixed(2)}deg)`;
+    }
     if (st === "front" || st === "back") {
       const a = mx * 13 + Math.sin(T * 0.8) * 4 * sw,
         b = -my * 9 + Math.sin(T * 0.63) * 3 * sw,

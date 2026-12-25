@@ -253,6 +253,7 @@
   background: url("/invitation/head-v1.webp") no-repeat;
   background-size: 840px 65px;
   background-position: calc(var(--f, 0)*-60px) 0;
+  transform-origin: 50% 100%;
 }
 .pm {
   position: absolute;
