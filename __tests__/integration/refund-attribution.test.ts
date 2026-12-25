@@ -21,10 +21,11 @@ import {
 } from "@/features/event-operations/stripe-webhook.server";
 import { normaliseEventInput } from "@/features/events/events.server";
 import { putEvent } from "@/features/events/store.server";
-import { refundTicket } from "@/features/tickets/checkout.server";
+import { refundOrder, refundTicket } from "@/features/tickets/checkout.server";
 import { sendRefundEmail } from "@/features/tickets/email.server";
 import { beginTicketExchange } from "@/features/tickets/exchange.server";
 import { issueTickets } from "@/features/tickets/tickets.server";
+import { log } from "@/lib/platform/logger.server";
 import { query } from "@/lib/platform/postgres.server";
 import { applySchema, closeDatabase, describeWithDatabase, truncateAll } from "../helpers/postgres";
 import { stripeLedger, stripeModule } from "../helpers/stripe-ledger";
@@ -155,6 +156,29 @@ async function refundCaseTitles() {
   );
   return rows.map((row) => row.title);
 }
+
+/** The one case for a downgrade that was only partly refunded, naming what is missing. */
+async function expectPartPaidCase() {
+  expect(await refundCases()).toBe(1);
+  expect(
+    await query(`select title,body from admin_notifications where category = 'refund-failed'`),
+  ).toEqual([
+    {
+      title: "Ticket change needs review",
+      body: expect.stringContaining("Not confirmed as sent: £10 from pi_purchase."),
+    },
+  ]);
+}
+
+async function changeStates() {
+  const rows = await query<{ status: string }>(
+    `select status from ticket_exchanges where amount_delta_minor < 0 order by created_at,id`,
+  );
+  return rows.map((row) => row.status);
+}
+
+const downgradeRefunds = (paymentIntentId: string) =>
+  stripeLedger.refunds(paymentIntentId).filter((refund) => refund.metadata.ticketExchangeId);
 
 /** An earlier attempt that never seemed to arrive turns up at the provider after all. */
 async function lateRefund(ticketId: string, paymentIntentId = PURCHASE) {
@@ -602,6 +626,181 @@ describeWithDatabase("refund attribution (postgres)", () => {
         expect(await refundCases()).toBe(1);
       });
     }
+
+    for (const kind of ["ticket", "order"] as const) {
+      for (const moment of ["before", "after"] as const) {
+        it(`refunds the ${kind} when half a downgrade was paid and confirmed ${moment} the request`, async () => {
+          const ids = await seedOrder(2);
+          await completeUpgrade(ids[0]!);
+          stripeLedger.next("timed-out");
+          expect((await downgrade(ids[0]!)).ok).toBe(false);
+          const confirm = () =>
+            refundEvent("refund.created", UPGRADE, stripeLedger.refunds(UPGRADE)[0]!);
+          const refund = () =>
+            (kind === "ticket" ? refundTicket : refundOrder)({
+              ticketId: ids[0]!,
+              reason: "admin",
+            });
+          if (moment === "before") await confirm();
+          expect(await refund()).toMatchObject({ ok: true });
+          await confirm();
+          await refund();
+          await confirm();
+          expect(await statuses(ids)).toEqual([
+            "refunded",
+            kind === "order" ? "refunded" : "valid",
+          ]);
+          if (kind === "order") expect(stripeLedger.refundedMinor(PURCHASE)).toBe(4000);
+          expect(downgradeRefunds(PURCHASE)).toEqual([]);
+          expect(await changeStates()).toEqual(["failed"]);
+          await expectPartPaidCase();
+        });
+      }
+    }
+
+    it("refunds the order after a half-paid downgrade stopped its ticket's refund", async () => {
+      const ids = await seedOrder(1);
+      await completeUpgrade(ids[0]!);
+      stripeLedger.next("timed-out");
+      await downgrade(ids[0]!);
+      expect((await refundTicket({ ticketId: ids[0]!, reason: "admin" })).ok).toBe(false);
+      expect(await refundOrder({ ticketId: ids[0]!, reason: "admin" })).toMatchObject({ ok: true });
+      expect(stripeLedger.refundedMinor(PURCHASE)).toBe(2000);
+      await expectPartPaidCase();
+    });
+
+    it("refunds the ticket while the paid half of its downgrade is still pending", async () => {
+      const ids = await seedOrder(2);
+      await completeUpgrade(ids[0]!);
+      stripeLedger.next("timed-out");
+      await downgrade(ids[0]!);
+      const first = stripeLedger.refunds(UPGRADE)[0]!;
+      first.status = "pending";
+      await refundEvent("refund.created", UPGRADE, first);
+      expect(await refundTicket({ ticketId: ids[0]!, reason: "admin" })).toMatchObject({
+        ok: true,
+      });
+      first.status = "succeeded";
+      await refundEvent("refund.updated", UPGRADE, first);
+      expect(await changeStates()).toEqual(["failed"]);
+      await expectPartPaidCase();
+    });
+
+    for (const moment of ["before", "after"] as const) {
+      it(`does not repeat a half-paid downgrade confirmed ${moment} the next request`, async () => {
+        const ids = await seedOrder(2);
+        await completeUpgrade(ids[0]!);
+        stripeLedger.next("timed-out");
+        await downgrade(ids[0]!);
+        const confirm = () =>
+          refundEvent("refund.created", UPGRADE, stripeLedger.refunds(UPGRADE)[0]!);
+        if (moment === "before") await confirm();
+        for (let request = 0; request < 2; request += 1) {
+          expect(await downgrade(ids[0]!)).toMatchObject({
+            ok: false,
+            error: expect.stringContaining("Message us"),
+          });
+          await confirm();
+        }
+        expect(downgradeRefunds(UPGRADE)).toHaveLength(1);
+        expect(downgradeRefunds(PURCHASE)).toEqual([]);
+        await expectPartPaidCase();
+      });
+    }
+
+    it("keeps a new downgrade open when an earlier half-paid one is found", async () => {
+      const ids = await seedOrder(2);
+      await completeUpgrade(ids[0]!);
+      stripeLedger.next("timed-out");
+      await downgrade(ids[0]!);
+      await query(`update tickets set ticket_type_id='entry',amount_paid_minor=2000 where id=$1`, [
+        ids[0],
+      ]);
+      stripeLedger.next("pending");
+      expect(await downgrade(ids[0]!)).toMatchObject({
+        ok: true,
+        value: { state: "refund_pending" },
+      });
+      expect(await changeStates()).toEqual(["failed", "refund_pending"]);
+      await expectPartPaidCase();
+    });
+
+    it("leaves a downgrade for a person when its second refund never goes out", async () => {
+      const ids = await seedOrder(2);
+      await completeUpgrade(ids[0]!);
+      stripeLedger.next("succeeded", "unreachable");
+      expect(await downgrade(ids[0]!)).toMatchObject({ ok: false, status: 502 });
+      expect(await changeStates()).toEqual(["failed"]);
+      await expectPartPaidCase();
+      expect(await refundTicket({ ticketId: ids[0]!, reason: "admin" })).toMatchObject({
+        ok: true,
+      });
+      await expectPartPaidCase();
+    });
+
+    it("completes a downgrade whose second refund turns out to be paid", async () => {
+      const ids = await seedOrder(2);
+      await completeUpgrade(ids[0]!);
+      stripeLedger.next("succeeded", "timed-out");
+      expect((await downgrade(ids[0]!)).ok).toBe(false);
+      await refundEvent("refund.created", PURCHASE, stripeLedger.refunds(PURCHASE)[0]!);
+      expect(await changeStates()).toEqual(["completed"]);
+      await expectPartPaidCase();
+    });
+
+    for (const failed of [UPGRADE, PURCHASE]) {
+      it(`does not wait on a downgrade after its refund to ${failed} fails`, async () => {
+        const ids = await seedOrder(2);
+        await completeUpgrade(ids[0]!);
+        stripeLedger.next("pending", "pending");
+        await downgrade(ids[0]!);
+        expect(await changeStates()).toEqual(["refund_pending"]);
+        const other = failed === UPGRADE ? PURCHASE : UPGRADE;
+        const [lost, paid] = [failed, other].map((id) => stripeLedger.refunds(id)[0]!);
+        lost!.status = "failed";
+        await refundEvent("refund.failed", failed, lost!);
+        paid!.status = "succeeded";
+        await refundEvent("refund.updated", other, paid!);
+        expect(await changeStates()).toEqual(["failed"]);
+        expect(await refundCaseTitles()).toEqual(["Refund failed"]);
+        expect((await downgrade(ids[0]!)).ok).toBe(false);
+        expect(stripeLedger.refunds(other)).toHaveLength(1);
+      });
+    }
+
+    it("does not wait on a downgrade whose first refund fails while the second is sent", async () => {
+      const ids = await seedOrder(2);
+      await completeUpgrade(ids[0]!);
+      stripeLedger.next("pending");
+      stripeLedger.beforeReply(async (refund) => {
+        const first = stripeLedger.refunds(UPGRADE)[0]!;
+        if (refund === first) return;
+        await refundEvent("refund.created", PURCHASE, refund);
+        first.status = "failed";
+        await refundEvent("refund.failed", UPGRADE, first);
+      });
+      expect((await downgrade(ids[0]!)).ok).toBe(false);
+      expect(await changeStates()).toEqual(["failed"]);
+      expect(await refundCaseTitles()).toEqual(["Refund failed"]);
+    });
+
+    it("notes a skipped change email when the site address is not set", async () => {
+      const ids = await seedOrder();
+      vi.stubEnv("APP_BASE_URL", "");
+      vi.stubEnv("VITE_BASE_URL", "");
+      const warn = vi.spyOn(log, "warn");
+      try {
+        stripeLedger.next("timed-out");
+        await downgrade(ids[0]!);
+        await refundTicket({ ticketId: ids[0]!, reason: "admin" });
+        expect(warn.mock.calls).toEqual([
+          ["tickets.exchange", "Change email skipped: no site address is set"],
+        ]);
+      } finally {
+        warn.mockRestore();
+        vi.unstubAllEnvs();
+      }
+    });
 
     it("opens a case when a completed downgrade's refund later fails", async () => {
       const ids = await seedOrder();
