@@ -34,9 +34,12 @@ import {
 } from "../../features/things/liars/liars-room.server";
 import { liarsRoleSide } from "../../features/things/liars/liars-rules";
 import { LIARS_GRAVEYARD_BOARD_MAX } from "../../features/things/liars/liars-rules";
-import { parseLiarsPlayerAction } from "../../features/things/liars/liars-room.functions";
+import {
+  parseLiarsCreateInput,
+  parseLiarsPlayerAction,
+} from "../../features/things/liars/liars-room.functions";
 import { LIARS_CONNECTED_WINDOW_MS } from "../../features/things/liars/liars-rules";
-import { liarsRolesForMode } from "../../features/things/liars/liars-rules";
+import { liarsDefaultLineup, liarsRolesForMode } from "../../features/things/liars/liars-rules";
 import { LIARS_SCENARIOS } from "../../features/things/liars/liars-scenarios";
 import { startLiarsScenario } from "../../features/things/liars/liars-room-engine.server";
 import type {
@@ -861,6 +864,67 @@ describe("liars rooms — imposter", () => {
     expect(guessed.snapshot!.ending!.winner).toBe("town");
   });
 
+  it.each(["leaves", "is removed"])(
+    "ends the game for the crew when the only imposter %s",
+    async (how) => {
+      vi.useFakeTimers();
+      vi.setSystemTime(new Date("2026-08-09T11:30:00Z"));
+      const created = await imposterGame(NAMES.slice(0, 6));
+      const imposterSeat = (await seatWithRole(created.roomId, created.seats, "imposter"))!;
+      const crewSeat = created.seats.find(({ playerId }) => playerId !== imposterSeat.playerId)!;
+
+      if (how === "leaves") await act(created.roomId, imposterSeat, { type: "room.leave" });
+      else
+        await host(created.roomId, created.hostToken, {
+          type: "player.remove",
+          playerId: imposterSeat.playerId,
+        });
+
+      const after = await view(created.roomId, crewSeat);
+      expect(after.phase).toBe("ending");
+      expect(after.ending!.winner).toBe("town");
+    },
+  );
+
+  it.each([
+    ["mafia", "leaves"],
+    ["mafia", "is removed"],
+    ["imposter", "leaves"],
+    ["imposter", "is removed"],
+  ] as const)("keeps a finished %s game won when the winner %s", async (mode, how) => {
+    vi.useFakeTimers();
+    vi.setSystemTime(new Date("2026-08-09T11:45:00Z"));
+    const created = await room(mode, NAMES.slice(0, 6));
+    await host(created.roomId, created.hostToken, { type: "game.start" });
+    const winners: Seat[] = [];
+    const others: Seat[] = [];
+    for (const seat of created.seats) {
+      const { role } = (await view(created.roomId, seat)).player!;
+      (liarsRoleSide(role) === "mafia" ? winners : others).push(seat);
+    }
+
+    const [watcher, ...leavers] = others;
+    for (const seat of leavers) {
+      if ((await view(created.roomId, watcher)).phase === "ending") break;
+      await act(created.roomId, seat, { type: "room.leave" });
+    }
+    expect((await view(created.roomId, watcher)).ending!.winner).toBe("mafia");
+
+    for (const seat of winners) {
+      const gone =
+        how === "leaves"
+          ? await act(created.roomId, seat, { type: "room.leave" })
+          : await host(created.roomId, created.hostToken, {
+              type: "player.remove",
+              playerId: seat.playerId,
+            });
+      expect(gone.accepted).toBe(true);
+    }
+    const after = await view(created.roomId, watcher);
+    expect(after.phase).toBe("ending");
+    expect(after.ending!.winner).toBe("mafia");
+  });
+
   it("keeps the crew from answering the imposter's question for them", async () => {
     vi.useFakeTimers();
     vi.setSystemTime(new Date("2026-08-09T12:00:00Z"));
@@ -956,16 +1020,19 @@ describe("liars — what death costs you", () => {
    * Deals a fixed five-hander and kills whoever the caller names, so the tests below can start at
    * the interesting moment instead of playing a night to reach it.
    */
-  async function killed(victimIndex: number) {
+  async function killed(
+    victimIndex: number,
+    deal: LiarsRole[] = ["mafia", "doctor", "detective", "villager", "villager"],
+  ) {
     const started = await startLiarsScenario({
       mode: "mafia",
-      names: NAMES.slice(0, 5),
-      deal: ["mafia", "doctor", "detective", "villager", "villager"],
+      names: NAMES.slice(0, deal.length),
+      deal,
     });
     expect(started.error).toBeNull();
     const seats = started.seats;
-    const deal = await view(started.roomId, seats[0]);
-    await runTo(started.roomId, seats, deal.phaseEndsAt + 1);
+    const dealt = await view(started.roomId, seats[0]);
+    await runTo(started.roomId, seats, dealt.phaseEndsAt + 1);
 
     const night = await view(started.roomId, seats[0]);
     await runTo(started.roomId, seats, night.nightOpensAt! + 100);
@@ -1065,6 +1132,103 @@ describe("liars — what death costs you", () => {
     expect(voted.graveyard!.tally).toEqual([
       { playerId: seats[0].playerId, name: seats[0].name, votes: 1 },
     ]);
+  });
+
+  /** Seven at the table and one of them dead, so three more leaving gives the graveyard a ballot. */
+  async function sevenWithOneDead() {
+    const { roomId, seats } = await killed(3, [
+      "mafia",
+      "doctor",
+      "detective",
+      "villager",
+      "villager",
+      "villager",
+      "villager",
+    ]);
+    const toVote = async () => {
+      let snapshot = await view(roomId, seats[0]);
+      for (let step = 0; step < 8 && snapshot.phase !== "vote"; step += 1) {
+        await runTo(roomId, seats, snapshot.phaseEndsAt + 1);
+        snapshot = await view(roomId, seats[0]);
+      }
+      expect(snapshot.phase).toBe("vote");
+      return snapshot;
+    };
+    const dieByLeaving = async () => {
+      for (const seat of seats.splice(4)) await act(roomId, seat, { type: "room.leave" });
+    };
+    return { roomId, seats, toVote, dieByLeaving };
+  }
+
+  it("counts a graveyard vote on the day it was cast and not on later days", async () => {
+    vi.useFakeTimers();
+    vi.setSystemTime(new Date("2026-08-09T04:30:00Z"));
+    const { roomId, seats, toVote, dieByLeaving } = await sevenWithOneDead();
+    const [, target, , ghost] = seats;
+
+    const firstDay = await toVote();
+    await act(roomId, ghost, {
+      type: "graveyard.vote",
+      round: firstDay.round,
+      targetId: target.playerId,
+    });
+    await runTo(roomId, seats, firstDay.phaseEndsAt + 1);
+
+    const secondDay = await toVote();
+    expect(secondDay.round).toBe(firstDay.round + 1);
+    await dieByLeaving();
+    await runTo(roomId, seats, (await view(roomId, seats[0])).phaseEndsAt + 1);
+
+    // Nobody voted today, living or dead, so nobody goes.
+    const verdict = await view(roomId, ghost);
+    expect(verdict.phase).toBe("verdict");
+    expect(verdict.players.find(({ id }) => id === target.playerId)!.alive).toBe(true);
+    expect(verdict.graveyard!.yourVote).toBeNull();
+  });
+
+  it("turns away a graveyard vote that arrives after its day", async () => {
+    vi.useFakeTimers();
+    vi.setSystemTime(new Date("2026-08-09T04:40:00Z"));
+    const { roomId, seats, toVote } = await sevenWithOneDead();
+    const [, target, , ghost] = seats;
+
+    const firstDay = await toVote();
+    await runTo(roomId, seats, firstDay.phaseEndsAt + 1);
+    const secondDay = await toVote();
+    expect(secondDay.round).toBe(firstDay.round + 1);
+
+    const vote = (round: number) =>
+      act(roomId, ghost, { type: "graveyard.vote", round, targetId: target.playerId });
+    expect(await vote(firstDay.round)).toMatchObject({
+      accepted: false,
+      errorCode: "phase_ended",
+    });
+    expect((await view(roomId, ghost)).graveyard!.yourVote).toBeNull();
+    expect((await vote(secondDay.round)).accepted).toBe(true);
+    expect((await view(roomId, ghost)).graveyard!.yourVote).toBe(target.playerId);
+  });
+
+  it("drops a graveyard vote for somebody who has since left", async () => {
+    vi.useFakeTimers();
+    vi.setSystemTime(new Date("2026-08-09T04:45:00Z"));
+    const { roomId, seats, toVote, dieByLeaving } = await sevenWithOneDead();
+    const ghost = seats[3];
+    const leaver = seats[4];
+
+    const day = await toVote();
+    await act(roomId, ghost, {
+      type: "graveyard.vote",
+      round: day.round,
+      targetId: leaver.playerId,
+    });
+    expect((await view(roomId, ghost)).graveyard!.yourVote).toBe(leaver.playerId);
+    await dieByLeaving();
+    expect((await view(roomId, ghost)).graveyard!.yourVote).toBeNull();
+
+    await runTo(roomId, seats, (await view(roomId, seats[0])).phaseEndsAt + 1);
+    const verdict = await view(roomId, ghost);
+    expect(verdict.phase).toBe("verdict");
+    expect(verdict.players.find(({ id }) => id === leaver.playerId)!.deathCause).toBe("left");
   });
 });
 
@@ -1968,5 +2132,63 @@ describe("liars custom lineups", () => {
       resetLineup: true,
     });
     expect(reset.snapshot!.lineup).toEqual(standard);
+  });
+  async function imposterRoom(imposterCount: number | undefined, names: string[]) {
+    const created = await createLiarsRoom({
+      mode: "imposter",
+      roomMode: "same-room",
+      imposterCount,
+    });
+    const seats: Seat[] = [];
+    const join = async (name: string) => {
+      const joined = await joinLiarsRoom({
+        roomId: created.roomId,
+        joinToken: created.joinToken,
+        name,
+        joinId: `join-${name}`,
+      });
+      if (!joined.ok) throw new Error(joined.error);
+      seats.push({ playerId: joined.playerId, playerToken: joined.playerToken, name });
+      return joined.snapshot.lineup;
+    };
+    for (const name of names) await join(name);
+    const lineup = async () => (await view(created.roomId, seats[0])).lineup;
+    return { ...created, seats, join, lineup };
+  }
+
+  it("deals the number of imposters the host picked at setup", async () => {
+    const created = await imposterRoom(2, NAMES.slice(0, 8));
+    expect((await created.lineup()).roles.imposter).toBe(2);
+
+    await host(created.roomId, created.hostToken, { type: "game.start" });
+    const dealt: string[] = [];
+    for (const seat of created.seats) dealt.push((await view(created.roomId, seat)).player!.role);
+    expect(dealt.filter((role) => role === "imposter")).toHaveLength(2);
+  });
+
+  it("follows the host when they change the number of imposters in the lobby", async () => {
+    const created = await imposterRoom(2, NAMES.slice(0, 8));
+    await host(created.roomId, created.hostToken, {
+      type: "game.configure",
+      lineup: liarsDefaultLineup("imposter", 8, 1),
+    });
+    expect((await created.join("Nina")).roles.imposter).toBe(1);
+  });
+
+  it("carries the count from the setup screen only when it is not the usual one", () => {
+    const chosen = (expected: number, imposters: number) =>
+      parseLiarsCreateInput({
+        mode: "imposter",
+        lineup: liarsDefaultLineup("imposter", expected, imposters),
+      }).imposterCount;
+    expect(chosen(8, 2)).toBe(2);
+    expect(chosen(12, 1)).toBe(1);
+    expect(chosen(9, 1)).toBeUndefined();
+    expect(parseLiarsCreateInput({ mode: "mafia" }).imposterCount).toBeUndefined();
+  });
+
+  it("still grows the imposter count with the room when the host kept the usual number", async () => {
+    const created = await imposterRoom(undefined, [...NAMES, "Cleo"]);
+    expect(await created.lineup()).toEqual(liarsDefaultLineup("imposter", 10));
   });
 });

@@ -1,4 +1,4 @@
-import { describe, expect, it, vi } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 
 import {
   applyFamilyFeudBuzzerAction,
@@ -7,6 +7,7 @@ import {
   pairFamilyFeudController,
   readFamilyFeudSnapshot,
 } from "@/features/things/family-feud/family-feud-room-engine.server";
+import { parseFamilyFeudControllerAction } from "@/features/things/family-feud/family-feud-room.functions";
 import type {
   FamilyFeudControllerAction,
   FamilyFeudSnapshot,
@@ -286,6 +287,83 @@ describe("Family Feud room", () => {
       action: { type: "score.adjust", teamId: "one", points: 1, actionId: "after-confirm" },
     });
     expect(rejected).toMatchObject({ accepted: false, errorCode: "result_confirmed" });
+  });
+
+  describe("when the MC taps just as a clock runs out", () => {
+    afterEach(() => {
+      vi.useRealTimers();
+    });
+
+    async function faceoffRoom() {
+      vi.useFakeTimers();
+      vi.setSystemTime(new Date("2026-08-09T12:00:00Z"));
+      const room = await createFamilyFeudRoom({ rounds: 4 });
+      const paired = await pairFamilyFeudController({
+        roomId: room.roomId,
+        pairingToken: room.controllerPairingToken,
+      });
+      if (!paired.ok) throw new Error(paired.error);
+      const send = actionSender(room.roomId, paired.controllerToken);
+      await send({ type: "game.start" });
+      await send({ type: "phase.advance" });
+      await send({ type: "phase.advance" });
+      await send({ type: "card.use" });
+      await send({ type: "faceoff.open" });
+      const snapshot = await send({ type: "faceoff.claim", teamId: "one" });
+      const tapLate = (action: MultiplayerActionInput<FamilyFeudControllerAction>) =>
+        applyFamilyFeudControllerAction({
+          roomId: room.roomId,
+          controllerToken: paired.controllerToken,
+          action: { ...action, actionId: "late-tap" } as FamilyFeudControllerAction,
+        });
+      return { send, snapshot, tapLate };
+    }
+
+    it("does not count the first team's miss against the second team", async () => {
+      const { snapshot, tapLate } = await faceoffRoom();
+      vi.setSystemTime(snapshot.round!.phaseEndsAt);
+      const late = await tapLate({ type: "faceoff.miss", expectedTeamId: "one" });
+      expect(late).toMatchObject({ accepted: false, errorCode: "action_unavailable" });
+      expect(late.snapshot!.phase).toBe("faceoff");
+      expect(late.snapshot!.round!.faceoffTeamId).toBe("two");
+    });
+
+    it("does not start the steal clock when the main clock has just ended", async () => {
+      const { send, tapLate } = await faceoffRoom();
+      await send({ type: "faceoff.miss", expectedTeamId: "one" });
+      await send({ type: "faceoff.miss", expectedTeamId: "two" });
+      const main = await send({ type: "phase.advance", expectedPhase: "main-ready" });
+      expect(main.phase).toBe("main");
+      vi.setSystemTime(main.round!.phaseEndsAt);
+      const late = await tapLate({ type: "phase.advance", expectedPhase: "main" });
+      expect(late).toMatchObject({ accepted: false, errorCode: "action_unavailable" });
+      expect(late.snapshot!.phase).toBe("steal-ready");
+      // The clock's own move was kept, so the next tap starts the steal as usual.
+      expect((await send({ type: "phase.advance", expectedPhase: "steal-ready" })).phase).toBe(
+        "steal",
+      );
+    });
+
+    it("still takes a tap from a tab that does not say what it was looking at", async () => {
+      const { snapshot, tapLate } = await faceoffRoom();
+      vi.setSystemTime(snapshot.round!.phaseEndsAt);
+      const late = await tapLate({ type: "faceoff.miss" });
+      expect(late).toMatchObject({ accepted: true });
+      expect(late.snapshot!.phase).toBe("main-ready");
+    });
+
+    it("passes on what the MC was looking at, and accepts a tap without it", () => {
+      const parse = (action: Record<string, unknown>) =>
+        parseFamilyFeudControllerAction({ ...action, actionId: "a1" });
+      expect(parse({ type: "phase.advance", expectedPhase: "main" })).toMatchObject({
+        expectedPhase: "main",
+      });
+      expect(parse({ type: "faceoff.miss", expectedTeamId: "two" })).toMatchObject({
+        expectedTeamId: "two",
+      });
+      expect(parse({ type: "phase.advance" }).type).toBe("phase.advance");
+      expect(parse({ type: "faceoff.miss" }).type).toBe("faceoff.miss");
+    });
   });
 
   it("scopes each buzzer to its team and deduplicates repeated actions", async () => {

@@ -793,7 +793,9 @@ export function liarsDetectWinner(input: LiarsWinInput): LiarsSide | null {
   if (input.mode === "imposter") {
     if (input.finalGuessCorrect === true) return "mafia";
     // The crew must find every imposter; the last one ejected gets the guess.
-    if (mafiaAlive === 0) return input.finalGuessCorrect === null ? null : "town";
+    // When none was ever ejected, they all left, so there is nobody to guess and the crew has it.
+    if (mafiaAlive === 0)
+      return input.finalGuessCorrect === null && input.imposterEjections !== 0 ? null : "town";
     if ((input.crewEjections ?? 0) >= 2) return "mafia";
     if (input.alive.length <= 3) return "mafia";
     return null;

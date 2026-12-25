@@ -128,6 +128,7 @@ export type CentreAction = Partial<MultiplayerAction> &
     | { type: "game.configure"; difficulty?: CentreDifficulty; delayedRivals?: boolean }
     | { type: "game.start"; removePlayerIds?: string[] }
     | { type: "arming.set"; armed: boolean }
+    | { type: "arming.skip" }
     | { type: "race.finish"; courseHash: string; route: CentreRoute; claimedElapsedMs: number }
     | { type: "race.progress"; courseHash: string; route: CentreRoute }
     | { type: "race.retire"; courseHash: string; route: CentreRoute }

@@ -467,13 +467,25 @@ function startCourse(room: RoomState, seed = randomSeed(), now = Date.now()) {
 }
 
 function advance(room: RoomState, now = Date.now()) {
-  if (room.phase === "arming" && room.course && activePlayers(room).every(({ armed }) => armed)) {
+  if (
+    room.phase === "arming" &&
+    room.course &&
+    activePlayers(room).every(({ armed, retired }) => armed || retired)
+  ) {
     room.course.startsAt = now + COUNTDOWN_MS;
     room.phase = "countdown";
     changed(room, now);
   }
   if (room.phase === "countdown" && room.course?.startsAt && now >= room.course.startsAt) {
     room.phase = "racing";
+    changed(room, now);
+  }
+  // Nobody has finished yet, and the last player still racing has left: everyone else gave up.
+  if (
+    room.phase === "racing" &&
+    activePlayers(room).every(({ elapsedMs, retired }) => elapsedMs !== null || retired)
+  ) {
+    room.phase = "finished";
     changed(room, now);
   }
   if (room.phase === "finishing" && room.course?.firstFinishAt && room.course.endsAt) {
@@ -962,6 +974,21 @@ export async function applyCentreAction(
             if (action.difficulty !== undefined) room.difficulty = action.difficulty;
             if (action.delayedRivals !== undefined) room.delayedRivals = action.delayedRivals;
             changed(room, now);
+            return accept(player.id);
+          }
+          if (action.type === "arming.skip" && room.phase === "arming") {
+            if (!player.armed)
+              return rejection(
+                room,
+                player.id,
+                "Tap your own entrance first",
+                "action_unavailable",
+              );
+            // They sit out this race, so it does not wait for them at the end either.
+            for (const candidate of activePlayers(room))
+              if (!candidate.armed) candidate.retired = true;
+            changed(room, now);
+            advance(room, now);
             return accept(player.id);
           }
           if (action.type === "game.start" && room.phase === "lobby") {

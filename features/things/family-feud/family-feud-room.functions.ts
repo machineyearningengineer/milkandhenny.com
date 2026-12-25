@@ -22,6 +22,7 @@ import type {
   FamilyFeudCardDefinition,
   FamilyFeudControllerAction,
   FamilyFeudCustomDeckInput,
+  FamilyFeudPhase,
   FamilyFeudTeamId,
   FamilyFeudVibeId,
   FamilyFeudViewerRole,
@@ -91,19 +92,33 @@ function customDeck(value: unknown): FamilyFeudCustomDeckInput {
   };
 }
 
-function controllerAction(value: unknown): FamilyFeudControllerAction {
+/** Exported so a test can check that fields the MC sends are not dropped on the way in. */
+export function parseFamilyFeudControllerAction(value: unknown): FamilyFeudControllerAction {
   const data = record(value);
   const base = { actionId: actionId(data.actionId) };
+  if (data.type === "phase.advance")
+    return {
+      ...base,
+      type: data.type,
+      expectedPhase:
+        data.expectedPhase === undefined
+          ? undefined
+          : (multiplayerText(data.expectedPhase, 40) as FamilyFeudPhase),
+    };
+  if (data.type === "faceoff.miss")
+    return {
+      ...base,
+      type: data.type,
+      expectedTeamId: data.expectedTeamId === undefined ? undefined : teamId(data.expectedTeamId),
+    };
   if (
     data.type === "game.start" ||
-    data.type === "phase.advance" ||
     data.type === "card.skip" ||
     data.type === "card.next" ||
     data.type === "card.previous" ||
     data.type === "card.use" ||
     data.type === "round.replace" ||
     data.type === "faceoff.open" ||
-    data.type === "faceoff.miss" ||
     data.type === "steal.miss" ||
     data.type === "timer.pause" ||
     data.type === "timer.resume" ||
@@ -231,7 +246,7 @@ export const applyFamilyFeudControllerActionFn = createServerFn({ method: "POST"
     return {
       roomId: multiplayerRoomId(data.roomId),
       controllerToken: credential(data.controllerToken),
-      action: controllerAction(data.action),
+      action: parseFamilyFeudControllerAction(data.action),
     };
   })
   .handler(({ data }) => applyFamilyFeudControllerAction(data));

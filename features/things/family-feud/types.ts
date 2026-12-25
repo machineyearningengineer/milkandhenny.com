@@ -181,11 +181,12 @@ export type FamilyFeudRejectionCode =
 export type FamilyFeudControllerAction = MultiplayerAction &
   (
     | { type: "game.start" }
-    | { type: "phase.advance" }
+    /** What the MC was looking at. Left out by tabs opened before these fields existed. */
+    | { type: "phase.advance"; expectedPhase?: FamilyFeudPhase }
     | { type: "card.skip" | "card.next" | "card.previous" | "card.use" | "round.replace" }
     | { type: "faceoff.open" }
     | { type: "faceoff.claim"; teamId: FamilyFeudTeamId }
-    | { type: "faceoff.miss" }
+    | { type: "faceoff.miss"; expectedTeamId?: FamilyFeudTeamId }
     | { type: "answer.reveal"; answerId: string }
     | { type: "answer.hide"; answerId: string }
     | { type: "answer.reassign"; answerId: string; teamId: FamilyFeudTeamId }

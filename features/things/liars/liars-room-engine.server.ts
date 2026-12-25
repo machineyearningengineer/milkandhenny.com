@@ -187,6 +187,8 @@ export interface LiarsGameState {
   lineup: LiarsLineup;
   /** Set once a host edits it, so joins stop reflowing it back to the standard one. */
   lineupCustom: boolean;
+  /** How many imposters the host chose. Absent means the usual number for however many join. */
+  imposterCount?: number;
   toggles: LiarsToggles;
   timings: LiarsTimings;
   players: PlayerState[];
@@ -601,6 +603,7 @@ function clearRoundState(room: LiarsRoomState) {
     player.nightLocked = false;
     player.vote = null;
     player.voteLocked = false;
+    player.graveyardVote = null;
     player.readyToVote = false;
     player.pointedAt = null;
     player.report = null;
@@ -679,6 +682,8 @@ function finish(room: LiarsRoomState, winner: LiarsSide, now: number) {
 }
 
 function checkWinner(room: LiarsRoomState, now: number, ejectedJesterId?: string | null) {
+  // The result is settled. Somebody leaving the ending screen does not change who won.
+  if (room.phase === "ending") return false;
   const winner = liarsDetectWinner({
     mode: room.mode,
     toggles: room.toggles,
@@ -1032,6 +1037,11 @@ function corroboratedMovement(room: LiarsRoomState) {
 // Day
 // ---------------------------------------------------------------------------
 
+/** A dead player's vote, unless the person it names has since died or left. */
+function graveyardVoteOf(room: LiarsRoomState, { graveyardVote }: PlayerState) {
+  return living(room).some(({ id }) => id === graveyardVote) ? graveyardVote : null;
+}
+
 /**
  * How split the graveyard is right now.
  *
@@ -1040,17 +1050,19 @@ function corroboratedMovement(room: LiarsRoomState) {
  * turn on a shrug.
  */
 function graveyardStanding(room: LiarsRoomState) {
-  const dead = room.players.filter(({ alive }) => !alive);
+  const votes = room.players
+    .filter(({ alive }) => !alive)
+    .map((player) => graveyardVoteOf(room, player));
   const tally = new Map<string, number>();
-  for (const { graveyardVote } of dead) {
-    if (!graveyardVote) continue;
-    tally.set(graveyardVote, (tally.get(graveyardVote) ?? 0) + 1);
+  for (const vote of votes) {
+    if (!vote) continue;
+    tally.set(vote, (tally.get(vote) ?? 0) + 1);
   }
   const best = Math.max(0, ...tally.values());
   const leaders = [...tally].filter(([, count]) => count === best).length;
   return {
     deadlocked: best > 0 && leaders > 1,
-    abstaining: dead.filter(({ graveyardVote }) => graveyardVote === null).length,
+    abstaining: votes.filter((vote) => vote === null).length,
   };
 }
 
@@ -1058,7 +1070,7 @@ function graveyardBallot(room: LiarsRoomState): string | null {
   if (!room.toggles.graveyardVote || room.toggles.liveGodView) return null;
   const dead = room.players.filter(({ alive }) => !alive);
   if (dead.length < liarsGraveyardArmsAt(room.players.length)) return null;
-  return liarsPlurality(dead.map(({ graveyardVote }) => ({ targetId: graveyardVote })));
+  return liarsPlurality(dead.map((player) => ({ targetId: graveyardVoteOf(room, player) })));
 }
 
 /** Everybody level at the top, which is what a tie actually is. */
@@ -1349,7 +1361,7 @@ function snapshot(room: LiarsRoomState, viewerId?: string, now = Date.now()): Li
                 votes: dead.filter(({ graveyardVote }) => graveyardVote === candidate.id).length,
               }))
               .filter(({ votes }) => votes > 0),
-            yourVote: viewer.graveyardVote,
+            yourVote: graveyardVoteOf(room, viewer),
             deadlocked: standing.deadlocked,
             abstaining: standing.abstaining,
             board: room.graveyardBoard,
@@ -1448,6 +1460,7 @@ export async function createLiarsRoom(input: {
   roomMode: LiarsRoomMode;
   toggles?: Partial<LiarsToggles>;
   timings?: Partial<LiarsTimings>;
+  imposterCount?: number;
   managed?: boolean;
   officialResultChannelId?: string;
 }): Promise<LiarsRoomCredentials> {
@@ -1478,8 +1491,13 @@ export async function createLiarsRoom(input: {
     reportAt: null,
     pausedAt: null,
     lastActiveAt: Date.now(),
-    lineup: liarsDefaultLineup(input.mode, LIARS_PLAYER_LIMITS[input.mode].min),
+    lineup: liarsDefaultLineup(
+      input.mode,
+      LIARS_PLAYER_LIMITS[input.mode].min,
+      input.imposterCount,
+    ),
     lineupCustom: false,
+    imposterCount: input.imposterCount,
     toggles,
     timings: { ...liarsDefaultTimings(input.roomMode), ...input.timings },
     players: [],
@@ -1610,7 +1628,7 @@ export async function joinLiarsRoom(input: {
         if (!room.lineupCustom || liarsLineupTotal(room.lineup) !== room.players.length) {
           room.lineup = room.toggles.firstGame
             ? liarsFirstGameLineup(room.mode, room.players.length)
-            : liarsDefaultLineup(room.mode, room.players.length);
+            : liarsDefaultLineup(room.mode, room.players.length, room.imposterCount);
           room.lineupCustom = false;
         }
         const nextReceipt: JoinReceipt = {
@@ -1707,7 +1725,7 @@ export async function joinLiarsRoom(input: {
     if (!room.lineupCustom || liarsLineupTotal(room.lineup) !== room.players.length) {
       room.lineup = room.toggles.firstGame
         ? liarsFirstGameLineup(room.mode, room.players.length)
-        : liarsDefaultLineup(room.mode, room.players.length);
+        : liarsDefaultLineup(room.mode, room.players.length, room.imposterCount);
       room.lineupCustom = false;
     }
 
@@ -1912,13 +1930,14 @@ export async function applyLiarsHostAction(
             if (action.toggles.firstGame !== undefined)
               room.lineup = action.toggles.firstGame
                 ? liarsFirstGameLineup(room.mode, room.players.length)
-                : liarsDefaultLineup(room.mode, room.players.length);
+                : liarsDefaultLineup(room.mode, room.players.length, room.imposterCount);
           }
           if (action.timings) room.timings = { ...room.timings, ...action.timings };
           if (action.resetLineup) {
+            room.imposterCount = undefined;
             room.lineup = room.toggles.firstGame
               ? liarsFirstGameLineup(room.mode, room.players.length)
-              : liarsDefaultLineup(room.mode, room.players.length);
+              : liarsDefaultLineup(room.mode, room.players.length, room.imposterCount);
             room.lineupCustom = false;
             changed(room);
           }
@@ -1927,6 +1946,8 @@ export async function applyLiarsHostAction(
             if (!check.ok) return reject(view(), "lineup_invalid", check.problem.message);
             room.lineup = action.lineup;
             room.lineupCustom = true;
+            // Otherwise the next person to join would bring back the number picked at setup.
+            if (room.imposterCount !== undefined) room.imposterCount = action.lineup.roles.imposter;
           }
           changed(room);
         } else if (action.type === "game.start") {
@@ -1972,7 +1993,7 @@ export async function applyLiarsHostAction(
             room.players = remainingPlayers;
             room.lineup = room.toggles.firstGame
               ? liarsFirstGameLineup(room.mode, room.players.length)
-              : liarsDefaultLineup(room.mode, room.players.length);
+              : liarsDefaultLineup(room.mode, room.players.length, room.imposterCount);
             room.lineupCustom = false;
             changed(room);
           }
@@ -2003,7 +2024,11 @@ export async function applyLiarsHostAction(
           if (!target) return reject(view(), "invalid_target", "No such player");
           if (room.phase === "lobby") {
             room.players = room.players.filter(({ id }) => id !== action.playerId);
-            room.lineup = liarsDefaultLineup(room.mode, Math.max(1, room.players.length));
+            room.lineup = liarsDefaultLineup(
+              room.mode,
+              Math.max(1, room.players.length),
+              room.imposterCount,
+            );
           } else if (target.alive) {
             // Someone actually leaving, not dropping. Removing a player can end the game outright.
             kill(room, target, "left");
@@ -2033,7 +2058,7 @@ export async function applyLiarsHostAction(
           room.recentNarrationIds = [];
           room.lineup = room.toggles.firstGame
             ? liarsFirstGameLineup(room.mode, room.players.length)
-            : liarsDefaultLineup(room.mode, room.players.length);
+            : liarsDefaultLineup(room.mode, room.players.length, room.imposterCount);
           room.lineupCustom = false;
           if (action.type === "game.replay") dealGame(room, now, undefined, pick);
           else {
@@ -2106,7 +2131,11 @@ export async function applyLiarsPlayerAction(
         if (action.type === "room.leave") {
           if (room.phase === "lobby") {
             room.players = room.players.filter(({ id }) => id !== player.id);
-            room.lineup = liarsDefaultLineup(room.mode, Math.max(1, room.players.length));
+            room.lineup = liarsDefaultLineup(
+              room.mode,
+              Math.max(1, room.players.length),
+              room.imposterCount,
+            );
             if (room.players.length === 0) room.expiresAt = now;
           } else {
             if (player.alive) {
@@ -2213,6 +2242,8 @@ export async function applyLiarsPlayerAction(
         if (action.type === "graveyard.vote") {
           if (player.alive)
             return reject(view(), "action_unavailable", "The living do not vote here");
+          if (action.round !== room.round)
+            return reject(view(), "phase_ended", "That day has ended");
           player.graveyardVote = action.targetId;
           changed(room);
           return remembered();
