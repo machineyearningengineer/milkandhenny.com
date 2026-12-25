@@ -1,7 +1,12 @@
 import { describe, expect, it } from "vitest";
 
 import { isPresentPayment, startPresent } from "@/features/event-operations/present.server";
-import { firstName, isPresentAmount, parseSignature } from "@/features/invitation/types";
+import {
+  firstName,
+  isPresentAmount,
+  parseInstagram,
+  parseSignature,
+} from "@/features/invitation/types";
 import { renderSignaturePng } from "@/features/invitation/signature-image.server";
 
 describe("invitation signatures", () => {
@@ -65,6 +70,21 @@ describe("invitation signatures", () => {
 });
 
 describe("invitation names and presents", () => {
+  it("reads an Instagram name however it was pasted", () => {
+    for (const typed of [
+      "ada.shines",
+      " @Ada.Shines ",
+      "instagram.com/ada.shines",
+      "https://www.instagram.com/ada.shines/?igsh=abc123",
+    ]) {
+      expect(parseInstagram(typed)).toBe("ada.shines");
+    }
+    expect(parseInstagram("  ")).toBeUndefined();
+    expect(parseInstagram(undefined)).toBeUndefined();
+    expect(parseInstagram("not a handle")).toBeNull();
+    expect(parseInstagram("javascript:alert(1)")).toBeNull();
+  });
+
   it("uses the first name", () => {
     expect(firstName("  Adaeze Test ")).toBe("Adaeze");
   });

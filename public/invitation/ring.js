@@ -1619,7 +1619,7 @@
     }
     st.phase = 1;
     st.engaged = true;
-    level = [0.9, 230];
+    level = [0.68, 230];
     play(START);
     link("straight to the letter", "letter");
   }
@@ -1942,7 +1942,9 @@
           ? EQ[i - 1][1] *
             (EQ[i][1] / EQ[i - 1][1]) ** ((b - EQ[i - 1][0]) / (EQ[i][0] - EQ[i - 1][0]))
           : 230;
-    level = [0.9, f];
+    // the underwater filter boosts the bass, so it sits lower until that's gone, or it crackles
+    level = [mix(0.68, 0.9, clamp((f - 300) / 3000)), f];
+    vol.gain.setTargetAtTime(muted ? 0 : level[0], ac.currentTime, 0.02);
     tone(f, 0.02);
   }
   function tone(f, k) {
@@ -2476,6 +2478,7 @@
           name: $("#n").value,
           email: $("#e").value,
           phone: $("#t").value,
+          instagram: $("#ig").value,
           shiny: $("#s").checked,
           marketing: $("#m").checked,
           signature: sig.store,
@@ -2513,7 +2516,7 @@
       savedSig(live.guest.signature);
       go("in");
       // no sound without a tap, so the first one starts the song from the good bit
-      document.addEventListener("click", () => play(REVEAL), { once: true });
+      document.addEventListener("click", () => play(REVEAL), { once: true, capture: true });
     } else go("ring");
     wake();
   })();

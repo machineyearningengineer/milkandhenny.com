@@ -1235,7 +1235,8 @@ void main(){float cd=1.;if(cutM>.5)cd=sd(C);if(cutM>1.5&&cd<0.)discard;
     }
   }
   /* woven label, stitched on; also the quiet way through */
-  function drawLabel(l2) {
+  function drawLabel() {
+    const l2 = live.site ? "just here for the site" : "";
     const c = document.createElement("canvas");
     c.width = 1024;
     c.height = 384;
@@ -1246,7 +1247,7 @@ void main(){float cd=1.;if(cutM>.5)cd=sd(C);if(cutM>1.5&&cd<0.)discard;
     x.textAlign = "center";
     x.font = "800 104px GeistMonoX,monospace";
     x.letterSpacing = "-8px";
-    x.fillText("milk & henny", 508, 168);
+    x.fillText("milk & henny", 508, l2 ? 168 : 226);
     x.font = "500 55px GeistMonoX,monospace";
     x.letterSpacing = "-2px";
     x.fillText(l2, 511, 276);
@@ -1694,6 +1695,7 @@ void main(){float cd=1.;if(cutM>.5)cd=sd(C);if(cutM>1.5&&cd<0.)discard;
       const C = window.AudioContext || window.webkitAudioContext;
       if (!C) return null;
       AC = new C();
+      live.keepAwake(AC, () => on && !paused);
       out = AC.createGain();
       out.gain.value = 0;
       out.connect(AC.destination);
@@ -1792,16 +1794,22 @@ void main(){float cd=1.;if(cutM>.5)cd=sd(C);if(cutM>1.5&&cd<0.)discard;
     if (st) {
       const at = st.at + (go - st.from) / K;
       st.s.stop(at - 1 / K);
+      nxt?.s.stop();
       nxt = play(20, at, out);
     }
     return c;
+  }
+  /* everything playing or lined up to play, so there's never two of it */
+  function cutSong() {
+    for (const s of [st, nxt]) s?.s.stop();
+    st = nxt = null;
   }
   function reveal() {
     on = true;
     bt = 20;
     go = null;
     if (!audio()) return;
-    if (st) st.s.stop();
+    cutSong();
     st = buf ? play(20, AC.currentTime + 0.02, out) : null;
   }
   $("#mute").onclick = () => {
@@ -2285,6 +2293,7 @@ void main(){float cd=1.;if(cutM>.5)cd=sd(C);if(cutM>1.5&&cd<0.)discard;
           name: form.n.value,
           email: form.e.value,
           phone: form.t.value,
+          instagram: form.ig.value,
           shiny: form.s.checked,
           marketing: form.m.checked,
           signature,
@@ -2467,7 +2476,7 @@ void main(){float cd=1.;if(cutM>.5)cd=sd(C);if(cutM>1.5&&cd<0.)discard;
       go = null;
       bt = b;
       if (!audio() || !buf) return;
-      if (st) st.s.stop();
+      cutSong();
       st = play(b, AC.currentTime + 0.03, out);
     },
     draw(x, w, h, put) {
@@ -2712,9 +2721,9 @@ void main(){float cd=1.;if(cutM>.5)cd=sd(C);if(cutM>1.5&&cd<0.)discard;
       kill(sheet);
       sheet = null;
       restore();
-    } else drawLabel("just here for the site");
+    } else drawLabel();
     (document.fonts?.load("800 100px GeistMonoX") || Promise.resolve())
-      .then(() => live.guest || drawLabel("just here for the site"))
+      .then(() => live.guest || drawLabel())
       .then(() => RM && (wake = 2))
       .catch(() => {});
     draw();
@@ -2730,7 +2739,7 @@ void main(){float cd=1.;if(cutM>.5)cd=sd(C);if(cutM>1.5&&cd<0.)discard;
         if (state === "cloth" && !dropping) {
           if (w) {
             setup();
-            drawLabel("just here for the site");
+            drawLabel();
           }
         } else if (state === "sign") {
           if (w && !cutSeq?.up) startSign();

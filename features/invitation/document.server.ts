@@ -44,6 +44,8 @@ type Guest = {
 type InvitationConfig = {
   design: InvitationDesign;
   presents: boolean;
+  /** On the homepage only: offer the way past to the ordinary site. */
+  site?: true;
   /** Present when a guest returns from their email: they go straight to the dancing. */
   guest?: Guest;
 };
@@ -111,7 +113,10 @@ async function readGuest(reference: string) {
 }
 
 /** One invitation, ready to play. Null while there is nothing to invite anyone to. */
-export async function invitationDocument(request: Request): Promise<Response | null> {
+export async function invitationDocument(
+  request: Request,
+  inPlaceOfHomepage = false,
+): Promise<Response | null> {
   if (!(await invitationIsOpen())) return null;
   const url = new URL(request.url);
   const reference = url.searchParams.get("ticket");
@@ -126,6 +131,7 @@ export async function invitationDocument(request: Request): Promise<Response | n
   const config: InvitationConfig = {
     design,
     presents: isPaymentsConfigured(),
+    ...(inPlaceOfHomepage ? { site: true } : {}),
     ...(returning ? { guest: returning.guest } : {}),
   };
   const page = fill(PAGES[design], {
@@ -151,7 +157,7 @@ export async function homepageTakeover(request: Request): Promise<Response | nul
     if (!request.headers.get("accept")?.includes("text/html")) return null;
     if (new URL(request.url).searchParams.has("site") || cookie(request, SKIP_COOKIE)) return null;
     if (!(await takeoverIsOn())) return null;
-    return await invitationDocument(request);
+    return await invitationDocument(request, true);
   } catch (error) {
     log.error("invitation.takeover", "Falling back to the homepage", {}, error);
     return null;

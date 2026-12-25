@@ -5193,7 +5193,17 @@ const MIGRATIONS: Migration[] = [
     `,
   },
   {
-    id: "0124_lineup_board",
+    id: "0124_invitation_instagram",
+    sql: `
+      -- Optional, so whoever says yes can see who is asking.
+      alter table invitation_requests
+        add column instagram text check (instagram ~ '^[a-z0-9._]{1,30}$');
+      alter table invitation_replies
+        add column instagram text check (instagram ~ '^[a-z0-9._]{1,30}$');
+    `,
+  },
+  {
+    id: "0125_lineup_board",
     sql: `
       -- The Shiny Shokoto line-up and song board. Times are minutes after midnight at the start of
       -- the party's date, so 1am the next morning is 1500.

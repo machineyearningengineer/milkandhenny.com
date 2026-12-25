@@ -50,10 +50,26 @@
             />
             <p class="e" id="em"></p>
           </div>
-          <div class="f">
-            <label for="p">Phone <i>optional</i></label
-            ><input id="p" name="phone" type="tel" autocomplete="tel" aria-describedby="ep" />
-            <p class="e" id="ep"></p>
+          <div class="two" role="group" aria-label="Both optional">
+            <div class="f">
+              <label for="p">Phone</label
+              ><input id="p" name="phone" type="tel" autocomplete="tel" aria-describedby="ep" />
+              <p class="e" id="ep"></p>
+            </div>
+            <div class="f">
+              <label for="ig">Instagram</label
+              ><input
+                id="ig"
+                name="ig"
+                autocapitalize="none"
+                autocorrect="off"
+                spellcheck="false"
+                maxlength="100"
+                aria-describedby="eig"
+              />
+              <p class="e" id="eig"></p>
+            </div>
+            <p class="opt">Both optional</p>
           </div>
           <label class="t"
             ><input type="checkbox" id="s" name="shiny" required aria-describedby="es" /><span

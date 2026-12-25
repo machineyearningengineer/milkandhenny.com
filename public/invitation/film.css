@@ -803,3 +803,29 @@ canvas.wait {
     transition-delay: 0s !important;
   }
 }
+
+/* phone and Instagram share a row, so "optional" is said once */
+.two {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  column-gap: 18px;
+  align-items: start;
+}
+.two > * {
+  min-width: 0;
+}
+.two .opt {
+  grid-column: 1 / -1;
+  text-align: left;
+  font-size: 14px;
+  color: #8f9795;
+  margin: 6px 0 2px;
+}
+.two .cr {
+  display: block;
+  margin-top: 8px;
+}
+.two .cr label {
+  display: block;
+  text-align: left;
+}

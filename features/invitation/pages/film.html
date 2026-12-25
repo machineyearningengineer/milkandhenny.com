@@ -33,8 +33,8 @@
         <h2 id="askh" tabindex="-1">So, are you coming?</h2>
         <p class="small">
           Shiny Shokoto, my birthday party. Friday 22 January, London. It's free. Wear one shiny
-          piece and be ready to dance. The room only holds so many, so tell me you want to come and
-          I'll email you if there's space.
+          piece and be ready to dance. The room only holds so many, RSVP quick and I'll let you know
+          if there's still space.
         </p>
         <button class="big yes" type="button">INVOLVE ME</button>
         <button class="quiet nope" type="button">Not this year</button>
@@ -67,17 +67,34 @@
             />
             <p class="er" id="ee"></p>
           </div>
-          <div class="cr">
-            <label for="t">Phone <small>optional</small></label
-            ><input
-              id="t"
-              name="tel"
-              type="tel"
-              autocomplete="tel"
-              enterkeyhint="done"
-              aria-describedby="et"
-            />
-            <p class="er" id="et"></p>
+          <div class="two" role="group" aria-label="Both optional">
+            <div class="cr">
+              <label for="t">Phone</label
+              ><input
+                id="t"
+                name="tel"
+                type="tel"
+                autocomplete="tel"
+                enterkeyhint="done"
+                aria-describedby="et"
+              />
+              <p class="er" id="et"></p>
+            </div>
+            <div class="cr">
+              <label for="ig">Instagram</label
+              ><input
+                id="ig"
+                name="ig"
+                autocapitalize="none"
+                autocorrect="off"
+                spellcheck="false"
+                maxlength="100"
+                enterkeyhint="done"
+                aria-describedby="eig"
+              />
+              <p class="er" id="eig"></p>
+            </div>
+            <p class="opt">Both optional</p>
           </div>
           <label class="tk first"
             ><input id="s" type="checkbox" aria-describedby="es" /><span
@@ -143,7 +160,7 @@
           <button class="quiet cancel" type="button">Leave it</button>
         </form>
         <div class="gift">
-          <p>I love a well thought out gift. But genuinely, this is fine too.</p>
+          <p>I love a well thought out gift. But genuinely, this is fine too. 👉🏾👈🏾</p>
           <div class="amts">
             <button class="big" type="button">£5</button
             ><button class="big" type="button">£10</button

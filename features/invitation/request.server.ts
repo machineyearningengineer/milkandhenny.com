@@ -4,7 +4,7 @@ import { reserveRateLimit } from "@/lib/platform/rate-limit.server";
 const MAX_BODY_CHARS = 200_000;
 
 /** `field` names the input to correct, so an invitation can take the guest back to it. */
-export const failed = (status: number, error: string, field?: "n" | "e" | "t") =>
+export const failed = (status: number, error: string, field?: "n" | "e" | "t" | "ig") =>
   Response.json({ error, field }, { status, headers: { "Cache-Control": "private, no-store" } });
 
 /** The JSON object in a public request, or null when it is missing, malformed or oversized. */

@@ -170,7 +170,7 @@ export async function renderInvitationTicketEmail(input: {
       "14px 28px 0",
     ),
     row(
-      `<table role="presentation" width="100%" cellpadding="0" cellspacing="0"><tr><td align="center" style="border-top:3px solid ${l.text};border-bottom:3px solid ${l.text};padding:26px 0 28px"><p style="margin:0;font-size:${l.font === SERIF ? 38 : 33}px;line-height:1.08;font-weight:700;letter-spacing:-.045em">One shiny piece.</p><p style="margin:10px 0 18px;font-size:17px;line-height:1.5">Trousers, a shirt, boots. And be ready to dance.</p><table role="presentation" cellpadding="0" cellspacing="0"><tr><td bgcolor="${l.button}" style="background:${l.button};padding:9px 14px;font-size:18px;font-weight:700;letter-spacing:-.03em;color:${l.buttonText}">Or you're not getting in.</td></tr></table></td></tr></table>`,
+      `<table role="presentation" width="100%" cellpadding="0" cellspacing="0"><tr><td align="center" style="border-top:3px solid ${l.text};border-bottom:3px solid ${l.text};padding:26px 0 28px"><p style="margin:0;font-size:${l.font === SERIF ? 38 : 33}px;line-height:1.08;font-weight:700;letter-spacing:-.045em">One shiny piece.</p><p style="margin:10px 0 18px;font-size:17px;line-height:1.5">Trouser, shirt, boot. And be ready to dance.</p><table role="presentation" cellpadding="0" cellspacing="0"><tr><td bgcolor="${l.button}" style="background:${l.button};padding:9px 14px;font-size:18px;font-weight:700;letter-spacing:-.03em;color:${l.buttonText}">Or you're not getting in.</td></tr></table></td></tr></table>`,
       "34px 28px 0",
     ),
     row(
@@ -194,7 +194,7 @@ export async function renderInvitationTicketEmail(input: {
     `Your ticket: ${input.ticketUrl}`,
     "Show it at the door.",
     "",
-    "One shiny piece. Trousers, a shirt, boots. And be ready to dance.",
+    "One shiny piece. Trouser, shirt, boot. And be ready to dance.",
     "Or you're not getting in.",
     "",
     `Add a +1, or make a clip to post: ${again}`,
@@ -227,7 +227,7 @@ export function renderStandingEmail(input: {
     waiting: {
       subject: `I've got you down, ${name}.`,
       lines: [
-        "This isn't a ticket yet. The room only holds so many, so I'm going through the list myself. I'll email you either way.",
+        "I'll let you know when I accept your RSVP. The room only holds so many, so I'm going through the list myself.",
       ],
       foot: "Need to know sooner? Reply to this.",
     },
@@ -282,7 +282,7 @@ export function renderPlusOneEmail(input: {
   const date = invitationDateLine(input.event);
   const url = buildAppUrl(input.origin, INVITATION_PATH, { search: { to } });
   const rule = input.approval
-    ? "The room only holds so many, so say you want to come and Abel will email you if there's space."
+    ? "The room only holds so many, RSVP quick and Abel will let you know if there's still space."
     : "You're only on the list once you've signed for it.";
   const html = shell(l, subject, `${date}. Open it with the sound on.`, [
     picture(input.origin, input.design),

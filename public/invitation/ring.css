@@ -555,3 +555,18 @@ section:not(.fly) .tick i {
     transition: none !important;
   }
 }
+
+/* phone and Instagram share a row, so "optional" is said once */
+.two {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  column-gap: 18px;
+  align-items: start;
+}
+.two > * {
+  min-width: 0;
+}
+.two .opt {
+  grid-column: 1 / -1;
+  margin: 4px 0 0;
+}

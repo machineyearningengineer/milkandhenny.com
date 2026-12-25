@@ -92,7 +92,7 @@ var HeadEngine = (() => {
     {
       invite: "Last one. Final form.",
       taunts: ["Mm.", "Relax.", "Barely moving.", "Breathe."],
-      caught: "You win. Properly.",
+      caught: "You think you won innit",
     },
   ];
   var FLAMES = [
@@ -544,7 +544,11 @@ var HeadEngine = (() => {
     };
     let audio;
     const sound = (delay, length, peak) => {
-      audio ??= new AudioContext();
+      if (!audio) {
+        audio = new AudioContext();
+        live.keepAwake(audio);
+      }
+      if (audio.state !== "running") audio.resume().catch(() => {});
       const start = audio.currentTime + delay;
       const end = start + length;
       const volume = audio.createGain();
