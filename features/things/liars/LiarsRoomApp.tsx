@@ -34,6 +34,7 @@ import {
   liarsGraveyardArmsAt,
 } from "./liars-rules";
 import { applyLiarsHostActionFn, applyLiarsPlayerActionFn } from "./liars-room.functions";
+import { createLiarsActionQueue } from "./liars-action-queue";
 import { JoinLiarsRoom } from "./JoinLiarsRoom";
 import { buildLiarsPlayerInviteUrl, liarsSetupPath } from "./liars-invite";
 import {
@@ -187,10 +188,40 @@ export function LiarsRoom({
     `${roomId}:${playerId}:${snapshot?.sequence ?? "loading"}`,
   );
 
-  const busyRef = useRef(false);
+  // Ahead of the rendered snapshot by one step: a waiting tap is checked against the answer to the
+  // tap before it, which React has not drawn yet.
+  const latestRef = useRef(snapshot);
+  latestRef.current = snapshot;
+  const deliver = async (action: Record<string, unknown>) => {
+    try {
+      const result = await dispatchPlayerAction(action);
+      if (result.snapshot && room.setSnapshot(result.snapshot)) latestRef.current = result.snapshot;
+      if (!result.accepted && "error" in result) room.setMessage(result.error);
+      if (!result.accepted && "errorCode" in result && result.errorCode === "room_unavailable")
+        markUnavailable();
+      return result.accepted;
+    } catch {
+      room.setMessage("That did not go through. Try again.");
+      return false;
+    }
+  };
+  const deliverRef = useRef(deliver);
+  deliverRef.current = deliver;
+  const [queue] = useState(() =>
+    createLiarsActionQueue({
+      dispatch: (action) => deliverRef.current(action),
+      moment: () => {
+        const latest = latestRef.current;
+        return latest ? `${latest.phase}:${latest.round}:${latest.phaseStartedAt}` : null;
+      },
+      onMissed: () => setMessage("The game moved on before that went through."),
+    }),
+  );
+
   const send = useCallback(
     async (action: Record<string, unknown>) => {
       if (action.type === "room.leave") {
+        queue.clear();
         await exitRoom(
           () => dispatchPlayerAction(action),
           () => {
@@ -205,29 +236,12 @@ export function LiarsRoom({
             });
           },
         );
-        return;
+        return true;
       }
-      if (busyRef.current) return;
-      busyRef.current = true;
       primeLiarsAudio();
-      try {
-        const result = await dispatchPlayerAction(action);
-        if (result.snapshot) room.setSnapshot(result.snapshot);
-        if (!result.accepted && "error" in result) room.setMessage(result.error);
-        if (
-          !result.accepted &&
-          "errorCode" in result &&
-          result.errorCode === "room_unavailable" &&
-          action.type !== "room.leave"
-        )
-          markUnavailable();
-      } catch {
-        room.setMessage("That did not go through. Try again.");
-      } finally {
-        busyRef.current = false;
-      }
+      return queue.send(action);
     },
-    [dispatchPlayerAction, markUnavailable, navigate, room, roomId, snapshot?.mode],
+    [dispatchPlayerAction, navigate, queue, roomId, snapshot?.mode],
   );
 
   const sendHost = useCallback(
@@ -390,7 +404,8 @@ interface PhaseProps {
   snapshot: LiarsSnapshot;
   clockOffset: number;
   isHost: boolean;
-  send: (action: Record<string, unknown>) => void | Promise<void>;
+  /** Whether the room took it. */
+  send: (action: Record<string, unknown>) => Promise<boolean>;
   sendHost: (action: Record<string, unknown>) => void | Promise<void>;
   /** Only used to seed the epitaph; the server never sees these. */
   notes: LiarsNote[];
@@ -970,6 +985,9 @@ function DawnPhase({ snapshot, clockOffset, send, notes }: PhaseProps) {
 function LastWords({ send, notes }: { send: PhaseProps["send"]; notes: LiarsNote[] }) {
   const [text, setText] = useState(() => notes.at(-1)?.text ?? "");
   const [sent, setSent] = useState(false);
+  const say = async () => {
+    if (text.trim() && (await send({ type: "words.last", text: text.trim() }))) setSent(true);
+  };
   if (sent)
     return <p className="mt-8 font-mono text-xs text-white/45">your words are with them now</p>;
 
@@ -978,9 +996,7 @@ function LastWords({ send, notes }: { send: PhaseProps["send"]; notes: LiarsNote
       className="mt-8 border-y border-white/15 py-5"
       onSubmit={(event) => {
         event.preventDefault();
-        if (!text.trim()) return;
-        void send({ type: "words.last", text: text.trim() });
-        setSent(true);
+        void say();
       }}
     >
       <label className="block font-mono text-xs text-white/55">
@@ -1503,11 +1519,10 @@ function GraveyardBoard({
 }) {
   const [draft, setDraft] = useState("");
 
-  const pin = () => {
+  const pin = async () => {
     const text = draft.trim();
-    if (!text) return;
-    setDraft("");
-    void send({ type: "graveyard.pin", text });
+    if (text && (await send({ type: "graveyard.pin", text })))
+      setDraft((current) => (current.trim() === text ? "" : current));
   };
 
   return (
@@ -1540,7 +1555,7 @@ function GraveyardBoard({
           value={draft}
           onChange={(event) => setDraft(event.target.value)}
           onKeyDown={(event) => {
-            if (event.key === "Enter") pin();
+            if (event.key === "Enter") void pin();
           }}
           maxLength={LIARS_GRAVEYARD_NOTE_LENGTH}
           placeholder="pin what you worked out"
@@ -1548,7 +1563,7 @@ function GraveyardBoard({
         />
         <button
           type="button"
-          onClick={pin}
+          onClick={() => void pin()}
           disabled={draft.trim().length === 0}
           className="min-h-11 shrink-0 px-3 font-mono text-xs text-[var(--things-amber)] disabled:text-white/20"
         >
