@@ -41,7 +41,9 @@ alwaysApply: false
   iterating.
 - **Source handoff:** Run `pnpm check` and tests covering the changed behavior. Run the full
   `pnpm test` suite for cross-feature changes or release candidates.
-- **Release:** Run `pnpm verify:release` with Postgres, object storage, and Chromium available.
+- **Release:** If CI passed on that commit with its `test` and `browser` jobs run, not skipped, run
+  only `pnpm test:coverage`. Otherwise run `pnpm verify:release` with Postgres, Redis, object
+  storage, and Chromium available.
 - **Setup:** Use `beforeEach` to clear mocks/stores. Avoid state leaks.
 - **CLI Parity:** Ensure `scripts/*` can be invoked in tests without side effects.
 - **Technique:** Use `vi.mock()` for modules, `vi.fn()` for callbacks.
