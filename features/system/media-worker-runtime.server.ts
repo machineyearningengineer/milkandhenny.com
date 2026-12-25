@@ -39,6 +39,7 @@ import { runWordMediaReconcileBatch } from "@/features/words/media-reconcile.ser
 import { runWordMediaDeletionBatch } from "@/features/words/media-deletions.server";
 import { ObjectStorageService, RedisService } from "@/lib/platform/provider-services.server";
 import { createBlockingRedisClient } from "@/lib/platform/redis-direct.server";
+import { describeError } from "@/lib/platform/error-details.server";
 import { log } from "@/lib/platform/logger.server";
 import { makeManagedRuntimeHost } from "@/lib/platform/managed-runtime.server";
 import { withOperationSignal } from "@/lib/platform/operation-context.server";
@@ -103,9 +104,8 @@ function getHeartbeatIntervalMs(): number {
 }
 
 function getErrorDetail(error: unknown): string {
-  return error instanceof Error
-    ? (error.stack ?? error.message).slice(0, 500)
-    : String(error).slice(0, 500);
+  const { message, stack } = describeError(error);
+  return (stack ? `${message}\n${stack}` : message).slice(0, 4_000);
 }
 
 async function heartbeat(): Promise<void> {
