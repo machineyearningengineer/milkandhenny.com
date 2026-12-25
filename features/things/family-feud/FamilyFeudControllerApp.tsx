@@ -346,13 +346,14 @@ export function FamilyFeudControllerApp({ roomId }: { roomId: string }) {
   const houseAnswerAvailable =
     ["main", "steal"].includes(snapshot.phase) ||
     (snapshot.phase === "faceoff" && Boolean(faceoffTeam));
+  const advance: ControllerActionInput = { type: "phase.advance", expectedPhase: snapshot.phase };
   const primary: { label: string; action: ControllerActionInput } | null =
     snapshot.phase === "lobby"
       ? { label: "start game", action: { type: "game.start" } }
       : snapshot.phase === "rules"
-        ? { label: "start practice", action: { type: "phase.advance" } }
+        ? { label: "start practice", action: advance }
         : snapshot.phase === "practice"
-          ? { label: "finish practice", action: { type: "phase.advance" } }
+          ? { label: "finish practice", action: advance }
           : snapshot.phase === "round-intro"
             ? null
             : snapshot.phase === "category"
@@ -360,24 +361,24 @@ export function FamilyFeudControllerApp({ roomId }: { roomId: string }) {
               : snapshot.phase === "main-ready"
                 ? {
                     label: `start ${snapshot.mainSeconds} seconds`,
-                    action: { type: "phase.advance" },
+                    action: advance,
                   }
                 : snapshot.phase === "main"
-                  ? { label: "end main answers", action: { type: "phase.advance" } }
+                  ? { label: "end main answers", action: advance }
                   : snapshot.phase === "steal-ready"
                     ? {
                         label: `start ${snapshot.stealSeconds}-second steal`,
-                        action: { type: "phase.advance" },
+                        action: advance,
                       }
                     : snapshot.phase === "round-reveal"
-                      ? { label: "show round score", action: { type: "phase.advance" } }
+                      ? { label: "show round score", action: advance }
                       : snapshot.phase === "round-score"
                         ? {
                             label:
                               round && round.number >= snapshot.rounds
                                 ? "finish game"
                                 : "next team and round",
-                            action: { type: "phase.advance" },
+                            action: advance,
                           }
                         : null;
 
@@ -667,7 +668,7 @@ export function FamilyFeudControllerApp({ roomId }: { roomId: string }) {
             <button
               type="button"
               disabled={busy}
-              onClick={() => void send({ type: "faceoff.miss" })}
+              onClick={() => void send({ type: "faceoff.miss", expectedTeamId: faceoffTeam.id })}
               className="mt-3 min-h-12 w-full rounded-full border border-white/18 font-mono text-xs"
             >
               no match · other team
