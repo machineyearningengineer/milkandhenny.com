@@ -2,7 +2,10 @@ import { randomUUID } from "node:crypto";
 import { Effect } from "effect";
 import { afterAll, beforeAll, beforeEach, expect, it, vi } from "vitest";
 
-import { expandDueCommunicationStages } from "@/features/communications/communication-plans.server";
+import {
+  expandDueCommunicationStages,
+  sendCommunicationStageNow,
+} from "@/features/communications/communication-plans.server";
 import { enqueueEmail, hashEmailRecipient } from "@/lib/platform/email-outbox.server";
 import {
   describeScheduledJobs,
@@ -243,5 +246,239 @@ describeWithDatabase("application scheduler (postgres)", () => {
       [stageId],
     );
     expect(outbox[0]?.count).toBe("2");
+  });
+
+  /** An event with one valid ticket holder per name and one planned email. */
+  async function seedPlannedEmail(options: {
+    eventSlug: string;
+    guests: string[];
+    status: "scheduled" | "queued";
+    hoursOverdue: number;
+    stageKey?: string;
+    timezone?: string;
+  }): Promise<string> {
+    const { eventSlug } = options;
+    const planId = randomUUID();
+    const stageId = randomUUID();
+    await query(
+      `insert into events (slug,title,status,starts_at,timezone)
+       values ($1,$1,'published',now() + interval '1 day',$2)`,
+      [eventSlug, options.timezone ?? "Europe/London"],
+    );
+    await query(
+      `insert into ticket_types (event_slug,id,name,quantity) values ($1,'general','General',10)`,
+      [eventSlug],
+    );
+    for (const guest of options.guests) await seedTicket(eventSlug, guest);
+    await query(
+      `insert into communication_plans (id,event_slug,name,status)
+       values ($1,$2,'Plan','scheduled')`,
+      [planId, eventSlug],
+    );
+    await query(
+      `insert into communication_plan_stages
+         (id,plan_id,stage_key,label,position,kind,audience,subject,body,send_at,
+          late_join_hours,status)
+       values ($1,$2,$3,'Notice',0,'event_service','event_attendees','The notice','The message',
+               now() - $4 * interval '1 hour',48,$5)`,
+      [stageId, planId, options.stageKey ?? "notice", options.hoursOverdue, options.status],
+    );
+    return stageId;
+  }
+
+  async function seedTicket(eventSlug: string, guest: string): Promise<void> {
+    const email = `${guest}@example.com`;
+    await query(
+      `insert into tickets
+         (id,event_slug,ticket_type_id,holder_name,email,email_hash,order_id,issued_at)
+       values ($1,$2,'general',$3,$4,$5,$6,now() - interval '3 days')`,
+      [
+        `TICKET-${eventSlug}-${guest}`,
+        eventSlug,
+        guest,
+        email,
+        hashEmailRecipient(email),
+        `order-${eventSlug}-${guest}`,
+      ],
+    );
+  }
+
+  const emailsQueuedFor = async (stageId: string): Promise<string[]> =>
+    (
+      await query<{ email: string }>(
+        `select delivery.email from email_outbox outbox
+           join communication_stage_deliveries delivery on delivery.outbox_id = outbox.id
+          where outbox.communication_id = $1 order by delivery.email`,
+        [stageId],
+      )
+    ).map((row) => row.email);
+
+  it("sends a new event email while older ones stay open for late buyers", async () => {
+    for (const [index, hoursOverdue] of [40, 30, 20].entries()) {
+      await seedPlannedEmail({
+        eventSlug: `open-event-${index}`,
+        guests: ["guest"],
+        status: "queued",
+        hoursOverdue,
+      });
+    }
+    const dayOf = await seedPlannedEmail({
+      eventSlug: "tonight",
+      guests: ["guest"],
+      status: "scheduled",
+      hoursOverdue: 0,
+    });
+
+    for (let run = 0; run < 3; run += 1) await expandDueCommunicationStages();
+    expect(await emailsQueuedFor(dayOf)).toEqual(["guest@example.com"]);
+  });
+
+  it("takes turns between emails that are still open for late buyers", async () => {
+    const stages: string[] = [];
+    for (const [index, hoursOverdue] of [40, 30, 20, 10].entries()) {
+      stages.push(
+        await seedPlannedEmail({
+          eventSlug: `open-event-${index}`,
+          guests: ["guest"],
+          status: "queued",
+          hoursOverdue,
+        }),
+      );
+    }
+    await expandDueCommunicationStages();
+    await expandDueCommunicationStages();
+    for (const stage of stages) expect(await emailsQueuedFor(stage)).toEqual(["guest@example.com"]);
+  });
+
+  /** An event whose guests all bought recently, with both of its arrival emails due. */
+  async function seedArrivalEmails(guests: string[], status: "scheduled" | "queued") {
+    const practical = await seedPlannedEmail({
+      eventSlug: "tonight",
+      guests,
+      status,
+      hoursOverdue: 40,
+      stageKey: "getting-there",
+    });
+    await query(`update tickets set issued_at = now() - interval '2 hours'`);
+    // Far enough away that the ticket was not bought on the event day.
+    await query(`update events set starts_at = now() + interval '40 hours'`);
+    const dayOf = randomUUID();
+    await query(
+      `insert into communication_plan_stages
+         (id,plan_id,stage_key,label,position,kind,audience,subject,body,send_at,
+          late_join_hours,status)
+       select $1,plan_id,'today','Today',1,kind,audience,subject,body,now(),48,'scheduled'
+         from communication_plan_stages where id = $2`,
+      [dayOf, practical],
+    );
+    return { practical, dayOf };
+  }
+
+  it("sends a recent buyer the earlier email, not both, when two fall due together", async () => {
+    const { practical, dayOf } = await seedArrivalEmails(["guest"], "queued");
+    await expandDueCommunicationStages();
+    expect(await emailsQueuedFor(practical)).toEqual(["guest@example.com"]);
+    expect(await emailsQueuedFor(dayOf)).toEqual([]);
+  });
+
+  it("sends a recent buyer one email when the later one goes out in an earlier run", async () => {
+    const { practical, dayOf } = await seedArrivalEmails(["guest"], "queued");
+    for (const eventSlug of ["elsewhere-1", "elsewhere-2"]) {
+      await seedPlannedEmail({
+        eventSlug,
+        guests: ["other"],
+        status: "scheduled",
+        hoursOverdue: 1,
+      });
+    }
+    for (let run = 0; run < 3; run += 1) await expandDueCommunicationStages();
+    expect(await emailsQueuedFor(dayOf)).toEqual(["guest@example.com"]);
+    expect(await emailsQueuedFor(practical)).toEqual([]);
+  });
+
+  it.each([
+    ["before the guest is claimed", "communication_stage_deliveries", "stage_id"],
+    ["after the guest is claimed", "email_outbox", "communication_id"],
+  ])(
+    "sends a recent buyer one email when the first fails once %s",
+    async (_when, table, column) => {
+      const { practical, dayOf } = await seedArrivalEmails(["guest"], "scheduled");
+      await query(
+        `alter table ${table} add constraint test_fails_once
+         check (${column} is distinct from '${practical}') not valid`,
+      );
+      try {
+        await expect(expandDueCommunicationStages()).rejects.toThrow(/test_fails_once/);
+      } finally {
+        await query(`alter table ${table} drop constraint test_fails_once`);
+      }
+      expect(await emailsQueuedFor(dayOf)).toEqual(["guest@example.com"]);
+
+      await query(
+        `update communication_plan_stages set updated_at = now() - interval '20 minutes'
+        where id = $1`,
+        [practical],
+      );
+      await expandDueCommunicationStages();
+      expect(await emailsQueuedFor(practical)).toEqual([]);
+      expect(await emailsQueuedFor(dayOf)).toEqual(["guest@example.com"]);
+      const [skipped] = await query<{ status: string }>(
+        `select status from communication_stage_deliveries where stage_id = $1`,
+        [practical],
+      );
+      expect(skipped?.status).toBe("skipped");
+    },
+  );
+
+  it("sends the later arrival email if the earlier one had already failed for good", async () => {
+    const { practical, dayOf } = await seedArrivalEmails(["guest"], "queued");
+    const setDayOf = (sendAt: string) =>
+      query(`update communication_plan_stages set send_at = ${sendAt} where id = $1`, [dayOf]);
+    await setDayOf("now() + interval '1 hour'");
+    await expandDueCommunicationStages();
+    expect(await emailsQueuedFor(practical)).toEqual(["guest@example.com"]);
+    await query(`update communication_stage_deliveries set status = 'failed' where stage_id = $1`, [
+      practical,
+    ]);
+    await setDayOf("now()");
+    await expandDueCommunicationStages();
+    expect(await emailsQueuedFor(dayOf)).toEqual(["guest@example.com"]);
+  });
+
+  it("sends each recent buyer one email when two runs overlap", async () => {
+    const guests = Array.from({ length: 25 }, (_, index) => `guest-${index}`);
+    const { practical, dayOf } = await seedArrivalEmails(guests, "scheduled");
+    await Promise.all([sendCommunicationStageNow(practical), sendCommunicationStageNow(dayOf)]);
+    const sent = [...(await emailsQueuedFor(practical)), ...(await emailsQueuedFor(dayOf))];
+    expect(sent.toSorted()).toEqual(guests.map((guest) => `${guest}@example.com`).toSorted());
+  });
+
+  it("still sends the other event emails when one of them fails", async () => {
+    const broken = await seedPlannedEmail({
+      eventSlug: "broken",
+      guests: ["guest"],
+      status: "scheduled",
+      hoursOverdue: 5,
+      stageKey: "getting-there",
+      timezone: "Not/A_Timezone",
+    });
+    const dayOf = await seedPlannedEmail({
+      eventSlug: "tonight",
+      guests: ["guest"],
+      status: "scheduled",
+      hoursOverdue: 0,
+    });
+
+    // The run still reports the failure, so it stays visible in the scheduler record.
+    await expect(expandDueCommunicationStages()).rejects.toThrow(/time zone/i);
+    expect(await emailsQueuedFor(dayOf)).toEqual(["guest@example.com"]);
+
+    await query(
+      `update communication_plan_stages set updated_at = now() - interval '20 minutes'
+        where id = $1`,
+      [broken],
+    );
+    await expect(expandDueCommunicationStages()).rejects.toThrow(/time zone/i);
+    expect(await emailsQueuedFor(dayOf)).toEqual(["guest@example.com"]);
   });
 });

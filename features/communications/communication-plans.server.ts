@@ -1,4 +1,5 @@
 import { randomUUID } from "node:crypto";
+import type { PoolClient } from "pg";
 
 import {
   enqueueEmail,
@@ -1122,29 +1123,35 @@ async function recipientsForStage(
   return [...recipients.values()];
 }
 
-async function hasStageDelivery(stageId: string, emailHash: string): Promise<boolean> {
-  const rows = await query<{ exists: boolean }>(
-    `select exists(select 1 from communication_stage_deliveries where stage_id = $1 and email_hash = $2) as exists`,
-    [stageId, emailHash],
-  );
-  return rows[0]?.exists === true;
+/** Whether this email was really queued. An unfinished, skipped or failed one does not count. */
+async function hasStageDelivery(
+  stageId: string,
+  emailHash: string,
+  client?: PoolClient,
+): Promise<boolean> {
+  const sql = `select 1 from communication_stage_deliveries
+                where stage_id = $1 and email_hash = $2 and status not in ('skipped', 'failed')
+                  and not (status = 'queued' and outbox_id is null)`;
+  const values = [stageId, emailHash];
+  const rows = client ? (await client.query(sql, values)).rows : await query(sql, values);
+  return rows.length > 0;
 }
 
-async function shouldSkipStageForRecipient(
+/** Someone who bought in the last 48 hours gets one arrival email: this is the other one. */
+function otherArrivalStage(
   stage: CommunicationPlanStage,
   plan: CommunicationPlan,
   recipient: StageRecipient,
   event: { startsAt: string; timezone: string },
-): Promise<boolean> {
-  if (stage.stageKey === "getting-there" && isEventDay(recipient, event)) return true;
+): CommunicationPlanStage | undefined {
+  const pair = ["getting-there", "today"];
   if (
-    stage.stageKey !== "today" ||
+    !pair.includes(stage.stageKey) ||
     isEventDay(recipient, event) ||
     !boughtWithin48Hours(recipient, event)
   )
-    return false;
-  const practicalStage = plan.stages.find((candidate) => candidate.stageKey === "getting-there");
-  return practicalStage ? hasStageDelivery(practicalStage.id, recipient.emailHash) : false;
+    return undefined;
+  return plan.stages.find(({ stageKey }) => stageKey !== stage.stageKey && pair.includes(stageKey));
 }
 
 export async function previewCommunicationStage(
@@ -1241,7 +1248,12 @@ async function claimDueStages(): Promise<ClaimedCommunicationStage[]> {
           and send_at < now()
           and send_at + (late_join_hours * interval '1 hour') < now()`,
     );
-    const result = await client.query<{ stage_id: string; plan_id: string; event_slug: string }>(
+    const result = await client.query<{
+      stage_id: string;
+      plan_id: string;
+      event_slug: string;
+      send_at: Date;
+    }>(
       `with due as (
          select s.id
            from communication_plan_stages s
@@ -1250,7 +1262,10 @@ async function claimDueStages(): Promise<ClaimedCommunicationStage[]> {
             and s.status in ('scheduled', 'queued')
             and s.send_at <= now()
             and s.send_at + (s.late_join_hours * interval '1 hour') >= now()
-          order by s.send_at, s.position
+          -- Emails not sent yet go first. Ones kept open for late buyers take turns.
+          order by (s.status = 'scheduled') desc,
+                   case when s.status = 'queued' then s.updated_at end,
+                   s.send_at, s.position
           for update of s skip locked
           limit 3
        )
@@ -1258,9 +1273,11 @@ async function claimDueStages(): Promise<ClaimedCommunicationStage[]> {
           set status = 'fanout', updated_at = now()
          from due, communication_plans p
         where s.id = due.id and p.id = s.plan_id
-       returning s.id as stage_id, s.plan_id, p.event_slug`,
+       returning s.id as stage_id, s.plan_id, p.event_slug, s.send_at`,
     );
-    return result.rows.map((row) => ({
+    // Earlier emails go first: later ones skip guests who just had the previous one.
+    const rows = result.rows.sort((a, b) => a.send_at.getTime() - b.send_at.getTime());
+    return rows.map((row) => ({
       stageId: row.stage_id,
       planId: row.plan_id,
       eventSlug: row.event_slug,
@@ -1268,157 +1285,185 @@ async function claimDueStages(): Promise<ClaimedCommunicationStage[]> {
   });
 }
 
-async function fanOutClaimedStages(
-  due: ClaimedCommunicationStage[],
-  request?: Request,
-): Promise<number> {
-  let queued = 0;
-  await listCommunicationContacts();
-  for (const item of due) {
-    const plans = await listCommunicationPlans(item.eventSlug);
-    const plan = plans.find((candidate) => candidate.id === item.planId);
-    const stage = plan?.stages.find((candidate) => candidate.id === item.stageId);
-    const event = await getEvent(item.eventSlug);
-    if (!plan || !stage || !event) continue;
-    const stageSendAt = stage.sendAt;
-    const recipients = await recipientsForStage(stage, item.eventSlug);
-    const surveyRow = stage.surveyId
-      ? await query<{ slug: string }>(`select slug from surveys where id = $1`, [stage.surveyId])
-      : [];
-    const origin = request ? getBaseUrlForRequest(request) : BASE_URL;
-    const surveyUrl = surveyRow[0]
-      ? buildAppUrl(origin, `/surveys/${surveyRow[0].slug}`)
-      : undefined;
-    let stageQueued = 0;
-    for (const recipient of recipients) {
-      if (await shouldSkipStageForRecipient(stage, plan, recipient, event)) {
-        await query<{ email_hash: string }>(
-          `insert into communication_stage_deliveries (stage_id, email_hash, email, status)
-           values ($1,$2,$3,'skipped')
-           on conflict (stage_id, email_hash) do nothing
-           returning email_hash`,
-          [stage.id, recipient.emailHash, recipient.email],
-        );
-        continue;
-      }
-      const inserted = await query<{ email_hash: string }>(
-        `insert into communication_stage_deliveries (stage_id, email_hash, email)
-         values ($1,$2,$3)
-         on conflict (stage_id, email_hash) do update
-           set email = excluded.email, updated_at = now()
+async function fanOutStage(item: ClaimedCommunicationStage, request?: Request): Promise<number> {
+  const plans = await listCommunicationPlans(item.eventSlug);
+  const plan = plans.find((candidate) => candidate.id === item.planId);
+  const stage = plan?.stages.find((candidate) => candidate.id === item.stageId);
+  const event = await getEvent(item.eventSlug);
+  if (!plan || !stage || !event) return 0;
+  const stageSendAt = stage.sendAt;
+  const recipients = await recipientsForStage(stage, item.eventSlug);
+  const surveyRow = stage.surveyId
+    ? await query<{ slug: string }>(`select slug from surveys where id = $1`, [stage.surveyId])
+    : [];
+  const origin = request ? getBaseUrlForRequest(request) : BASE_URL;
+  const surveyUrl = surveyRow[0] ? buildAppUrl(origin, `/surveys/${surveyRow[0].slug}`) : undefined;
+  let stageQueued = 0;
+  for (const recipient of recipients) {
+    const other = otherArrivalStage(stage, plan, recipient, event);
+    if (
+      (stage.stageKey === "getting-there" && isEventDay(recipient, event)) ||
+      (other && (await hasStageDelivery(other.id, recipient.emailHash)))
+    ) {
+      await query(
+        `insert into communication_stage_deliveries (stage_id, email_hash, email, status)
+         values ($1,$2,$3,'skipped')
+         on conflict (stage_id, email_hash) do update set status = 'skipped', updated_at = now()
          where communication_stage_deliveries.status = 'queued'
-           and communication_stage_deliveries.outbox_id is null
-         returning email_hash`,
+           and communication_stage_deliveries.outbox_id is null`,
         [stage.id, recipient.emailHash, recipient.email],
       );
-      if (!inserted[0]) continue;
-      const context: CommunicationEmailContext = {
-        event,
-        surveyUrl,
-        recipientName: recipient.displayName ?? undefined,
-      };
-      const trackingLinks = await prepareCommunicationLinkMap({
-        body: stage.body,
-        context,
-        origin,
-        media: stage.media,
-        source: { sourceType: "stage", sourceId: stage.id, recipientHash: recipient.emailHash },
-      });
-      const rendered = renderCommunicationMessage({
-        kind: stage.kind,
-        subject: stage.subject,
-        body: stage.body,
-        media: stage.media,
-        recipientName: recipient.displayName ?? undefined,
-        origin,
-        meta: event.title,
-        context,
-        trackingLinks,
-      });
-      const linked = await transaction(async (client) => {
-        const result = await enqueueEmailInTransaction(
-          client,
-          {
-            channel: "communications",
-            to: recipient.email,
-            subject: rendered.subject,
-            text: rendered.text,
-            html: rendered.html,
-          },
-          {
-            idempotencyKey: `communication-stage:${stage.id}:${recipient.emailHash}`,
-            kind: "communication-stage",
-            source: "scheduled",
-            context: {
-              eventSlug: event.slug,
-              communicationId: stage.id,
-              ...(stageSendAt && recipient.issuedAt > stageSendAt
-                ? { deliveryReason: "late-join-catch-up" as const }
-                : {}),
-            },
-            communicationId: stage.id,
-          },
-        );
-        if (!result.ok) {
+      continue;
+    }
+    const inserted = await query<{ email_hash: string }>(
+      `insert into communication_stage_deliveries (stage_id, email_hash, email)
+       values ($1,$2,$3)
+       on conflict (stage_id, email_hash) do update
+         set email = excluded.email, updated_at = now()
+       where communication_stage_deliveries.status = 'queued'
+         and communication_stage_deliveries.outbox_id is null
+       returning email_hash`,
+      [stage.id, recipient.emailHash, recipient.email],
+    );
+    if (!inserted[0]) continue;
+    const context: CommunicationEmailContext = {
+      event,
+      surveyUrl,
+      recipientName: recipient.displayName ?? undefined,
+    };
+    const trackingLinks = await prepareCommunicationLinkMap({
+      body: stage.body,
+      context,
+      origin,
+      media: stage.media,
+      source: { sourceType: "stage", sourceId: stage.id, recipientHash: recipient.emailHash },
+    });
+    const rendered = renderCommunicationMessage({
+      kind: stage.kind,
+      subject: stage.subject,
+      body: stage.body,
+      media: stage.media,
+      recipientName: recipient.displayName ?? undefined,
+      origin,
+      meta: event.title,
+      context,
+      trackingLinks,
+    });
+    const linked = await transaction(async (client) => {
+      if (other) {
+        // Another run may be sending the other email now, so check again under a lock.
+        await client.query(`select pg_advisory_xact_lock(hashtextextended($1, 0))`, [
+          `arrival-email:${plan.id}:${recipient.emailHash}`,
+        ]);
+        if (await hasStageDelivery(other.id, recipient.emailHash, client)) {
           await client.query(
-            `update communication_stage_deliveries
-                set status = 'failed', updated_at = now()
+            `update communication_stage_deliveries set status = 'skipped', updated_at = now()
               where stage_id = $1 and email_hash = $2 and outbox_id is null`,
             [stage.id, recipient.emailHash],
           );
           return false;
         }
-        const link = await client.query(
-          `update communication_stage_deliveries as delivery
-              set outbox_id = outbox.id,
-                  status = coalesce(outbox.provider_delivery_status, case outbox.status
-                    when 'accepted' then 'accepted'
-                    when 'failed' then 'failed'
-                    when 'cancelled' then 'failed'
-                    else 'queued'
-                  end),
-                  updated_at = now()
-             from email_outbox as outbox
-            where delivery.stage_id = $1 and delivery.email_hash = $2
-              and delivery.outbox_id is null and outbox.id = $3`,
-          [stage.id, recipient.emailHash, result.id],
-        );
-        return link.rowCount === 1;
-      });
-      if (linked) {
-        stageQueued += 1;
-        queued += 1;
-        wakeEmailOutbox();
       }
+      const result = await enqueueEmailInTransaction(
+        client,
+        {
+          channel: "communications",
+          to: recipient.email,
+          subject: rendered.subject,
+          text: rendered.text,
+          html: rendered.html,
+        },
+        {
+          idempotencyKey: `communication-stage:${stage.id}:${recipient.emailHash}`,
+          kind: "communication-stage",
+          source: "scheduled",
+          context: {
+            eventSlug: event.slug,
+            communicationId: stage.id,
+            ...(stageSendAt && recipient.issuedAt > stageSendAt
+              ? { deliveryReason: "late-join-catch-up" as const }
+              : {}),
+          },
+          communicationId: stage.id,
+        },
+      );
+      if (!result.ok) {
+        await client.query(
+          `update communication_stage_deliveries
+              set status = 'failed', updated_at = now()
+            where stage_id = $1 and email_hash = $2 and outbox_id is null`,
+          [stage.id, recipient.emailHash],
+        );
+        return false;
+      }
+      const link = await client.query(
+        `update communication_stage_deliveries as delivery
+            set outbox_id = outbox.id,
+                status = coalesce(outbox.provider_delivery_status, case outbox.status
+                  when 'accepted' then 'accepted'
+                  when 'failed' then 'failed'
+                  when 'cancelled' then 'failed'
+                  else 'queued'
+                end),
+                updated_at = now()
+           from email_outbox as outbox
+          where delivery.stage_id = $1 and delivery.email_hash = $2
+            and delivery.outbox_id is null and outbox.id = $3`,
+        [stage.id, recipient.emailHash, result.id],
+      );
+      return link.rowCount === 1;
+    });
+    if (linked) {
+      stageQueued += 1;
+      wakeEmailOutbox();
     }
-    await query(
-      `update communication_plan_stages
-          set status = case
-                when exists (
-                  select 1 from communication_stage_deliveries delivery
-                   where delivery.stage_id = communication_plan_stages.id
-                ) then 'queued'
-                else 'complete'
-              end,
-              recipient_count = (
-                select count(*) from communication_stage_deliveries delivery
-                 where delivery.stage_id = communication_plan_stages.id
-              ),
-              queued_count = (
-                select count(*) from communication_stage_deliveries delivery
-                 where delivery.stage_id = communication_plan_stages.id
-                   and delivery.outbox_id is not null
-              ),
-              queued_at = case
-                when $2 > 0 then coalesce(queued_at, now())
-                else queued_at
-              end,
-              last_error = null,
-              updated_at = now()
-        where id = $1`,
-      [stage.id, stageQueued],
-    );
   }
+  await query(
+    `update communication_plan_stages
+        set status = case
+              when exists (
+                select 1 from communication_stage_deliveries delivery
+                 where delivery.stage_id = communication_plan_stages.id
+              ) then 'queued'
+              else 'complete'
+            end,
+            recipient_count = (
+              select count(*) from communication_stage_deliveries delivery
+               where delivery.stage_id = communication_plan_stages.id
+            ),
+            queued_count = (
+              select count(*) from communication_stage_deliveries delivery
+               where delivery.stage_id = communication_plan_stages.id
+                 and delivery.outbox_id is not null
+            ),
+            queued_at = case
+              when $2 > 0 then coalesce(queued_at, now())
+              else queued_at
+            end,
+            last_error = null,
+            updated_at = now()
+      where id = $1`,
+    [stage.id, stageQueued],
+  );
+  return stageQueued;
+}
+
+async function fanOutClaimedStages(
+  due: ClaimedCommunicationStage[],
+  request?: Request,
+): Promise<number> {
+  let queued = 0;
+  const failures: unknown[] = [];
+  await listCommunicationContacts();
+  for (const item of due) {
+    try {
+      queued += await fanOutStage(item, request);
+    } catch (error) {
+      // One broken email must not hold back the others. The stage is retried later.
+      failures.push(error);
+    }
+  }
+  if (failures.length > 0) throw failures[0];
   return queued;
 }
 
