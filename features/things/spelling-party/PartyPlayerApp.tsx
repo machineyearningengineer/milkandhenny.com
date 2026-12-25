@@ -529,21 +529,27 @@ function PartyPlayerGame({ credentials }: { credentials: PartyPlayerCredentials 
 
   useEffect(() => {
     const handleKey = (event: KeyboardEvent) => {
-      if (endConfirmationOpen || sentenceClueConfirmationOpen) return;
+      if (!canType || endConfirmationOpen || sentenceClueConfirmationOpen) return;
+      if (event.ctrlKey || event.metaKey || event.altKey) return;
+      const target = event.target instanceof HTMLElement ? event.target : null;
+      if (target?.closest("input, textarea, select, [contenteditable], [role='dialog']")) return;
+      const control = target?.closest<HTMLElement>("button, a");
       if (/^[a-z]$/i.test(event.key)) {
         event.preventDefault();
+        // Typing moves on from the last button used, so Enter locks the answer again.
+        control?.blur();
         addLetter(event.key.toLocaleUpperCase());
       } else if (event.key === "Backspace") {
         event.preventDefault();
         backspace();
-      } else if (event.key === "Enter") {
+      } else if (event.key === "Enter" && !control) {
         event.preventDefault();
         void lock();
       }
     };
     window.addEventListener("keydown", handleKey);
     return () => window.removeEventListener("keydown", handleKey);
-  }, [addLetter, backspace, endConfirmationOpen, lock, sentenceClueConfirmationOpen]);
+  }, [addLetter, backspace, canType, endConfirmationOpen, lock, sentenceClueConfirmationOpen]);
 
   const sendClueRequest = async (clue: PartyClueKind) => {
     if (!round) return;
@@ -1152,6 +1158,8 @@ function PartyKeyboard({
     <div
       className="party-keyboard mt-6 grid select-none gap-2 touch-manipulation"
       aria-label="Spelling keyboard"
+      // Clicking a letter does not focus it, so Enter still locks the answer.
+      onMouseDown={(event) => event.preventDefault()}
     >
       {KEY_ROWS.map((row, rowIndex) => (
         <div
