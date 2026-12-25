@@ -75,6 +75,7 @@ with the site's normal transfer.
 - A guest has one +1. The +1 gets an email, signs for themselves, and is let in like anyone else.
   A +1 can't bring one of their own. They're matched by email, so signing with another address gets past it.
 - The clip is made in the browser. Nothing is uploaded.
+- A phone set to reduce motion is asked first: let it dance, or keep it still. The answer lasts until the tab closes.
 - A fault in the invitation falls back to the ordinary homepage.
 
 ## The wall

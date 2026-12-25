@@ -3,6 +3,52 @@
 const live = (() => {
   const config = JSON.parse(document.getElementById("invitation").textContent);
 
+  /* A phone set to reduce motion gets the dancing held almost still, which looks broken to anyone who has
+     forgotten the setting. So it asks first. A yes lasts until they close the tab, and starts the page again. */
+  const REDUCED = "(prefers-reduced-motion:reduce)";
+  function askToDance() {
+    const dialog = document.createElement("dialog");
+    if (!dialog.showModal) return;
+    dialog.setAttribute("aria-label", "Your phone has motion turned down");
+    dialog.style.cssText =
+      "position:fixed;inset:0;margin:auto;width:min(340px,calc(100vw - 40px));height:fit-content;padding:0;border:0;outline:0;background:none;z-index:999";
+    const box = document.createElement("div");
+    box.attachShadow({ mode: "open" }).innerHTML =
+      `<style>:host{display:block;box-sizing:border-box;padding:26px 24px 24px;border-radius:14px;background:#120d0a;color:#fff;font:17px/1.45 GeistMonoX,ui-monospace,monospace;text-align:left}p{margin:0 0 20px}button{display:block;box-sizing:border-box;width:100%;min-height:50px;margin:10px 0 0;border:1px solid #fff;border-radius:25px;background:none;color:#fff;font:inherit;cursor:pointer}button:first-of-type{background:#fff;color:#120d0a}button:focus-visible{outline:2px solid #e8b64c;outline-offset:3px}</style>` +
+      `<p>Your phone has motion turned down. This one's got a lot of dancing in it.</p><button>Let it dance</button><button>Keep it still</button>`;
+    const [dance, still] = box.shadowRoot.querySelectorAll("button");
+    const choose = (choice) => {
+      try {
+        sessionStorage.setItem("mh-motion", choice);
+        if (choice === "dance") return location.reload();
+      } catch {}
+      dialog.close();
+    };
+    dance.onclick = () => choose("dance");
+    still.onclick = () => choose("still");
+    // The page underneath listens for taps and keys anywhere, and none of these are for it.
+    for (const type of ["pointerdown", "pointerup", "touchstart", "touchend", "click", "keydown"])
+      dialog.addEventListener(type, (event) => event.stopPropagation());
+    dialog.addEventListener("close", () => dialog.remove());
+    dialog.append(box);
+    document.body.append(dialog);
+    dialog.showModal();
+  }
+  if (matchMedia(REDUCED).matches) {
+    let choice = null;
+    try {
+      choice = sessionStorage.getItem("mh-motion");
+    } catch {}
+    if (choice === "dance") {
+      const real = window.matchMedia.bind(window);
+      window.matchMedia = (query) =>
+        real(query.includes("prefers-reduced-motion") ? "not all" : query);
+      for (const sheet of document.styleSheets)
+        for (let i = sheet.cssRules.length - 1; i >= 0; i--)
+          if (sheet.cssRules[i].conditionText?.includes("prefers-reduced-motion")) sheet.deleteRule(i);
+    } else if (choice !== "still") askToDance();
+  }
+
   async function post(path, body) {
     let response;
     try {

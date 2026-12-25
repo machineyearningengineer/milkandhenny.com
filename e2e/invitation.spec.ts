@@ -56,6 +56,9 @@ async function answer(page: Page, name: string, email: string) {
   await page.setViewportSize({ width: 390, height: 844 });
   // The film's flat version: the same journey without waiting on a graphics card.
   await page.goto("/shiny-shokoto?design=film&nogl");
+  // Asked once a visit, so a second answer from the same tab goes straight in.
+  const still = page.getByRole("button", { name: "Keep it still" });
+  if (await still.isVisible()) await still.click();
   await page.getByRole("button", { name: "Tap to go in" }).click();
   await page.getByRole("button", { name: "Skip" }).click();
   await page.getByRole("button", { name: "INVOLVE ME" }).click();
