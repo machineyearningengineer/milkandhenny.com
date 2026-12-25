@@ -114,6 +114,43 @@ describe("game-pool Effect operations", () => {
     expect(result).toMatchObject({ found: true, runId: "run-1", status: "closed" });
   });
 
+  it("passes on why a room refused, and keeps any other failure on the server", async () => {
+    const layer = GamePoolOperationsService.layer.pipe(
+      Layer.provide(
+        Layer.mergeAll(
+          Layer.succeed(MultiplayerRealtimeBackplane, {
+            mode: "local",
+            publish: () => Effect.void,
+            subscribe: () => Effect.succeed(() => undefined),
+          }),
+          Layer.succeed(PostgresService, { port: {} as never }),
+          Layer.succeed(RedisService, { client: Effect.succeed(null) }),
+        ),
+      ),
+    );
+    const messageFor = async (cause: Error) => {
+      state.assign.mockRejectedValueOnce(cause);
+      const error = await Effect.runPromise(
+        GamePoolOperationsService.use((service) =>
+          service.assign({
+            token: "play-token",
+            clientId: "client-123456",
+            name: "Ada",
+            choice: "auto",
+            moveExisting: false,
+          }),
+        ).pipe(Effect.provide(layer), Effect.flip),
+      );
+      return error.message;
+    };
+
+    const refusal = Object.assign(new Error("That name is already playing"), {
+      name: "GamePoolJoinError",
+    });
+    expect(await messageFor(refusal)).toBe("That name is already playing");
+    expect(await messageFor(new Error("internal detail"))).toBe("");
+  });
+
   it("coordinates public assignment and release before publishing wake hints", async () => {
     const published: string[] = [];
     state.assign.mockResolvedValue({ assignment: { roomId: "ROOM123" }, runId: "run-1" });
