@@ -92,6 +92,16 @@ test("a guest who has to be let in is told so, with no ticket", async ({ page })
     "href",
     "https://chat.whatsapp.com/PlaywrightGroup",
   );
+
+  // They spot a typo in the address they gave, and put it right themselves.
+  await expect(
+    page.getByText(/emailed? .*tobi\.invitation@example\.com|running late/i),
+  ).toBeVisible();
+  await page.getByRole("button", { name: "Fix it" }).click();
+  await page.getByRole("textbox", { name: "Your email" }).fill("tobi.b@example.com");
+  await page.getByRole("button", { name: "Send it again" }).click();
+  await expect(page.getByRole("dialog", { name: "Fix your email" })).toHaveCount(0);
+  await expect(page.getByText(/tobi\.b@example\.com/)).toBeVisible();
   await pool.query("update invitations set approval = false where event_slug = $1", [SLUG]);
 });
 

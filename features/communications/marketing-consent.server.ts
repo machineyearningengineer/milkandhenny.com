@@ -2,9 +2,13 @@ import { randomUUID } from "node:crypto";
 import type { PoolClient } from "pg";
 
 import { hashEmailRecipient } from "@/lib/platform/email-outbox.server";
-import { transaction } from "@/lib/platform/postgres.server";
+import { queryOne, transaction } from "@/lib/platform/postgres.server";
 import { isValidEmail, normaliseEmail } from "@/lib/shared/email-address";
-import { MARKETING_CONSENT_VERSION, MARKETING_PRIVACY_NOTICE_VERSION } from "./marketing-consent";
+import {
+  MARKETING_CONSENT_VERSION,
+  MARKETING_PRIVACY_NOTICE_VERSION,
+  TICKET_MARKETING_CONSENT_VERSION,
+} from "./marketing-consent";
 
 const ADMIN_MARKETING_CONSENT_VERSION = "admin-action-v1";
 
@@ -110,6 +114,38 @@ export async function recordMarketingConsent(input: {
       occurredAt,
     });
   });
+}
+
+/**
+ * Moves a yes given with a mistyped address to the right one. The wrong address is only opted out
+ * when this was its only yes: it may belong to someone who signed up for themselves.
+ */
+export async function moveMarketingConsent(input: {
+  from: string;
+  to: string;
+  displayName: string;
+  sourceRef: string;
+}): Promise<void> {
+  const from = hashEmailRecipient(normaliseEmail(input.from));
+  const given = await queryOne<{ here: boolean | null; elsewhere: boolean | null }>(
+    `select bool_or(starts_with(coalesce(source_ref, ''), $2)) as here,
+            bool_or(not starts_with(coalesce(source_ref, ''), $2)) as elsewhere
+       from communication_contact_consent_events
+      where email_hash = $1 and decision = 'granted'
+        and exists (select 1 from communication_contacts
+                     where email_hash = $1 and marketing_opted_in)`,
+    [from, input.sourceRef],
+  );
+  if (!given?.here) return;
+  await recordMarketingConsent({
+    email: input.to,
+    displayName: input.displayName,
+    source: "ticket_purchase",
+    sourceRef: `${input.sourceRef}:${Date.now()}`,
+    consentVersion: TICKET_MARKETING_CONSENT_VERSION,
+    privacyVersion: MARKETING_PRIVACY_NOTICE_VERSION,
+  });
+  if (!given.elsewhere) await setMarketingPreference(from, false);
 }
 
 export async function setMarketingPreference(emailHash: string, optedIn: boolean): Promise<void> {

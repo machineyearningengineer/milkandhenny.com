@@ -58,7 +58,7 @@ async function handlePOST(request: Request) {
     const whatsapp = whatsappGroupUrl();
     if ("waiting" in result) {
       return Response.json(
-        { waiting: true, emailed: result.emailed, whatsapp },
+        { waiting: true, emailed: result.emailed, check: result.check, whatsapp },
         { headers: { "Cache-Control": "private, no-store" } },
       );
     }

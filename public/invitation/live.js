@@ -3,36 +3,44 @@
 const live = (() => {
   const config = JSON.parse(document.getElementById("invitation").textContent);
 
+  /* A small box over any of the five. The page underneath listens for taps and keys anywhere, and none of these are for it. */
+  function box(label, html) {
+    const dialog = document.createElement("dialog");
+    if (!dialog.showModal) return null;
+    dialog.setAttribute("aria-label", label);
+    dialog.style.cssText =
+      "position:fixed;inset:0;margin:auto;width:min(340px,calc(100vw - 40px));height:fit-content;padding:0;border:0;outline:0;background:none;z-index:999";
+    const inside = document.createElement("div");
+    inside.attachShadow({ mode: "open" }).innerHTML =
+      `<style>:host{display:block;box-sizing:border-box;padding:26px 24px 24px;border-radius:14px;background:#120d0a;color:#fff;font:17px/1.45 GeistMonoX,ui-monospace,monospace;text-align:left}p{margin:0 0 20px}button{display:block;box-sizing:border-box;width:100%;min-height:50px;margin:10px 0 0;border:1px solid #fff;border-radius:25px;background:none;color:#fff;font:inherit;cursor:pointer}button:first-of-type{background:#fff;color:#120d0a}label{display:block;margin:0 0 8px}input{display:block;box-sizing:border-box;width:100%;height:50px;margin:0;padding:0 12px;border:1px solid #fff;border-radius:4px;background:none;color:#fff;font:inherit;font-size:16px}.said{min-height:1.45em;margin:8px 0 4px;font-size:15px}:is(button,input):focus-visible{outline:2px solid #e8b64c;outline-offset:3px}</style>${html}`;
+    for (const type of ["pointerdown", "pointerup", "touchstart", "touchend", "click", "keydown"])
+      dialog.addEventListener(type, (event) => event.stopPropagation());
+    dialog.addEventListener("close", () => dialog.remove());
+    dialog.append(inside);
+    document.body.append(dialog);
+    dialog.showModal();
+    return { dialog, find: (selector) => [...inside.shadowRoot.querySelectorAll(selector)] };
+  }
+
   /* A phone set to reduce motion gets the dancing held almost still, which looks broken to anyone who has
      forgotten the setting. So it asks first. A yes lasts until they close the tab, and starts the page again. */
   const REDUCED = "(prefers-reduced-motion:reduce)";
   function askToDance() {
-    const dialog = document.createElement("dialog");
-    if (!dialog.showModal) return;
-    dialog.setAttribute("aria-label", "Your phone has motion turned down");
-    dialog.style.cssText =
-      "position:fixed;inset:0;margin:auto;width:min(340px,calc(100vw - 40px));height:fit-content;padding:0;border:0;outline:0;background:none;z-index:999";
-    const box = document.createElement("div");
-    box.attachShadow({ mode: "open" }).innerHTML =
-      `<style>:host{display:block;box-sizing:border-box;padding:26px 24px 24px;border-radius:14px;background:#120d0a;color:#fff;font:17px/1.45 GeistMonoX,ui-monospace,monospace;text-align:left}p{margin:0 0 20px}button{display:block;box-sizing:border-box;width:100%;min-height:50px;margin:10px 0 0;border:1px solid #fff;border-radius:25px;background:none;color:#fff;font:inherit;cursor:pointer}button:first-of-type{background:#fff;color:#120d0a}button:focus-visible{outline:2px solid #e8b64c;outline-offset:3px}</style>` +
-      `<p>Your phone has motion turned down. This one's got a lot of dancing in it.</p><button>Let it dance</button><button>Keep it still</button>`;
-    const [dance, still] = box.shadowRoot.querySelectorAll("button");
+    const asked = box(
+      "Your phone has motion turned down",
+      "<p>Your phone has motion turned down. This one's got a lot of dancing in it.</p><button>Let it dance</button><button>Keep it still</button>",
+    );
+    if (!asked) return;
+    const [dance, still] = asked.find("button");
     const choose = (choice) => {
       try {
         sessionStorage.setItem("mh-motion", choice);
         if (choice === "dance") return location.reload();
       } catch {}
-      dialog.close();
+      asked.dialog.close();
     };
     dance.onclick = () => choose("dance");
     still.onclick = () => choose("still");
-    // The page underneath listens for taps and keys anywhere, and none of these are for it.
-    for (const type of ["pointerdown", "pointerup", "touchstart", "touchend", "click", "keydown"])
-      dialog.addEventListener(type, (event) => event.stopPropagation());
-    dialog.addEventListener("close", () => dialog.remove());
-    dialog.append(box);
-    document.body.append(dialog);
-    dialog.showModal();
   }
   if (matchMedia(REDUCED).matches) {
     let choice = null;
@@ -111,6 +119,9 @@ const live = (() => {
     ".pair{display:flex;gap:10px}.pair>*{white-space:nowrap}.pair>[hidden]{display:none}" +
     ".wa{display:flex;align-items:center;justify-content:center;text-decoration:none;pointer-events:auto}" +
     ".wa i{font-style:inherit}.pair>:not([hidden])+.wa i{display:none}";
+  style.textContent +=
+    ".chk{pointer-events:auto;overflow-wrap:anywhere;text-wrap:balance}" +
+    ".chk button{display:inline;width:auto;height:auto;min-height:0;margin:-14px -8px;padding:14px 8px;border:0;background:none;color:inherit;font:inherit;letter-spacing:inherit;white-space:nowrap;cursor:pointer;text-decoration:underline;text-underline-offset:4px;text-decoration-thickness:1px}";
   document.head.append(style);
 
   return {
@@ -191,6 +202,54 @@ const live = (() => {
         again: "You were already on the list, so I've sent your ticket again.",
         in: usual,
       }[this.standing()];
+    },
+
+    /* Shows somebody waiting the address they gave, under `line`, so a typo gets caught while they're still here. */
+    checkEmail(line, look = "") {
+      if (!answer?.check) return null;
+      document.querySelector(".chk")?.remove(); // some of them draw the last screen more than once
+      const note = document.createElement("p");
+      note.className = `chk ${look}`;
+      note.setAttribute("role", "status");
+      const said = document.createElement("span");
+      const button = document.createElement("button");
+      button.type = "button";
+      button.textContent = "Fix it";
+      const show = () => {
+        said.textContent = answer.emailed
+          ? `I've emailed ${answer.check.email}. Wrong? `
+          : `Your email's running late. It's going to ${answer.check.email}. Wrong? `;
+        button.hidden = !answer.check.fix;
+      };
+      button.onclick = () => {
+        const open = box(
+          "Fix your email",
+          '<form novalidate><label for="e">Your email</label><input id="e" type="email" inputmode="email" autocomplete="email" autocapitalize="none" spellcheck="false" aria-describedby="s"><p class="said" id="s" role="alert"></p><button>Send it again</button><button type="button">Leave it</button></form>',
+        );
+        if (!open) return;
+        const [form, input, problem, send, leave] = open.find("form,input,.said,button");
+        input.value = answer.check.email;
+        input.focus();
+        leave.onclick = () => open.dialog.close();
+        form.onsubmit = async (event) => {
+          event.preventDefault();
+          problem.textContent = "";
+          const fixed = await this.send(
+            send,
+            () => post("fix-email", { fix: answer.check.fix, email: input.value }),
+            (error) => (problem.textContent = error.message),
+          );
+          if (!fixed) return;
+          answer.check = { email: fixed.email, fix: fixed.fix };
+          answer.emailed = fixed.emailed;
+          show();
+          open.dialog.close();
+        };
+      };
+      show();
+      note.append(said, button);
+      line.insertAdjacentElement("afterend", note);
+      return note;
     },
 
     /* The way into the WhatsApp. It shares a row with `plus`, the +1 button, and has the row to itself

@@ -19,6 +19,7 @@ import {
   approveRequest,
   correctRequestEmail,
   declineRequest,
+  fixOwnEmail,
   invitePlusOne,
   removeGuest,
 } from "@/features/event-operations/invitation-reply.server";
@@ -95,7 +96,7 @@ async function seed(
   await setApproval(SLUG, approval);
 }
 
-const answer = (email = "ada@example.com", name = "Ada Lovelace") =>
+const answer = (email = "ada@example.com", name = "Ada Lovelace", marketingOptIn = false) =>
   answerInvitation(
     {
       design: "ring",
@@ -103,7 +104,7 @@ const answer = (email = "ada@example.com", name = "Ada Lovelace") =>
       email,
       phone: "07700900123",
       instagram: "ada.shines",
-      marketingOptIn: false,
+      marketingOptIn,
       signature,
     },
     context,
@@ -343,7 +344,7 @@ describeWithDatabase("invitation (postgres)", () => {
   describe("when Abel says who's in", () => {
     const ask = async (quantity?: number, salesEnd?: string) => {
       await seed("published", quantity, { approval: true, salesEnd });
-      expect(await answer()).toEqual({ ok: true, waiting: true, emailed: true });
+      expect(await answer()).toMatchObject({ ok: true, waiting: true, emailed: true });
       const [request] = (await readAdminView(SLUG)).requests;
       sendEmail.mockClear();
       return request.id;
@@ -358,7 +359,7 @@ describeWithDatabase("invitation (postgres)", () => {
 
     it("keeps an answer without giving a ticket or a place on the wall", async () => {
       await seed("published", 5, { approval: true });
-      expect(await answer()).toEqual({ ok: true, waiting: true, emailed: true });
+      expect(await answer()).toMatchObject({ ok: true, waiting: true, emailed: true });
       expect(await answer(" ADA@example.com")).toMatchObject({ waiting: true });
       expect(await query("select id from tickets")).toHaveLength(0);
       expect(await listWall(SLUG)).toHaveLength(0);
@@ -417,6 +418,54 @@ describeWithDatabase("invitation (postgres)", () => {
       expect(await approveRequest(id, context)).toMatchObject({ ok: true });
       expect((await readAdminView(SLUG)).replies[0].email).toBe("ada.l@example.com");
       expect(await fix("new@example.com")).toMatchObject({ ok: false, status: 404 });
+    });
+
+    it("lets whoever just answered correct their own email, and only them", async () => {
+      await seed("published", 5, { approval: true });
+      const first = await answer("daa@example.com", "Ada L", true);
+      if (!("waiting" in first) || !first.check) throw new Error("expected something to check");
+      const { email, fix } = first.check;
+      expect(email).toBe("daa@example.com");
+      // Anyone can type somebody else's address. That must not hand them the way to change it.
+      expect(await answer("daa@example.com")).toEqual({
+        ok: true,
+        waiting: true,
+        emailed: true,
+        check: undefined,
+      });
+
+      const change = (token: string, address: string) =>
+        fixOwnEmail({ fix: token, email: address }, context);
+      expect(await change(`${fix.slice(0, -1)}!`, "ada@example.com")).toMatchObject({
+        status: 409,
+      });
+      expect(await change("", "ada@example.com")).toMatchObject({ status: 409 });
+      expect(await change(fix, "ada@")).toMatchObject({ status: 400 });
+      expect(await change(fix, "DAA@example.com")).toMatchObject({ status: 400 });
+      sendEmail.mockClear();
+
+      const fixed = await change(fix, "ada@example.com");
+      expect(fixed).toMatchObject({ ok: true, email: "ada@example.com", emailed: true });
+      expect(sendEmail.mock.calls.map(([message]) => message.to)).toEqual(["ada@example.com"]);
+      expect((await readAdminView(SLUG)).requests.map((request) => request.email)).toEqual([
+        "ada@example.com",
+      ]);
+      // Their yes to hearing about other nights goes with them.
+      expect(
+        await query(
+          "select email, marketing_opted_in as yes from communication_contacts order by email",
+        ),
+      ).toEqual([
+        { email: "ada@example.com", yes: true },
+        { email: "daa@example.com", yes: false },
+      ]);
+
+      // The old way in is spent; the new one works until somebody decides.
+      expect(await change(fix, "x@example.com")).toMatchObject({ status: 409 });
+      if (!fixed.ok || !fixed.fix) throw new Error("expected another go");
+      const [request] = (await readAdminView(SLUG)).requests;
+      await approveRequest(request.id, context);
+      expect(await change(fixed.fix, "x@example.com")).toMatchObject({ status: 409 });
     });
 
     it("gives one ticket when they are let in twice at once", async () => {
