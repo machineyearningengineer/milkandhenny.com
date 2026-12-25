@@ -1134,7 +1134,7 @@
           ? ""
           : $("#e").value.trim()
             ? "That email doesn't look right."
-            : "Your ticket goes here, so I need it.",
+            : "That's where I'll tell you if you're in.",
       ),
     s: () => err("s", $("#s").checked ? "" : "This one's the rule. Tick it or stay home."),
   };

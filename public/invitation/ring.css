@@ -422,10 +422,10 @@ section:not(.fly) .tick i {
     font-size: 15px;
   }
   .acts {
-    margin-top: 16px;
+    margin-top: 10px;
   }
   #letter p + p {
-    margin-top: 0.6em;
+    margin-top: 0.5em;
   }
   #reply .slot,
   #sign .slot {

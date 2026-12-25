@@ -125,10 +125,11 @@ export const WALL_WORDS = [
   "Involve me!",
   "Lover of tings.",
   "When I push it in... when I push it in... she say...",
-  "Nice trousers.",
-  "Who came with no shine?",
+  "It's giving tin foil.",
+  "I came with no shine.",
+  "DJ, reload it.",
   "Put your phone down. Unless you're filming me.",
-  "Gbossa.",
+  "Your ex came shiny. Unlucky.",
 ];
 export const MAX_WALL_WORDS = 40;
 export const MAX_WALL_LINE = 90;

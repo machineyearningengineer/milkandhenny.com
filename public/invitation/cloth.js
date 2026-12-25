@@ -2502,7 +2502,7 @@ void main(){float cd=1.;if(cutM>.5)cd=sd(C);if(cutM>1.5&&cd<0.)discard;
         ? ""
         : form.e.value.trim()
           ? "That email won't reach you. Have another look."
-          : "I need somewhere to send your ticket.",
+          : "I need somewhere to tell you.",
     s: () => (form.s.checked ? "" : "This is the only rule. Tick it."),
   };
   for (const k in chk)

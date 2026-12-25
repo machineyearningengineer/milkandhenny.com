@@ -2429,7 +2429,7 @@
         ? ""
         : v.trim()
           ? "That email doesn't look right."
-          : "I need somewhere to send the ticket.",
+          : "I need somewhere to tell you.",
     s: (v, el) => (el.checked ? "" : "This one's not optional, sorry."),
   };
   const check = (id) => {

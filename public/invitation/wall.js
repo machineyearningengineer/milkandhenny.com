@@ -242,7 +242,16 @@
     } else if (k === "note") {
       q = q || notes[next.note++ % (notes.length || 1)];
       if (!q) return;
-      card = { k, q, t: now, d: 4.5 + q.body.length * 0.085, ...fit(q.body, W * 0.8, H * 0.5, H * 0.17) };
+      const box = codeBox(),
+        x = box ? box[0] + box[2] + H * 0.07 : W * 0.1; // a long note stays clear of the code
+      card = {
+        k,
+        q,
+        x,
+        t: now,
+        d: 4.5 + q.body.length * 0.085,
+        ...fit(q.body, W * 0.93 - x, H * 0.5, H * 0.17),
+      };
     } else {
       if (!films.length) return;
       const m = films[next.film++ % films.length];
@@ -300,7 +309,7 @@
       let i = 0;
       card.rows.forEach((row, y) =>
         row.forEach(([w, x]) => {
-          c.fillText(w.slice(0, Math.max(0, n - i)), W * 0.1 + x, top + y * card.z * 1.08);
+          c.fillText(w.slice(0, Math.max(0, n - i)), card.x + x, top + y * card.z * 1.08);
           i += w.length + 1;
         }),
       );
@@ -309,7 +318,7 @@
       c.fillStyle = "#ffce26";
       c.font = `800 ${z}px GeistMonoX,monospace`;
       c.letterSpacing = -z * 0.05 + "px";
-      c.fillText(card.q.name, W * 0.1, top + (card.rows.length - 1) * card.z * 1.08 + z * 1.9);
+      c.fillText(card.q.name, card.x, top + (card.rows.length - 1) * card.z * 1.08 + z * 1.9);
     } else {
       const m = card.m.el,
         w = m.videoWidth || m.naturalWidth || 1,

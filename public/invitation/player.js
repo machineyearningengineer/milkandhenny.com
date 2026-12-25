@@ -1287,7 +1287,7 @@ function makeGL(cv, scr, gly, eng, sig) {
       b: ["Trousers, shirt or boots.", "An earring doesn't count.", "You do have to dance."],
       p: "#76b8ff",
     },
-    { h: "You coming?", b: ["Invite only. Yours will", "have your name on it."], p: "#ffcf26" },
+    { h: "You coming?", b: ["The room only holds so", "many. Say you want in and", "I'll email if you're in."], p: "#ffcf26" },
   ];
   const FIN = [
     { n: "Chrome", c: [0.97, 0.98, 1], o: 0 },
@@ -1433,7 +1433,7 @@ function makeGL(cv, scr, gly, eng, sig) {
       b = guest
         ? [guest + "'s invite is on its way.", "They sign their own."]
         : {
-            waiting: ["Not a ticket yet.", "I'll email you either way."],
+            waiting: ["It's not a ticket yet.", "I'll email you either way."],
             late: ["Your ticket email's late,", "but you're on the list."],
             again: ["You were in already.", "I've sent your ticket again."],
           }[live.standing()] || ["Ticket is in your email.", "Go and find your shine."];
@@ -1965,7 +1965,7 @@ function makeGL(cv, scr, gly, eng, sig) {
         ? ""
         : v.trim()
           ? "That email doesn't look right."
-          : "I need an email to send the ticket to.",
+          : "I need an email, so I can tell you.",
   };
   function check(id) {
     const i = $(id),
