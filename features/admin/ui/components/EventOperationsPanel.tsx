@@ -1326,25 +1326,24 @@ function ScanningSection({
   };
 
   const removeCheckpoint = (checkpoint: CheckpointRecord) => {
+    // Lock from the click: a checkpoint added again under this name would be removed instead.
+    setBusy(true);
     onError("");
     queueCheckpointChange(checkpoint.id, "Failed to remove checkpoint", async () => {
-      setBusy(true);
-      try {
-        const response = await authFetch(`/api/admin/events/${event.slug}/checkpoints`, {
-          method: "DELETE",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ id: checkpoint.id }),
-        });
-        if (!response.ok) {
-          throw new Error(await readErrorMessage(response, "Failed to remove checkpoint"));
-        }
-        showCheckpoints(savedCheckpoints.current.filter((entry) => entry.id !== checkpoint.id));
-        onStatus(`“${checkpoint.name}” removed`);
-        await load();
-      } finally {
-        setBusy(false);
+      const response = await authFetch(`/api/admin/events/${event.slug}/checkpoints`, {
+        method: "DELETE",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ id: checkpoint.id }),
+      });
+      if (!response.ok) {
+        throw new Error(await readErrorMessage(response, "Failed to remove checkpoint"));
       }
+      showCheckpoints(savedCheckpoints.current.filter((entry) => entry.id !== checkpoint.id));
+      onStatus(`“${checkpoint.name}” removed`);
+      await load();
     });
+    // A step of its own, so it also runs when the checkpoint was already gone.
+    checkpointSaves.current = checkpointSaves.current.then(() => setBusy(false));
   };
 
   const revokeLink = async (link: ScannerLinkRecord) => {
