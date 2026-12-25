@@ -1,3 +1,4 @@
+import { Client } from "pg";
 import { afterAll, beforeAll, beforeEach, expect, it, vi } from "vitest";
 
 import {
@@ -57,6 +58,38 @@ describeWithDatabase("Postgres album manifests", () => {
     expect(await listAlbumManifests()).toEqual([published]);
     await deleteAlbumManifest("jazz-night");
     expect(await readAlbumManifest("jazz-night")).toBeNull();
+  });
+
+  it("saves every photo of an album in one statement without losing a detail", async () => {
+    const detailed: Photo = {
+      ...photo,
+      id: "photo-2",
+      title: "Encore",
+      caption: 'Quotes " and a \\ backslash',
+      size: 5_000_000_000,
+      takenAt: "2026-08-24T21:00:00.000Z",
+      focalPoint: "top",
+      autoFocal: { x: 41.5, y: 20 },
+    };
+    const album = {
+      slug: "many-photos",
+      title: "Many photos",
+      date: "2026-08-24",
+      photos: [detailed, photo, { ...photo, id: "photo-0", widths: [480] }],
+      cover: photo.id,
+      status: "published" as const,
+    };
+    const statements = vi.spyOn(Client.prototype, "query");
+    try {
+      await writeAlbumManifest(album);
+      const inserts = statements.mock.calls.filter(([text]) =>
+        /insert into gallery_album_photos/.test(String(text)),
+      );
+      expect(inserts).toHaveLength(1);
+    } finally {
+      statements.mockRestore();
+    }
+    expect(await readAlbumManifest(album.slug)).toMatchObject({ photos: album.photos });
   });
 
   it("summarises published albums with their cover and photo count only", async () => {

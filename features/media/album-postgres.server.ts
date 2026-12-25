@@ -294,31 +294,39 @@ export async function writePostgresAlbum(
         );
     if (written.rowCount !== 1) throw new AlbumWriteConflictError();
     await client.query("delete from gallery_album_photos where album_slug = $1", [album.slug]);
-    for (const [position, photo] of album.photos.entries()) {
-      await client.query(
-        `insert into gallery_album_photos
-           (album_slug, photo_id, position, width, height, version, widths,
-            placeholder, title, alt, caption, size_bytes, taken_at, focal_point, auto_focal)
-         values ($1,$2,$3,$4,$5,$6,$7,$8::jsonb,$9,$10,$11,$12,$13,$14,$15::jsonb)`,
-        [
-          album.slug,
-          photo.id,
-          position,
-          photo.width,
-          photo.height,
-          photo.version,
-          photo.widths,
-          JSON.stringify(photo.placeholder),
-          photo.title ?? null,
-          photo.alt ?? null,
-          photo.caption ?? null,
-          photo.size ?? null,
-          photo.takenAt ?? null,
-          photo.focalPoint ?? null,
-          photo.autoFocal ? JSON.stringify(photo.autoFocal) : null,
-        ],
-      );
-    }
+    await client.query(
+      `insert into gallery_album_photos
+         (album_slug, photo_id, position, width, height, version, widths,
+          placeholder, title, alt, caption, size_bytes, taken_at, focal_point, auto_focal)
+       select $1, photo_id, position, width, height, version, widths,
+              placeholder, title, alt, caption, size_bytes, taken_at, focal_point, auto_focal
+         from jsonb_to_recordset($2::jsonb) as p(
+           photo_id text, position integer, width integer, height integer, version text,
+           widths integer[], placeholder jsonb, title text, alt text, caption text,
+           size_bytes bigint, taken_at text, focal_point text, auto_focal jsonb
+         )`,
+      [
+        album.slug,
+        JSON.stringify(
+          album.photos.map((photo, position) => ({
+            photo_id: photo.id,
+            position,
+            width: photo.width,
+            height: photo.height,
+            version: photo.version,
+            widths: photo.widths,
+            placeholder: photo.placeholder,
+            title: photo.title,
+            alt: photo.alt,
+            caption: photo.caption,
+            size_bytes: photo.size,
+            taken_at: photo.takenAt,
+            focal_point: photo.focalPoint,
+            auto_focal: photo.autoFocal,
+          })),
+        ),
+      ],
+    );
     for (const key of new Set(publicDeleteKeys))
       await enqueueMediaObjectOperation(client, {
         ownerKind: "album",

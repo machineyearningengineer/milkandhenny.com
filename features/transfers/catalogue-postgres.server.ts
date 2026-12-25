@@ -628,13 +628,12 @@ async function updatePostgresTransferGroupingInTransaction(
     transferId,
     offset,
   ]);
-  for (const [position, file] of files.entries()) {
-    await client.query("update transfer_files set position=$3 where transfer_id=$1 and id=$2", [
-      transferId,
-      file.id,
-      position,
-    ]);
-  }
+  await client.query(
+    `update transfer_files f set position=item.ordinality-1
+       from unnest($2::text[]) with ordinality as item(id,ordinality)
+      where f.transfer_id=$1 and f.id=item.id`,
+    [transferId, files.map((file) => file.id)],
+  );
   await client.query("delete from transfer_groups where transfer_id=$1", [transferId]);
   await insertGroups(client, transferId, groups);
   await client.query("update transfers set revision=revision+1 where id=$1", [transferId]);

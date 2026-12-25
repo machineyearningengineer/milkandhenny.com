@@ -1,5 +1,6 @@
 import { afterAll, beforeAll, beforeEach, expect, it, vi } from "vitest";
 import { Effect } from "effect";
+import { Client } from "pg";
 
 import {
   appendPostgresTransferFiles,
@@ -217,6 +218,25 @@ describeWithDatabase("Postgres transfer catalogue", () => {
       updatePostgresTransferGrouping(transfer.id, desired, [transfer.groups![0]]),
     ).rejects.toThrow("Invalid transfer group member");
     expect((await getPostgresTransfer(transfer.id))?.groups).toBeUndefined();
+  });
+
+  it("reorders every file in two statements", async () => {
+    await createPostgresTransfer(transfer);
+    const statements = vi.spyOn(Client.prototype, "query");
+    try {
+      const reversed = transfer.files.toReversed();
+      expect(await updatePostgresTransferGrouping(transfer.id, reversed, transfer.groups)).toBe(
+        true,
+      );
+      // One statement moves the old positions out of the way and one writes the new order.
+      const moves = statements.mock.calls.filter(([text]) =>
+        /update transfer_files\b[^;]*set position/.test(String(text)),
+      );
+      expect(moves).toHaveLength(2);
+    } finally {
+      statements.mockRestore();
+    }
+    expect((await getPostgresTransfer(transfer.id))?.files).toEqual(transfer.files.toReversed());
   });
 
   it("tombstones a transfer and cancels claimed media work", async () => {
