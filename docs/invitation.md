@@ -72,6 +72,7 @@ with the site's normal transfer.
   keep the link in the web service's variables. Unset, the button is left out. If it leaks, reset it
   in WhatsApp and change the variable.
 - A guest has one +1. The +1 gets an email, signs for themselves, and is let in like anyone else.
+  A +1 can't bring one of their own. They're matched by email, so signing with another address gets past it.
 - The clip is made in the browser. Nothing is uploaded.
 - A fault in the invitation falls back to the ordinary homepage.
 

@@ -158,6 +158,8 @@ export async function renderInvitationTicketEmail(input: {
   calendarUrl: string;
   /** Content id of the QR attachment. Absent when it could not be drawn. */
   qrContentId?: string;
+  /** False for somebody's +1, who can't bring one of their own. */
+  canBring: boolean;
   origin: string;
 }): Promise<{ subject: string; text: string; html: string; attachments: EmailAttachment[] }> {
   const { event, reply, origin } = input;
@@ -214,7 +216,7 @@ export async function renderInvitationTicketEmail(input: {
       "34px 28px 0",
     ),
     row(
-      `<p style="margin:0;font-size:15px;line-height:2.3">${link("Add a +1", again)} &nbsp; ${link("Add to calendar", input.calendarUrl)}<br>${link("Make a clip to post", again)}</p>`,
+      `<p style="margin:0;font-size:15px;line-height:2.3">${input.canBring ? `${link("Add a +1", again)} &nbsp; ` : ""}${link("Add to calendar", input.calendarUrl)}<br>${link("Make a clip to post", again)}</p>`,
       "22px 28px 0",
     ),
     row(
@@ -238,7 +240,7 @@ export async function renderInvitationTicketEmail(input: {
     "One shiny piece. Trouser, shirt, boot. And be ready to dance.",
     "Or you're not getting in.",
     "",
-    `Add a +1, or make a clip to post: ${again}`,
+    `${input.canBring ? "Add a +1, or make" : "Make"} a clip to post: ${again}`,
     `Add to calendar: ${input.calendarUrl}`,
     ...(present ? ["", `It's free. But if you want to get me a present: ${present}`] : []),
     "",

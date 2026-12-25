@@ -168,9 +168,10 @@ const live = (() => {
       return group;
     },
 
-    /* Only somebody holding their own ticket can bring someone, and only once. */
+    /* Only somebody holding their own ticket can bring someone, only once, and not if they're a +1 themselves. */
     canBring() {
-      return Boolean(this.guest && this.guest.ticket && !this.guest.plusOne);
+      const { ticket, plusOne, noPlusOne } = this.guest || {};
+      return Boolean(ticket && !plusOne && !noPlusOne);
     },
     async bring(name, email) {
       const sent = await post("plus-one", { ticket: this.guest.ticket, name, email });
