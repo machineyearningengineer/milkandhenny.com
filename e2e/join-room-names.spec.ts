@@ -1,4 +1,12 @@
-import { devices, expect, test, type Browser, type TestInfo } from "@playwright/test";
+import {
+  devices,
+  expect,
+  test,
+  type Browser,
+  type Page,
+  type Route,
+  type TestInfo,
+} from "@playwright/test";
 import {
   closeGameSurfaces,
   openIsolatedGameSurface,
@@ -6,6 +14,8 @@ import {
 } from "./support/multiplayer";
 
 const NAME_TAKEN = "That name is already in the room";
+const SERVER_FUNCTIONS = "**/_serverFn/**";
+const isJoin = (route: Route) => Boolean(route.request().postData()?.includes('"joinId"'));
 
 const games = [
   {
@@ -24,7 +34,7 @@ const games = [
   },
 ];
 
-/** Opens one phone per name, each remembering that name, plus a new room for them to join. */
+/** Opens one phone per name, plus a new room for them to join. */
 async function openPhones(
   browser: Browser,
   testInfo: TestInfo,
@@ -41,12 +51,6 @@ async function openPhones(
       }),
     ),
   );
-  for (const { context, role } of phones) {
-    await context.addInitScript(
-      (gameName) => localStorage.setItem("mah-browser-profile-v1", JSON.stringify({ gameName })),
-      role,
-    );
-  }
   const page = phones[0].page;
   await page.goto("/things");
   await waitForAppHydration(page);
@@ -55,6 +59,25 @@ async function openPhones(
     return (await api[create]({ data: settings })) as { roomId: string; joinToken: string };
   }, game);
   return { phones, room, invite: `${game.path}/${room.roomId}#join=${room.joinToken}` };
+}
+
+/**
+ * Opens an invite and types a name. An invite joins by itself with a suggested name, so that first
+ * request is dropped before it reaches the server, which leaves the name form open.
+ */
+async function openJoinForm(page: Page, invite: string, name: string) {
+  const drop = (route: Route) => (isJoin(route) ? route.abort() : route.fallback());
+  await page.route(SERVER_FUNCTIONS, drop);
+  await page.goto(invite);
+  await expect(page.getByText("Could not join.", { exact: false })).toBeVisible({
+    timeout: 30_000,
+  });
+  await page.unroute(SERVER_FUNCTIONS, drop);
+  await page.getByLabel("your name").fill(name);
+}
+
+async function pressJoin(page: Page) {
+  await page.getByRole("button", { name: "join the room", exact: true }).click();
 }
 
 for (const game of games) {
@@ -66,16 +89,18 @@ for (const game of games) {
       const { phones, invite } = await openPhones(browser, testInfo, game, ["Maya", "maya"]);
       const [first, second] = phones;
       try {
-        await first.page.goto(invite);
+        await openJoinForm(first.page, invite, "Maya");
+        await pressJoin(first.page);
         const roster = first.page.getByRole("list", { name: "Players in the room" });
         await expect(roster).toContainText(/Maya\s*you/, { timeout: 30_000 });
 
-        await second.page.goto(invite);
+        await openJoinForm(second.page, invite, "maya");
+        await pressJoin(second.page);
         await expect(second.page.getByRole("status").getByText(NAME_TAKEN)).toBeVisible({
           timeout: 30_000,
         });
         await second.page.getByLabel("your name").fill("Maya B");
-        await second.page.getByRole("button", { name: "join the room", exact: true }).click();
+        await pressJoin(second.page);
         const secondRoster = second.page.getByRole("list", { name: "Players in the room" });
         await expect(secondRoster).toContainText(/Maya B\s*you/, { timeout: 30_000 });
         await expect(secondRoster.getByRole("listitem")).toHaveCount(2);
@@ -92,22 +117,23 @@ for (const game of games) {
         const { phones, invite } = await openPhones(browser, testInfo, game, ["Maya"]);
         const page = phones[0].page;
         try {
+          await openJoinForm(page, invite, "Maya");
           let lost = 0;
-          await page.route("**/_serverFn/**", async (route) => {
-            if (lost || !route.request().postData()?.includes('"joinId"')) return route.fallback();
+          await page.route(SERVER_FUNCTIONS, async (route) => {
+            if (lost || !isJoin(route)) return route.fallback();
             lost += 1;
             const reply = await route.fetch();
             expect(reply.ok()).toBe(true);
             await route.abort();
           });
-          await page.goto(invite);
+          await pressJoin(page);
+          await expect.poll(() => lost, { timeout: 30_000 }).toBe(1);
           await expect(page.getByText("Could not join.", { exact: false })).toBeVisible({
             timeout: 30_000,
           });
-          expect(lost).toBe(1);
 
           if (retry === "a reload") await page.reload();
-          else await page.getByRole("button", { name: "join the room", exact: true }).click();
+          else await pressJoin(page);
           const roster = page.getByRole("list", { name: "Players in the room" });
           await expect(roster).toContainText(/Maya\s*you/, { timeout: 30_000 });
           await expect(roster.getByRole("listitem")).toHaveCount(1);
@@ -136,7 +162,8 @@ for (const game of games) {
         expect(joins.map(({ ok }) => ok)).toEqual([true, true]);
         expect(joins[1].playerId).toBe(joins[0].playerId);
 
-        await page.goto(invite);
+        await openJoinForm(page, invite, "Daniel");
+        await pressJoin(page);
         const roster = page.getByRole("list", { name: "Players in the room" });
         await expect(roster).toContainText(/Daniel\s*you/, { timeout: 30_000 });
         await expect(roster.getByRole("listitem")).toHaveCount(2);
