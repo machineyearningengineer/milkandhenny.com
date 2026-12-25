@@ -3,6 +3,7 @@ import { createFileRoute } from "@tanstack/react-router";
 import { requireAdminStepUp, requireAuth } from "@/features/auth/auth.server";
 import {
   approveRequest,
+  correctRequestEmail,
   declineRequest,
   removeGuest,
 } from "@/features/event-operations/invitation-reply.server";
@@ -68,6 +69,15 @@ async function handlePOST(request: Request, slug: string) {
         if (typeof body.id !== "string") break;
         const decide = { approve: approveRequest, decline: declineRequest, remove: removeGuest };
         const outcome = await decide[body.action](body.id, {
+          origin: getBaseUrlForRequest(request),
+          signal: request.signal,
+        });
+        if (!outcome.ok) return Response.json({ error: outcome.error }, { status: outcome.status });
+        return Response.json({ ...(await readAdminView(slug)), emailed: outcome.emailed });
+      }
+      case "correct-email": {
+        if (typeof body.id !== "string") break;
+        const outcome = await correctRequestEmail(body.id, body.email, {
           origin: getBaseUrlForRequest(request),
           signal: request.signal,
         });

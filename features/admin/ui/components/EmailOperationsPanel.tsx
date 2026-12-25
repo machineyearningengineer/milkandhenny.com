@@ -810,7 +810,8 @@ export function EmailOperationsPanel({
                         entry.recipientHint ??
                         "recipient no longer available"}
                     </span>
-                    {entry.channel === "tickets" && entry.context.orderId ? (
+                    {(entry.channel === "tickets" && entry.context.orderId) ||
+                    entry.kind === "invitation" ? (
                       <button
                         type="button"
                         disabled={busy !== null}

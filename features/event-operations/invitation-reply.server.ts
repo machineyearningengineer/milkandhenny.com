@@ -25,6 +25,7 @@ import {
   savePlusOne,
   saveReply,
   saveRequest,
+  setRequestEmail,
   setRequestStatus,
   ticketForReply,
   type InvitationRequest,
@@ -42,7 +43,7 @@ import { TicketsService } from "@/features/tickets/tickets-service.server";
 import type { TicketRecord } from "@/features/tickets/types";
 import { sendEmail } from "@/lib/platform/email.server";
 import { log } from "@/lib/platform/logger.server";
-import { normaliseEmail } from "@/lib/shared/email-address";
+import { assessEmailAddress, normaliseEmail } from "@/lib/shared/email-address";
 
 type Failure = { ok: false; status: number; error: string };
 
@@ -290,6 +291,29 @@ export async function declineRequest(id: string, context: SendContext): Promise<
   if (!(await setRequestStatus(request.id, "out"))) return { ok: true, emailed: true };
   const reference = `${request.id}:${Date.now()}`;
   return { ok: true, emailed: await sendStanding(event, request, "declined", context, reference) };
+}
+
+/** Changes a mistyped address, and sends anyone still waiting the email they never got. */
+export async function correctRequestEmail(
+  id: string,
+  address: unknown,
+  context: SendContext,
+): Promise<Decision> {
+  const event = await openEvent(context.signal);
+  if (!event) return { ok: false, status: 409, error: "The event is not open" };
+  const { valid, normalized, message } = assessEmailAddress(address);
+  if (!valid) return { ok: false, status: 400, error: message ?? "That email doesn't look right" };
+  const request = await requestById(event.slug, id);
+  if (!request || request.status === "in") {
+    return { ok: false, status: 404, error: "They're not waiting any more" };
+  }
+  const saved = await setRequestEmail(request.id, normalized);
+  if (!saved) {
+    return { ok: false, status: 409, error: "Somebody has already answered with that email" };
+  }
+  if (saved.status !== "waiting") return { ok: true, emailed: true };
+  const reference = `${saved.id}:${Date.now()}`;
+  return { ok: true, emailed: await sendStanding(event, saved, "waiting", context, reference) };
 }
 
 /** Cancels a guest's ticket and tells them. They cannot answer their way back on. */

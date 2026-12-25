@@ -411,12 +411,30 @@ export async function listEmailLedger(input: EmailLedgerQuery): Promise<EmailLed
 export async function revealEmailLedgerRecipient(id: string): Promise<string> {
   const row = await queryOne<{
     channel: string;
+    kind: string;
     context: unknown;
     recipient_hash: string;
-  }>(`select channel, context, recipient_hash from email_outbox where id = $1`, [id]);
+  }>(`select channel, kind, context, recipient_hash from email_outbox where id = $1`, [id]);
   if (!row) throw new EmailOperationError(404, "Email ledger entry not found");
 
   const context = parseContext(row.context);
+  if (row.kind === "invitation" && context.eventSlug) {
+    const guests = await query<{ email: string }>(
+      `select email from invitation_requests where event_slug = $1
+       union
+       select p.guest_email from invitation_plus_ones p join tickets t on t.id = p.ticket_id
+        where t.event_slug = $1
+       union
+       select t.email from invitation_replies r join tickets t on t.id = r.ticket_id
+        where r.event_slug = $1 and t.email is not null`,
+      [context.eventSlug],
+    );
+    const guest = guests.find(({ email }) => hashEmailRecipient(email) === row.recipient_hash);
+    if (!guest) {
+      throw new EmailOperationError(409, "Their address has been corrected since this email");
+    }
+    return guest.email;
+  }
   if (row.channel !== "tickets" || !context.orderId) {
     throw new EmailOperationError(
       409,

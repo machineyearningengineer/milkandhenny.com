@@ -42,6 +42,7 @@ ticket, so open the shared album before the last one goes.
 | **say no**                           | "I can't fit you in". Answering again changes nothing   |
 | **take off the list**                | "You're off the list". The ticket stops working         |
 | **let in after all**                 | "You're in", with a new ticket                          |
+| **fix their email**, while waiting   | "I've got you down" again, at the new address           |
 | **let everyone straight in instead** | Answers get a ticket at once, until the tickets run out |
 
 Asking first is the default. Replies to these emails reach a person. The ordinary ticket form is

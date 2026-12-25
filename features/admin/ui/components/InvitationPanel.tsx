@@ -136,6 +136,46 @@ function Guest({
   );
 }
 
+/** Open by itself when their email came back; tucked away otherwise. */
+function FixEmail({
+  request,
+  busy,
+  onFix,
+}: {
+  request: InvitationRequestView;
+  busy: boolean;
+  onFix: (email: string) => void;
+}) {
+  return (
+    <details open={request.emailFailed} className="basis-full">
+      <summary className="min-h-11 cursor-pointer py-3 font-mono text-micro theme-muted">
+        {request.emailFailed ? "their email bounced, fix the address" : "fix their email"}
+      </summary>
+      <form
+        className="flex flex-wrap items-center gap-2"
+        onSubmit={(event) => {
+          event.preventDefault();
+          onFix(String(new FormData(event.currentTarget).get("email")));
+        }}
+      >
+        <input
+          key={request.email}
+          name="email"
+          type="email"
+          required
+          autoComplete="off"
+          defaultValue={request.email}
+          aria-label={`${request.name}'s email`}
+          className="min-h-11 min-w-0 flex-1 basis-52 rounded border theme-border bg-transparent px-3 font-mono text-base"
+        />
+        <button type="submit" disabled={busy} className={ACTION}>
+          save and send again
+        </button>
+      </form>
+    </details>
+  );
+}
+
 const LIST = "mt-4 divide-y theme-border border-y theme-border";
 const EMPTY = "mt-4 border-y theme-border py-5 font-mono text-xs theme-faint";
 const HELP = "mt-2 max-w-xl font-mono text-micro leading-relaxed theme-muted";
@@ -322,6 +362,16 @@ export function InvitationPanel({
                 >
                   say no
                 </button>
+                <FixEmail
+                  request={request}
+                  busy={busy}
+                  onFix={(email) =>
+                    void change(
+                      { action: "correct-email", id: request.id, email },
+                      `Saved, and ${request.name} has been emailed`,
+                    )
+                  }
+                />
               </Guest>
             ))}
           </ul>
