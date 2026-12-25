@@ -33,6 +33,9 @@ identity. Ticket pages are excluded from indexing.
 Best Dressed uses the `mah-bd-voter` cookie and server voting records. A saved browser vote is a
 convenience hint; the server decides whether another vote is allowed.
 
+The party line-up uses the `mah-lineup-dj` cookie as a single-slot edit key. [Its contract](lineup.md)
+covers scope, expiry, and revocation.
+
 ## Scanner recovery
 
 The scanner link token is a revocable bearer credential. The scanner route authorizes access on

@@ -49,6 +49,7 @@ import { Route as PlayTokenRouteImport } from './routes/play.$token'
 import { Route as PollsSlugRouteImport } from './routes/polls.$slug'
 import { Route as ScanIndexRouteImport } from './routes/scan.index'
 import { Route as ScanTokenRouteImport } from './routes/scan.$token'
+import { Route as ShinyShokotoLineupRouteImport } from './routes/shiny-shokoto_.lineup'
 import { Route as SurveysSlugRouteImport } from './routes/surveys.$slug'
 import { Route as TIdRouteImport } from './routes/t/$id'
 import { Route as ThingsCentreRouteImport } from './routes/things.centre'
@@ -441,6 +442,11 @@ const ScanIndexRoute = ScanIndexRouteImport.update({
 const ScanTokenRoute = ScanTokenRouteImport.update({
   id: '/scan/$token',
   path: '/scan/$token',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const ShinyShokotoLineupRoute = ShinyShokotoLineupRouteImport.update({
+  id: '/shiny-shokoto_/lineup',
+  path: '/shiny-shokoto/lineup',
   getParentRoute: () => rootRouteImport,
 } as any)
 const SurveysSlugRoute = SurveysSlugRouteImport.update({
@@ -1552,6 +1558,7 @@ export interface FileRoutesByFullPath {
   '/play/$token': typeof PlayTokenRoute
   '/polls/$slug': typeof PollsSlugRoute
   '/scan/$token': typeof ScanTokenRoute
+  '/shiny-shokoto/lineup': typeof ShinyShokotoLineupRoute
   '/surveys/$slug': typeof SurveysSlugRoute
   '/t/$id': typeof TIdRoute
   '/things/centre': typeof ThingsCentreRoute
@@ -1787,6 +1794,7 @@ export interface FileRoutesByTo {
   '/play/$token': typeof PlayTokenRoute
   '/polls/$slug': typeof PollsSlugRoute
   '/scan/$token': typeof ScanTokenRoute
+  '/shiny-shokoto/lineup': typeof ShinyShokotoLineupRoute
   '/surveys/$slug': typeof SurveysSlugRoute
   '/t/$id': typeof TIdRoute
   '/things/centre': typeof ThingsCentreRoute
@@ -2023,6 +2031,7 @@ export interface FileRoutesById {
   '/play/$token': typeof PlayTokenRoute
   '/polls/$slug': typeof PollsSlugRoute
   '/scan/$token': typeof ScanTokenRoute
+  '/shiny-shokoto_/lineup': typeof ShinyShokotoLineupRoute
   '/surveys/$slug': typeof SurveysSlugRoute
   '/t/$id': typeof TIdRoute
   '/things/centre': typeof ThingsCentreRoute
@@ -2260,6 +2269,7 @@ export interface FileRouteTypes {
     | '/play/$token'
     | '/polls/$slug'
     | '/scan/$token'
+    | '/shiny-shokoto/lineup'
     | '/surveys/$slug'
     | '/t/$id'
     | '/things/centre'
@@ -2495,6 +2505,7 @@ export interface FileRouteTypes {
     | '/play/$token'
     | '/polls/$slug'
     | '/scan/$token'
+    | '/shiny-shokoto/lineup'
     | '/surveys/$slug'
     | '/t/$id'
     | '/things/centre'
@@ -2730,6 +2741,7 @@ export interface FileRouteTypes {
     | '/play/$token'
     | '/polls/$slug'
     | '/scan/$token'
+    | '/shiny-shokoto_/lineup'
     | '/surveys/$slug'
     | '/t/$id'
     | '/things/centre'
@@ -2966,6 +2978,7 @@ export interface RootRouteChildren {
   PlayTokenRoute: typeof PlayTokenRoute
   PollsSlugRoute: typeof PollsSlugRoute
   ScanTokenRoute: typeof ScanTokenRoute
+  ShinyShokotoLineupRoute: typeof ShinyShokotoLineupRoute
   SurveysSlugRoute: typeof SurveysSlugRoute
   TIdRoute: typeof TIdRoute
   TicketIdRoute: typeof TicketIdRoute
@@ -3349,6 +3362,13 @@ declare module '@tanstack/react-router' {
       path: '/scan/$token'
       fullPath: '/scan/$token'
       preLoaderRoute: typeof ScanTokenRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/shiny-shokoto_/lineup': {
+      id: '/shiny-shokoto_/lineup'
+      path: '/shiny-shokoto/lineup'
+      fullPath: '/shiny-shokoto/lineup'
+      preLoaderRoute: typeof ShinyShokotoLineupRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/surveys/$slug': {
@@ -5200,6 +5220,7 @@ const rootRouteChildren: RootRouteChildren = {
   PlayTokenRoute: PlayTokenRoute,
   PollsSlugRoute: PollsSlugRoute,
   ScanTokenRoute: ScanTokenRoute,
+  ShinyShokotoLineupRoute: ShinyShokotoLineupRoute,
   SurveysSlugRoute: SurveysSlugRoute,
   TIdRoute: TIdRoute,
   TicketIdRoute: TicketIdRoute,

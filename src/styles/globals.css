@@ -337,6 +337,13 @@
   --liars-house-wall: oklch(0.26 0.016 56.42);
   --liars-house-roof: oklch(0.34 0.018 56.42);
   --liars-house-dark: oklch(0.2 0.012 56.42);
+  /* The Shiny Shokoto line-up stays milk paper and henny gold under both site themes. */
+  --shokoto-milk: #f6efe2;
+  --shokoto-milk-deep: #e9dfcc;
+  --shokoto-ink: #2a1f17;
+  --shokoto-gold: #d9a441;
+  --shokoto-gold-ink: #7d5210;
+  --shokoto-alert: #97301f;
   --pitch-night-night: #100d0c;
   --pitch-night-cream: #f5eddb;
   --pitch-night-amber: #d99a2b;

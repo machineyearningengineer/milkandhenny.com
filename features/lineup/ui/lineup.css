@@ -1,0 +1,426 @@
+/* Scoped tokens: shared controls pick up milk paper and ink without knowing about this page. */
+.lineup {
+  --background: var(--shokoto-milk);
+  --foreground: var(--shokoto-ink);
+  --stone-100: color-mix(in oklab, var(--shokoto-milk-deep) 55%, var(--shokoto-milk));
+  --stone-200: var(--shokoto-milk-deep);
+  --stone-300: color-mix(in oklab, var(--shokoto-ink) 28%, var(--shokoto-milk));
+  --stone-400: color-mix(in oklab, var(--shokoto-ink) 72%, var(--shokoto-milk));
+  --stone-500: color-mix(in oklab, var(--shokoto-ink) 78%, var(--shokoto-milk));
+  color-scheme: light;
+  background: var(--shokoto-milk);
+  color: var(--shokoto-ink);
+}
+
+.lineup input:not([type="checkbox"]) {
+  min-height: 3rem;
+  width: 100%;
+  border: 1px solid var(--stone-300);
+  border-radius: 0.5rem;
+  background: color-mix(in oklab, white 45%, var(--shokoto-milk));
+  padding-inline: 0.875rem;
+  /* Below 16px, iOS zooms the page when a field takes focus. */
+  font-size: 1rem;
+}
+
+.lineup input[type="checkbox"] {
+  width: 1.25rem;
+  height: 1.25rem;
+  accent-color: var(--shokoto-gold-ink);
+}
+
+.lineup-gold {
+  --stone-500: var(--shokoto-ink);
+  background: linear-gradient(
+    100deg,
+    var(--shokoto-gold),
+    color-mix(in oklab, var(--shokoto-gold) 55%, white) 48%,
+    var(--shokoto-gold)
+  );
+}
+
+.lineup-star {
+  color: var(--shokoto-gold-ink);
+}
+
+/* The board has its own way around, and the site's corner controls would cover the song tray. */
+body:has(.lineup) :is(.lamp-toggle, .back-to-top) {
+  display: none;
+}
+
+/* ─── Time ─── */
+/* A phone reads the night downwards, with the bars running down the right-hand edge. */
+.lineup-time-head {
+  position: sticky;
+  top: 0;
+  z-index: 20;
+  display: flex;
+  align-items: flex-end;
+  justify-content: space-between;
+  border-bottom: 1px solid var(--shokoto-ink);
+  background: var(--shokoto-milk);
+  padding-block: 0.5rem;
+}
+
+.lineup-slot {
+  display: grid;
+  grid-template: "time body lanes" 1fr "set set lanes" auto / 3.25rem minmax(0, 1fr) auto;
+  min-height: 5.75rem;
+  /* Clears the sticky heading when a DJ jumps to their set. */
+  scroll-margin-top: 2.5rem;
+  border-bottom: 1px solid var(--stone-300);
+}
+
+.lineup-slot[data-gap] {
+  min-height: 3.5rem;
+}
+
+.lineup-slot-time {
+  grid-area: time;
+  display: flex;
+  flex-direction: column;
+  padding-top: 0.625rem;
+  line-height: 1.2;
+}
+
+.lineup-slot-body {
+  grid-area: body;
+  position: relative;
+  min-width: 0;
+  padding: 0.625rem 0.75rem;
+}
+
+/* ─── Tapping ─── */
+.lineup-link {
+  min-height: 2rem;
+  font-family: var(--font-geist-mono);
+  font-size: 0.75rem;
+  font-weight: 600;
+  text-decoration: underline;
+  text-underline-offset: 0.2rem;
+}
+
+/* The whole slot, or the whole song row, answers a tap. The words only say what it does. */
+.lineup-tap::after,
+.lineup-pick::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+}
+
+.lineup-pick {
+  display: grid;
+  width: 2.25rem;
+  height: 2.75rem;
+  flex-shrink: 0;
+  place-items: center;
+  font-size: 1.25rem;
+}
+
+.lineup-pick[data-added] > span {
+  display: grid;
+  width: 1.5rem;
+  height: 1.5rem;
+  place-items: center;
+  border-radius: 50%;
+  background: var(--shokoto-gold);
+  font-size: 0.875rem;
+}
+
+@media (hover: hover) {
+  .lineup-slot-body:has(.lineup-tap:hover),
+  .lineup-cell:has(.lineup-pick:hover) {
+    background: color-mix(in oklab, var(--shokoto-gold) 14%, var(--shokoto-milk));
+  }
+
+  .lineup-slot[data-big] > .lineup-slot-body:has(.lineup-tap:hover) {
+    background: color-mix(in oklab, var(--shokoto-gold) 80%, var(--shokoto-milk));
+  }
+}
+
+/* Two sets with the same song: pointed out, never blocked. */
+.lineup-clash {
+  color: var(--shokoto-alert);
+  font-weight: 700;
+}
+
+.lineup-cell[data-clash] {
+  background: color-mix(in oklab, var(--shokoto-alert) 9%, var(--shokoto-milk));
+  box-shadow: inset 3px 0 var(--shokoto-alert);
+}
+
+.lineup-slot-set {
+  grid-area: set;
+  min-width: 0;
+  padding: 0 0.75rem 0.5rem 0;
+}
+
+.lineup-slot > .lineup-lanes {
+  grid-area: lanes;
+}
+
+.lineup-lanes {
+  position: relative;
+  display: grid;
+  grid-auto-columns: 2.25rem;
+  grid-auto-flow: column;
+}
+
+.lineup-lane-name {
+  text-align: center;
+}
+
+.lineup-lane {
+  position: relative;
+  border-left: 1px solid var(--stone-200);
+}
+
+.lineup-bar {
+  position: absolute;
+  inset-inline: 0.25rem;
+  top: var(--at);
+  height: var(--span);
+  /* A two-minute dance still has to be visible. */
+  min-height: 0.625rem;
+  background: var(--shokoto-ink);
+}
+
+.lineup-slot[data-big] > :is(.lineup-slot-time, .lineup-slot-body) {
+  --stone-400: var(--shokoto-ink);
+  --stone-500: var(--shokoto-ink);
+  background: var(--shokoto-gold);
+}
+
+.lineup-slot[data-big] > .lineup-slot-time {
+  padding-left: 0.375rem;
+}
+
+/* A song or section heading in the grid. */
+.lineup-cell {
+  border-bottom: 1px solid var(--stone-200);
+}
+
+/* ─── Genre columns: stacked on a phone ─── */
+.lineup-genre {
+  min-width: 0;
+  border-bottom: 1px solid var(--stone-300);
+}
+
+@media (min-width: 64rem) {
+  /* A wide screen turns the same slots on their side: one column each, bars across the top. */
+  .lineup-time {
+    display: grid;
+    grid-template-columns: auto minmax(0, 1fr);
+    overflow-x: auto;
+    border: 1px solid var(--stone-300);
+  }
+
+  .lineup-time-head {
+    left: 0;
+    display: block;
+    border: 0;
+    border-right: 1px solid var(--stone-300);
+    padding: 0;
+  }
+
+  .lineup-slots,
+  .lineup-genres {
+    display: flex;
+  }
+
+  .lineup-genres {
+    overflow-x: auto;
+    border: 1px solid var(--stone-300);
+  }
+
+  .lineup-slot,
+  .lineup-genre {
+    display: flex;
+    flex: 1 0 11.5rem;
+    flex-direction: column;
+    min-width: 0;
+    min-height: 32rem;
+    border-bottom: 0;
+    border-right: 1px solid var(--stone-300);
+  }
+
+  .lineup-slot:last-child,
+  .lineup-genre:last-child {
+    border-right: 0;
+  }
+
+  .lineup-slot[data-gap] {
+    flex: 0 0 7rem;
+  }
+
+  .lineup-slot > .lineup-lanes {
+    order: -1;
+  }
+
+  .lineup-lanes {
+    display: block;
+  }
+
+  .lineup-lane,
+  .lineup-lane-name {
+    display: flex;
+    height: 1.75rem;
+    align-items: center;
+    border-left: 0;
+    border-bottom: 1px solid var(--stone-200);
+  }
+
+  .lineup-lane-name {
+    padding-inline: 0.75rem;
+  }
+
+  .lineup-bar {
+    inset-block: 0.3125rem;
+    inset-inline: var(--at) auto;
+    width: var(--span);
+    height: auto;
+    min-width: 0.625rem;
+    min-height: 0;
+  }
+
+  .lineup-slot-time {
+    flex-direction: row;
+    align-items: baseline;
+    gap: 0.125rem;
+    padding: 0.625rem 0.75rem 0;
+  }
+
+  .lineup-slot[data-big] > .lineup-slot-time {
+    padding-left: 0.75rem;
+  }
+
+  .lineup-slot-body {
+    padding-top: 0.125rem;
+    border-bottom: 1px solid var(--stone-300);
+  }
+
+  .lineup-slot-set {
+    padding: 0;
+  }
+
+  /* Closed columns keep their place in the night, so the bars still line up. */
+  .lineup-slot[data-closed],
+  .lineup-genre[data-closed] {
+    flex: 0 0 3.25rem;
+  }
+
+  .lineup-slot[data-closed] > .lineup-slot-time {
+    flex-direction: column;
+    align-items: center;
+    padding-inline: 0;
+  }
+
+  .lineup-slot[data-closed] > .lineup-slot-time > span:first-child {
+    font-size: 0.75rem;
+  }
+
+  .lineup-slot[data-closed] > .lineup-slot-body {
+    order: 1;
+    flex: 1;
+    overflow: hidden;
+    border-bottom: 0;
+    padding-inline: 0.75rem;
+    writing-mode: vertical-rl;
+    text-orientation: sideways;
+  }
+
+  .lineup-slot[data-closed] > .lineup-slot-body > :not(h3) {
+    display: none;
+  }
+}
+
+.lineup-bar[data-kind="sax"] {
+  background: var(--shokoto-gold);
+}
+
+.lineup-bar[data-kind="dance"] {
+  background: var(--shokoto-alert);
+}
+
+.lineup-bar[data-kind="other"] {
+  background: var(--stone-400);
+}
+
+.lineup-bar[data-optional] {
+  background: repeating-linear-gradient(
+    135deg,
+    var(--shokoto-gold) 0 4px,
+    var(--shokoto-milk) 4px 7px
+  );
+  outline: 1px solid var(--shokoto-gold);
+  outline-offset: -1px;
+}
+
+.lineup-bar[data-starts] {
+  border-start-start-radius: 0.375rem;
+  border-start-end-radius: 0.375rem;
+}
+
+.lineup-bar[data-ends] {
+  border-end-start-radius: 0.375rem;
+  border-end-end-radius: 0.375rem;
+}
+
+@media (min-width: 64rem) {
+  .lineup-bar {
+    border-radius: 0;
+  }
+
+  .lineup-bar[data-starts] {
+    border-radius: 0.25rem 0 0 0.25rem;
+  }
+
+  .lineup-bar[data-ends] {
+    border-radius: 0 0.25rem 0.25rem 0;
+  }
+
+  .lineup-bar[data-starts][data-ends] {
+    border-radius: 0.25rem;
+  }
+}
+
+/* ─── Dragging ─── */
+.lineup-handle {
+  touch-action: none;
+  cursor: grab;
+}
+
+.lineup-handle[aria-pressed="true"] {
+  background: var(--shokoto-gold);
+}
+
+.lineup-dragging,
+.lineup-dragging * {
+  cursor: grabbing !important;
+  user-select: none;
+  -webkit-user-select: none;
+}
+
+.lineup [data-drop-active] {
+  outline: 2px dashed var(--shokoto-gold-ink);
+  outline-offset: -2px;
+  background: color-mix(in oklab, var(--shokoto-gold) 20%, transparent);
+}
+
+.lineup-insert {
+  height: 3px;
+  border-radius: 2px;
+  background: var(--shokoto-gold-ink);
+}
+
+.lineup-ghost {
+  position: fixed;
+  z-index: 80;
+  max-width: 16rem;
+  pointer-events: none;
+  box-shadow: 0 10px 28px color-mix(in oklab, var(--shokoto-ink) 32%, transparent);
+}
+
+.lineup-tray {
+  padding-bottom: max(0.625rem, env(safe-area-inset-bottom));
+}

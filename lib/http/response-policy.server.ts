@@ -25,6 +25,7 @@ const PRIVATE_PATH_PREFIXES = [
   "/organize",
   "/play",
   "/scan",
+  "/shiny-shokoto/lineup",
   "/t",
   "/ticket",
   "/upload",
