@@ -41,6 +41,8 @@ interface BrowserRecognition {
   abort: () => void;
 }
 
+const PIECE_MS = 2_200;
+
 const AUDIO_CONSTRAINTS: MediaTrackConstraints = {
   channelCount: 1,
   echoCancellation: true,
@@ -124,12 +126,14 @@ export function useLocalSpellingAssistant() {
   );
   const workerRef = useRef<Worker | null>(null);
   const recorderRef = useRef<MediaRecorder | null>(null);
+  const pieceTimerRef = useRef<number | null>(null);
   const recognitionRef = useRef<BrowserRecognition | null>(null);
   const streamRef = useRef<MediaStream | null>(null);
   const targetRef = useRef("");
   const transcriptRef = useRef("");
   const browserFinalRef = useRef("");
-  const busyRef = useRef(false);
+  // The session whose piece the worker is reading, if any.
+  const transcribingRef = useRef<number | null>(null);
   const listeningRef = useRef(false);
   const audioContextRef = useRef<AudioContext | null>(null);
   const levelFrameRef = useRef<number | null>(null);
@@ -185,6 +189,8 @@ export function useLocalSpellingAssistant() {
   const stop = useCallback(() => {
     sessionRef.current += 1;
     listeningRef.current = false;
+    if (pieceTimerRef.current !== null) window.clearInterval(pieceTimerRef.current);
+    pieceTimerRef.current = null;
     if (recorderRef.current?.state === "recording") recorderRef.current.stop();
     recorderRef.current = null;
     recognitionRef.current?.abort();
@@ -192,7 +198,6 @@ export function useLocalSpellingAssistant() {
     streamRef.current?.getTracks().forEach((track) => track.stop());
     streamRef.current = null;
     stopLevelMonitor();
-    busyRef.current = false;
     setStatus((current) => (current === "listening" ? "ready" : current));
   }, [stopLevelMonitor]);
 
@@ -200,6 +205,7 @@ export function useLocalSpellingAssistant() {
     stop();
     workerRef.current?.terminate();
     workerRef.current = null;
+    transcribingRef.current = null;
     const wasWhisper = backend === "whisper";
     setBackend(null);
     setStatus("disabled");
@@ -238,6 +244,7 @@ export function useLocalSpellingAssistant() {
       stop();
       worker.terminate();
       workerRef.current = null;
+      transcribingRef.current = null;
       setBackend(null);
       setProgress(0);
       setStatus("error");
@@ -263,9 +270,11 @@ export function useLocalSpellingAssistant() {
         fail(data.error ?? "Spoken-letter following could not start.");
         return;
       }
-      busyRef.current = false;
+      const session = transcribingRef.current;
+      transcribingRef.current = null;
       const text = data.text?.trim();
-      if (!text) return;
+      // Letters from an earlier word must not count towards this one.
+      if (!text || session !== sessionRef.current) return;
       transcriptRef.current = `${transcriptRef.current} ${text}`.trim();
       setMatch(matchSpellingTranscript(transcriptRef.current, targetRef.current));
     };
@@ -457,19 +466,37 @@ export function useLocalSpellingAssistant() {
         await startLevelMonitor(stream);
         if (sessionRef.current !== session) return;
         const mimeType = supportedMimeType();
-        const recorder = new MediaRecorder(stream, mimeType ? { mimeType } : undefined);
-        recorderRef.current = recorder;
-        recorder.ondataavailable = async (event) => {
-          if (!workerRef.current || busyRef.current || event.data.size < 100) return;
-          busyRef.current = true;
-          try {
-            const audio = await audioBlobTo16Khz(event.data);
-            workerRef.current.postMessage({ type: "transcribe", audio }, [audio.buffer]);
-          } catch {
-            busyRef.current = false;
-          }
+        // Only the first slice of a recording has the header that decoding needs, so each piece is
+        // a recording of its own.
+        const recordPiece = () => {
+          const recorder = new MediaRecorder(stream, mimeType ? { mimeType } : undefined);
+          recorder.ondataavailable = async (event) => {
+            if (sessionRef.current !== session || event.data.size < 100) return;
+            transcribingRef.current = session;
+            try {
+              const audio = await audioBlobTo16Khz(event.data);
+              if (sessionRef.current !== session) throw new Error("This word is over.");
+              workerRef.current?.postMessage({ type: "transcribe", audio }, [audio.buffer]);
+            } catch {
+              if (transcribingRef.current === session) transcribingRef.current = null;
+            }
+          };
+          recorder.start();
+          recorderRef.current = recorder;
         };
-        recorder.start(2_200);
+        recordPiece();
+        pieceTimerRef.current = window.setInterval(() => {
+          // While the last piece is still being read, keep recording this one.
+          if (transcribingRef.current !== null) return;
+          try {
+            recorderRef.current?.stop();
+            recordPiece();
+          } catch {
+            stop();
+            setStatus("error");
+            setMessage("Following stopped. Tap try again—the game can keep going.");
+          }
+        }, PIECE_MS);
         setStatus("listening");
         setMessage("Listening and following the spelling…");
       } catch {
