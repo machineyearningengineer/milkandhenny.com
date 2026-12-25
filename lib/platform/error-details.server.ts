@@ -10,7 +10,7 @@ const REMOVED = "[removed]";
 const REASON = String.raw`\s(?:the|this|it|is|was|has|not|no|expired|missing|invalid|required|revoked|malformed|unknown)(?:\s[a-z]+\b|[.,;]?\s*$)`;
 
 const HEADER = new RegExp(
-  String.raw`\b((?:set-)?cookie|authorization)(\\{0,8}["']?\s{0,5}[:=])(?!${REASON})(?:\s{0,5}\[[^\]]*)?.*`,
+  String.raw`\b((?:set-)?cookie|authorization(?!\\{0,8}["']?\s{0,5}[:=]${REASON}))(\\{0,8}["']?\s{0,5}[:=])(?:\s{0,5}\[[^\]]*)?.*`,
   "gi",
 );
 
@@ -38,12 +38,9 @@ function limitScan(text: string): string {
 export function cleanErrorText(text: string): string {
   const scanned = limitScan(text);
   return (
-    // JSON.parse quotes the input. The check keeps a long run of quotes from being slow.
-    (
-      /"(?:\.{3})? is not valid JSON/.test(scanned)
-        ? scanned.replace(/"[\s\S]*"(?:\.{3})? is not valid JSON/, `${REMOVED} is not valid JSON`)
-        : scanned
-    )
+    scanned
+      // JSON.parse quotes the input. Starting at `^` keeps a long run of quotes from being slow.
+      .replace(/^([^"]*)"[\s\S]*"(?:\.{3})? is not valid JSON/, `$1${REMOVED} is not valid JSON`)
       // Upstash appends the command with its arguments, or the start of the response.
       .replace(/\b(command was|parse response body): [\s\S]*/, `$1: ${REMOVED}`)
       // Postgres quotes the value it could not read.

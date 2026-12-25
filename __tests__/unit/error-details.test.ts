@@ -156,17 +156,18 @@ describe("logged error reasons", () => {
     expect(loggedError(new Error(message)).message).toBe(message);
   });
 
-  it.each(["ERR_HTTP2_STREAM_CANCEL", "ERR_SSL_TLSV1_ALERT_PROTOCOL_VERSION"])(
-    "keeps the code %s, but not the same shape as a secret",
-    (code) => {
-      expect(loggedError(Object.assign(new Error("closed"), { code })).message).toBe(
-        `Error (${code}): closed`,
-      );
-      for (const label of ["token=", "password: ", "Authorization: ", '"secret":"']) {
-        expect(cleanErrorText(`rejected ${label}${code}`)).not.toContain(code);
-      }
-    },
-  );
+  it.each([
+    "ERR_HTTP2_STREAM_CANCEL",
+    "ERR_SSL_TLSV1_ALERT_PROTOCOL_VERSION",
+    "0122_word_media_scope_reconciliation",
+  ])("keeps the code %s, but not the same shape as a secret", (code) => {
+    expect(loggedError(Object.assign(new Error("closed"), { code })).message).toBe(
+      `Error (${code}): closed`,
+    );
+    for (const label of ["token=", "password: ", "Authorization: ", '"secret":"']) {
+      expect(cleanErrorText(`rejected ${label}${code}`)).not.toContain(code);
+    }
+  });
 
   it("leaves no part of a value that crosses the length limit", () => {
     const address = "guest.name@example.co.uk";
@@ -284,6 +285,7 @@ describe("private data in nested errors", () => {
     ["a link with a token in its path", `GET https://example.com/access/${token} failed`, token],
     ["a bearer token", "sent Authorization: Bearer abc.def", "abc.def"],
     ["a cookie", "sent Cookie: a=one; session=two", "two"],
+    ["a cookie that starts with a reason word", "sent Cookie: the abc; session=two", "two"],
     ["a named secret", 'rejected {"password":"hunter two"}', "hunter two"],
     ["an escaped named secret", String.raw`rejected {\"password\":\"hunter two\"}`, "two"],
     ["a quoted secret with a quote in it", String.raw`rejected {"password":"hun\"ter two"}`, "two"],
