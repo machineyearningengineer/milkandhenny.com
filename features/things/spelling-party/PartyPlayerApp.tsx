@@ -1222,8 +1222,11 @@ function PartyKeyboard({
     <div
       className="party-keyboard mt-6 grid select-none gap-2 touch-manipulation"
       aria-label="Spelling keyboard"
-      // Clicking a letter does not focus it, so Enter still locks the answer.
-      onMouseDown={(event) => event.preventDefault()}
+      // Clicking a letter leaves no button focused, so Enter still locks the answer.
+      onMouseDown={(event) => {
+        event.preventDefault();
+        if (document.activeElement instanceof HTMLElement) document.activeElement.blur();
+      }}
     >
       {KEY_ROWS.map((row, rowIndex) => (
         <div
