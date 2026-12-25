@@ -36,7 +36,7 @@ import {
   saveLocalPitchMedia,
 } from "../browser-store.client";
 import { importPresentation, type ImportedPitchSlide } from "../import.client";
-import { mergePitchDocuments } from "../merge";
+import { mergePitchDocuments, pitchReplyNeedsMerge } from "../merge";
 import { PitchMediaNeedsTrimError, preparePitchMedia } from "../media.client";
 import { createEmptyPitchDocument } from "../new-document.client";
 import {
@@ -1040,6 +1040,11 @@ export function usePitchEditorController({
       pendingOperations.current = pendingOperations.current.filter(
         (operation) => !sentIds.has(operation.id),
       );
+      // A repeated save is recognised by its first operation and is not written again, so edits
+      // added since the first attempt still have to go up under a new one.
+      if (result.value.duplicate) {
+        markChanged("deck.replace", { reason: "earlier save was already recorded" });
+      }
       const unavailableIds = new Set(
         currentDeck.assets
           .filter((asset) => asset.availability === "unavailable")
@@ -1055,13 +1060,18 @@ export function usePitchEditorController({
       };
       deckRef.current = syncedDeck;
       setDeck(syncedDeck);
-      if (result.value.merged) {
+      if (pitchReplyNeedsMerge(currentDeck.version, result.value)) {
         const mergedDocument = mergePitchDocuments(
           result.value.deck.document,
           documentRef.current ?? result.value.deck.document,
         );
         documentRef.current = mergedDocument;
         setDocumentState(mergedDocument);
+        // Keep a rename made on another device unless this one renamed the pitch too.
+        if (currentTitle === currentDeck.title && titleRef.current === currentTitle) {
+          titleRef.current = result.value.deck.title;
+          setTitle(result.value.deck.title);
+        }
         setSceneEpoch((value) => value + 1);
         setSyncState("merged");
         setMessage(

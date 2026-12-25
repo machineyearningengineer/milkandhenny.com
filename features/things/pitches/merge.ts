@@ -55,6 +55,18 @@ function mergeSlide(serverSlide: PitchSlide, incomingSlide: PitchSlide): PitchSl
 }
 
 /**
+ * Whether the server's copy holds edits this editor has not seen. A replayed save only reports
+ * changes made after the first one, so a first save that was itself merged shows up as a version
+ * that moved by more than one.
+ */
+export function pitchReplyNeedsMerge(
+  baseVersion: number,
+  reply: { merged: boolean; duplicate: boolean; deck: { version: number } },
+): boolean {
+  return reply.merged || (reply.duplicate && reply.deck.version > baseVersion + 1);
+}
+
+/**
  * Consolidate edits made from two devices. Incoming slide order is intentional;
  * server-only slides are appended so a stale client cannot silently erase them.
  */
