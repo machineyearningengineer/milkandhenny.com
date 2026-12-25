@@ -18,6 +18,7 @@ import { Route as FeedDotxmlRouteImport } from './routes/feed[.]xml'
 import { Route as FontTestRouteImport } from './routes/font-test'
 import { Route as HealthRouteImport } from './routes/health'
 import { Route as IcebreakerRouteImport } from './routes/icebreaker'
+import { Route as LineupRouteImport } from './routes/lineup'
 import { Route as MyRouteImport } from './routes/my'
 import { Route as PartyRouteImport } from './routes/party'
 import { Route as PitchNightRouteImport } from './routes/pitch-night'
@@ -297,6 +298,11 @@ const HealthRoute = HealthRouteImport.update({
 const IcebreakerRoute = IcebreakerRouteImport.update({
   id: '/icebreaker',
   path: '/icebreaker',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const LineupRoute = LineupRouteImport.update({
+  id: '/lineup',
+  path: '/lineup',
   getParentRoute: () => rootRouteImport,
 } as any)
 const MyRoute = MyRouteImport.update({
@@ -1594,6 +1600,7 @@ export interface FileRoutesByFullPath {
   '/font-test': typeof FontTestRoute
   '/health': typeof HealthRoute
   '/icebreaker': typeof IcebreakerRoute
+  '/lineup': typeof LineupRoute
   '/my': typeof MyRoute
   '/party': typeof PartyRoute
   '/pitch-night': typeof PitchNightRoute
@@ -1840,6 +1847,7 @@ export interface FileRoutesByTo {
   '/font-test': typeof FontTestRoute
   '/health': typeof HealthRoute
   '/icebreaker': typeof IcebreakerRoute
+  '/lineup': typeof LineupRoute
   '/my': typeof MyRoute
   '/party': typeof PartyRoute
   '/pitch-night': typeof PitchNightRoute
@@ -2087,6 +2095,7 @@ export interface FileRoutesById {
   '/font-test': typeof FontTestRoute
   '/health': typeof HealthRoute
   '/icebreaker': typeof IcebreakerRoute
+  '/lineup': typeof LineupRoute
   '/my': typeof MyRoute
   '/party': typeof PartyRoute
   '/pitch-night': typeof PitchNightRoute
@@ -2335,6 +2344,7 @@ export interface FileRouteTypes {
     | '/font-test'
     | '/health'
     | '/icebreaker'
+    | '/lineup'
     | '/my'
     | '/party'
     | '/pitch-night'
@@ -2581,6 +2591,7 @@ export interface FileRouteTypes {
     | '/font-test'
     | '/health'
     | '/icebreaker'
+    | '/lineup'
     | '/my'
     | '/party'
     | '/pitch-night'
@@ -2827,6 +2838,7 @@ export interface FileRouteTypes {
     | '/font-test'
     | '/health'
     | '/icebreaker'
+    | '/lineup'
     | '/my'
     | '/party'
     | '/pitch-night'
@@ -3074,6 +3086,7 @@ export interface RootRouteChildren {
   FontTestRoute: typeof FontTestRoute
   HealthRoute: typeof HealthRoute
   IcebreakerRoute: typeof IcebreakerRoute
+  LineupRoute: typeof LineupRoute
   MyRoute: typeof MyRoute
   PartyRoute: typeof PartyRoute
   PitchNightRoute: typeof PitchNightRoute
@@ -3277,6 +3290,13 @@ declare module '@tanstack/react-router' {
       path: '/icebreaker'
       fullPath: '/icebreaker'
       preLoaderRoute: typeof IcebreakerRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/lineup': {
+      id: '/lineup'
+      path: '/lineup'
+      fullPath: '/lineup'
+      preLoaderRoute: typeof LineupRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/my': {
@@ -5398,6 +5418,7 @@ const rootRouteChildren: RootRouteChildren = {
   FontTestRoute: FontTestRoute,
   HealthRoute: HealthRoute,
   IcebreakerRoute: IcebreakerRoute,
+  LineupRoute: LineupRoute,
   MyRoute: MyRoute,
   PartyRoute: PartyRoute,
   PitchNightRoute: PitchNightRoute,

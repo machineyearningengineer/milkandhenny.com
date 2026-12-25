@@ -1,6 +1,8 @@
 /** The Shiny Shokoto line-up and song board. Safe for browser and server. */
 export const LINEUP_BOARD = "shiny-shokoto";
 export const LINEUP_PATH = "/shiny-shokoto/lineup";
+/** Redirects to the board. Browsers carry an edit link's `#edit=` part across the redirect. */
+export const LINEUP_SHORT_PATH = "/lineup";
 /** The private edit link carries its key after the #, so it never reaches a server log. */
 export const LINEUP_EDIT_FRAGMENT = "edit=";
 

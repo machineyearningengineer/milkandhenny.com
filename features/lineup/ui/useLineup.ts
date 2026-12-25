@@ -11,7 +11,7 @@ import {
 import { lineupBoardQuery } from "../lineup.queries";
 import {
   LINEUP_EDIT_FRAGMENT,
-  LINEUP_PATH,
+  LINEUP_SHORT_PATH,
   withSongPlaced,
   type LineupAction,
   type LineupBoard,
@@ -25,7 +25,7 @@ export type Notice = { tone: "good" | "bad"; text: string };
 type Reply = { ok: boolean; board: LineupBoard | null; message?: string };
 
 const editLink = (token: string) =>
-  `${window.location.origin}${LINEUP_PATH}#${LINEUP_EDIT_FRAGMENT}${token}`;
+  `${window.location.origin}${LINEUP_SHORT_PATH}#${LINEUP_EDIT_FRAGMENT}${token}`;
 
 /** The board, kept fresh while it is on screen, and every change someone can make to it. */
 export function useLineup(paused: boolean) {

@@ -232,3 +232,18 @@ test("the board is unlisted", async ({ request }) => {
   expect(await response.text()).toContain("who’s on when");
   expect(await (await request.get("/sitemap.xml")).text()).not.toContain("lineup");
 });
+
+test("the short link sends people to the board, and DJs are given it", async ({
+  browser,
+  request,
+}) => {
+  const response = await request.get("/lineup", { maxRedirects: 0 });
+  expect(response.status()).toBe(302);
+  expect(response.headers()["location"]).toBe(PATH);
+  expect(response.headers()["cache-control"]).toBe("private, no-store");
+
+  const page = await openBoard(browser, PHONE, "/lineup");
+  expect(new URL(page.url()).pathname).toBe(PATH);
+  const link = await claim(page, /Claim 11:00pm/, "DJ Short");
+  expect(new URL(link).pathname).toBe("/lineup");
+});

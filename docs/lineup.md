@@ -1,6 +1,6 @@
 # Party line-up
 
-The line-up at `/shiny-shokoto/lineup` lets DJs claim a time and build their set from a shared song
+The line-up at `/shiny-shokoto/lineup` (short link `/lineup`, a temporary redirect) lets DJs claim a time and build their set from a shared song
 bank. Anyone with the address can read it. It is kept out of search, the sitemap, and site
 navigation.
 
