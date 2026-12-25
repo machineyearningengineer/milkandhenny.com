@@ -103,6 +103,12 @@ export function PresentationRemote({ roomId }: { roomId: string }) {
     } else setMessage(result.error);
   }
 
+  function askAgain() {
+    localStorage.removeItem(sessionKey(roomId));
+    setCredentials(undefined);
+    setMessage("");
+  }
+
   if (!credentials) {
     return (
       <main id="main" className="mx-auto min-h-screen max-w-md px-6 py-16">
@@ -161,10 +167,23 @@ export function PresentationRemote({ roomId }: { roomId: string }) {
           <p className="font-mono text-micro uppercase tracking-[0.16em] theme-muted">
             screen {roomId}
           </p>
-          <h1 className="mt-4 font-serif text-5xl text-foreground">Waiting for the nod.</h1>
+          <h1 className="mt-4 font-serif text-5xl text-foreground">
+            {live.stopped ? "This request has ended." : "Waiting for the nod."}
+          </h1>
           <p className="mt-4 font-mono text-sm theme-muted">
-            Keep this open. The controls appear when the host approves you.
+            {live.stopped
+              ? "This phone is no longer connected to the screen. Check the code, then ask again."
+              : "Keep this open. The controls appear when the host approves you."}
           </p>
+          {live.stopped ? (
+            <button
+              type="button"
+              onClick={askAgain}
+              className="mt-6 min-h-12 bg-foreground px-5 font-mono text-sm text-background"
+            >
+              ask again →
+            </button>
+          ) : null}
           <GameNavigationLinks gamePath="/things/pitches" />
           <ReportIssueButton
             type="pitch_issue"
