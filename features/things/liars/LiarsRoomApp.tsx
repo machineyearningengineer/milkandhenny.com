@@ -1013,7 +1013,7 @@ function LastWords({ send, notes }: { send: PhaseProps["send"]; notes: LiarsNote
         />
       </label>
       <div className="mt-4">
-        <ActionButton onClick={() => undefined} disabled={!text.trim()}>
+        <ActionButton onClick={() => void say()} disabled={!text.trim()}>
           say it
         </ActionButton>
       </div>
@@ -1324,6 +1324,9 @@ function VerdictPhase({ snapshot, clockOffset }: PhaseProps) {
 function FinalGuessPhase({ snapshot, clockOffset, send }: PhaseProps) {
   const [guess, setGuess] = useState("");
   const you = snapshot.player;
+  const submitGuess = () => {
+    if (guess.trim()) void send({ type: "guess.final", text: guess.trim() });
+  };
 
   if (!you?.finalGuessOpen)
     return (
@@ -1341,7 +1344,7 @@ function FinalGuessPhase({ snapshot, clockOffset, send }: PhaseProps) {
     <form
       onSubmit={(event) => {
         event.preventDefault();
-        if (guess.trim()) void send({ type: "guess.final", text: guess.trim() });
+        submitGuess();
       }}
     >
       <Eyebrow>you are caught</Eyebrow>
@@ -1357,7 +1360,7 @@ function FinalGuessPhase({ snapshot, clockOffset, send }: PhaseProps) {
         className="mt-8 min-h-14 w-full border-b border-white/25 bg-transparent font-serif text-3xl text-white outline-none focus-visible:border-[var(--things-amber)]"
       />
       <div className="mt-8">
-        <ActionButton onClick={() => undefined} disabled={!guess.trim()}>
+        <ActionButton onClick={submitGuess} disabled={!guess.trim()}>
           that's it
         </ActionButton>
       </div>
