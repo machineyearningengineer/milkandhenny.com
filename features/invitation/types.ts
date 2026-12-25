@@ -117,8 +117,9 @@ export type InvitationAdminView = {
   replies: InvitationReplyView[];
 };
 
-/** What the wall says between dances until someone changes it. The first six were the boards in 2026. */
+/** What the wall says between dances until someone changes it. Six of them were the boards in 2026. */
 export const WALL_WORDS = [
+  "First and foremost, baddies make me SHY 👉🏾👈🏾",
   "There is so much pain in the world. But not in this room.",
   "My ex said I changed but everything changed when the fire nation attacked.",
   "As a boy I always knew I wanted to grow up and buy shots for the baddies.",
