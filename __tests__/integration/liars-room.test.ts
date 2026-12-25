@@ -1017,16 +1017,19 @@ describe("liars — what death costs you", () => {
    * Deals a fixed five-hander and kills whoever the caller names, so the tests below can start at
    * the interesting moment instead of playing a night to reach it.
    */
-  async function killed(victimIndex: number) {
+  async function killed(
+    victimIndex: number,
+    deal: LiarsRole[] = ["mafia", "doctor", "detective", "villager", "villager"],
+  ) {
     const started = await startLiarsScenario({
       mode: "mafia",
-      names: NAMES.slice(0, 5),
-      deal: ["mafia", "doctor", "detective", "villager", "villager"],
+      names: NAMES.slice(0, deal.length),
+      deal,
     });
     expect(started.error).toBeNull();
     const seats = started.seats;
-    const deal = await view(started.roomId, seats[0]);
-    await runTo(started.roomId, seats, deal.phaseEndsAt + 1);
+    const dealt = await view(started.roomId, seats[0]);
+    await runTo(started.roomId, seats, dealt.phaseEndsAt + 1);
 
     const night = await view(started.roomId, seats[0]);
     await runTo(started.roomId, seats, night.nightOpensAt! + 100);
@@ -1126,6 +1129,103 @@ describe("liars — what death costs you", () => {
     expect(voted.graveyard!.tally).toEqual([
       { playerId: seats[0].playerId, name: seats[0].name, votes: 1 },
     ]);
+  });
+
+  /** Seven at the table and one of them dead, so three more leaving gives the graveyard a ballot. */
+  async function sevenWithOneDead() {
+    const { roomId, seats } = await killed(3, [
+      "mafia",
+      "doctor",
+      "detective",
+      "villager",
+      "villager",
+      "villager",
+      "villager",
+    ]);
+    const toVote = async () => {
+      let snapshot = await view(roomId, seats[0]);
+      for (let step = 0; step < 8 && snapshot.phase !== "vote"; step += 1) {
+        await runTo(roomId, seats, snapshot.phaseEndsAt + 1);
+        snapshot = await view(roomId, seats[0]);
+      }
+      expect(snapshot.phase).toBe("vote");
+      return snapshot;
+    };
+    const dieByLeaving = async () => {
+      for (const seat of seats.splice(4)) await act(roomId, seat, { type: "room.leave" });
+    };
+    return { roomId, seats, toVote, dieByLeaving };
+  }
+
+  it("counts a graveyard vote on the day it was cast and not on later days", async () => {
+    vi.useFakeTimers();
+    vi.setSystemTime(new Date("2026-08-09T04:30:00Z"));
+    const { roomId, seats, toVote, dieByLeaving } = await sevenWithOneDead();
+    const [, target, , ghost] = seats;
+
+    const firstDay = await toVote();
+    await act(roomId, ghost, {
+      type: "graveyard.vote",
+      round: firstDay.round,
+      targetId: target.playerId,
+    });
+    await runTo(roomId, seats, firstDay.phaseEndsAt + 1);
+
+    const secondDay = await toVote();
+    expect(secondDay.round).toBe(firstDay.round + 1);
+    await dieByLeaving();
+    await runTo(roomId, seats, (await view(roomId, seats[0])).phaseEndsAt + 1);
+
+    // Nobody voted today, living or dead, so nobody goes.
+    const verdict = await view(roomId, ghost);
+    expect(verdict.phase).toBe("verdict");
+    expect(verdict.players.find(({ id }) => id === target.playerId)!.alive).toBe(true);
+    expect(verdict.graveyard!.yourVote).toBeNull();
+  });
+
+  it("turns away a graveyard vote that arrives after its day", async () => {
+    vi.useFakeTimers();
+    vi.setSystemTime(new Date("2026-08-09T04:40:00Z"));
+    const { roomId, seats, toVote } = await sevenWithOneDead();
+    const [, target, , ghost] = seats;
+
+    const firstDay = await toVote();
+    await runTo(roomId, seats, firstDay.phaseEndsAt + 1);
+    const secondDay = await toVote();
+    expect(secondDay.round).toBe(firstDay.round + 1);
+
+    const vote = (round: number) =>
+      act(roomId, ghost, { type: "graveyard.vote", round, targetId: target.playerId });
+    expect(await vote(firstDay.round)).toMatchObject({
+      accepted: false,
+      errorCode: "phase_ended",
+    });
+    expect((await view(roomId, ghost)).graveyard!.yourVote).toBeNull();
+    expect((await vote(secondDay.round)).accepted).toBe(true);
+    expect((await view(roomId, ghost)).graveyard!.yourVote).toBe(target.playerId);
+  });
+
+  it("drops a graveyard vote for somebody who has since left", async () => {
+    vi.useFakeTimers();
+    vi.setSystemTime(new Date("2026-08-09T04:45:00Z"));
+    const { roomId, seats, toVote, dieByLeaving } = await sevenWithOneDead();
+    const ghost = seats[3];
+    const leaver = seats[4];
+
+    const day = await toVote();
+    await act(roomId, ghost, {
+      type: "graveyard.vote",
+      round: day.round,
+      targetId: leaver.playerId,
+    });
+    expect((await view(roomId, ghost)).graveyard!.yourVote).toBe(leaver.playerId);
+    await dieByLeaving();
+    expect((await view(roomId, ghost)).graveyard!.yourVote).toBeNull();
+
+    await runTo(roomId, seats, (await view(roomId, seats[0])).phaseEndsAt + 1);
+    const verdict = await view(roomId, ghost);
+    expect(verdict.phase).toBe("verdict");
+    expect(verdict.players.find(({ id }) => id === leaver.playerId)!.deathCause).toBe("left");
   });
 });
 

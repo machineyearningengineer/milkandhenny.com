@@ -601,6 +601,7 @@ function clearRoundState(room: LiarsRoomState) {
     player.nightLocked = false;
     player.vote = null;
     player.voteLocked = false;
+    player.graveyardVote = null;
     player.readyToVote = false;
     player.pointedAt = null;
     player.report = null;
@@ -1034,6 +1035,11 @@ function corroboratedMovement(room: LiarsRoomState) {
 // Day
 // ---------------------------------------------------------------------------
 
+/** A dead player's vote, unless the person it names has since died or left. */
+function graveyardVoteOf(room: LiarsRoomState, { graveyardVote }: PlayerState) {
+  return living(room).some(({ id }) => id === graveyardVote) ? graveyardVote : null;
+}
+
 /**
  * How split the graveyard is right now.
  *
@@ -1042,17 +1048,19 @@ function corroboratedMovement(room: LiarsRoomState) {
  * turn on a shrug.
  */
 function graveyardStanding(room: LiarsRoomState) {
-  const dead = room.players.filter(({ alive }) => !alive);
+  const votes = room.players
+    .filter(({ alive }) => !alive)
+    .map((player) => graveyardVoteOf(room, player));
   const tally = new Map<string, number>();
-  for (const { graveyardVote } of dead) {
-    if (!graveyardVote) continue;
-    tally.set(graveyardVote, (tally.get(graveyardVote) ?? 0) + 1);
+  for (const vote of votes) {
+    if (!vote) continue;
+    tally.set(vote, (tally.get(vote) ?? 0) + 1);
   }
   const best = Math.max(0, ...tally.values());
   const leaders = [...tally].filter(([, count]) => count === best).length;
   return {
     deadlocked: best > 0 && leaders > 1,
-    abstaining: dead.filter(({ graveyardVote }) => graveyardVote === null).length,
+    abstaining: votes.filter((vote) => vote === null).length,
   };
 }
 
@@ -1060,7 +1068,7 @@ function graveyardBallot(room: LiarsRoomState): string | null {
   if (!room.toggles.graveyardVote || room.toggles.liveGodView) return null;
   const dead = room.players.filter(({ alive }) => !alive);
   if (dead.length < liarsGraveyardArmsAt(room.players.length)) return null;
-  return liarsPlurality(dead.map(({ graveyardVote }) => ({ targetId: graveyardVote })));
+  return liarsPlurality(dead.map((player) => ({ targetId: graveyardVoteOf(room, player) })));
 }
 
 /** Everybody level at the top, which is what a tie actually is. */
@@ -1351,7 +1359,7 @@ function snapshot(room: LiarsRoomState, viewerId?: string, now = Date.now()): Li
                 votes: dead.filter(({ graveyardVote }) => graveyardVote === candidate.id).length,
               }))
               .filter(({ votes }) => votes > 0),
-            yourVote: viewer.graveyardVote,
+            yourVote: graveyardVoteOf(room, viewer),
             deadlocked: standing.deadlocked,
             abstaining: standing.abstaining,
             board: room.graveyardBoard,
@@ -2215,6 +2223,8 @@ export async function applyLiarsPlayerAction(
         if (action.type === "graveyard.vote") {
           if (player.alive)
             return reject(view(), "action_unavailable", "The living do not vote here");
+          if (action.round !== room.round)
+            return reject(view(), "phase_ended", "That day has ended");
           player.graveyardVote = action.targetId;
           changed(room);
           return remembered();
