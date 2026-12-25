@@ -11,7 +11,7 @@ const live = (() => {
     if (!dialog.showModal) return;
     dialog.setAttribute("aria-label", "Your phone has motion turned down");
     dialog.style.cssText =
-      "position:fixed;inset:0;margin:auto;width:min(340px,calc(100vw - 40px));height:fit-content;padding:0;border:0;background:none;z-index:999";
+      "position:fixed;inset:0;margin:auto;width:min(340px,calc(100vw - 40px));height:fit-content;padding:0;border:0;outline:0;background:none;z-index:999";
     const box = document.createElement("div");
     box.attachShadow({ mode: "open" }).innerHTML =
       `<style>:host{display:block;box-sizing:border-box;padding:26px 24px 24px;border-radius:14px;background:#120d0a;color:#fff;font:17px/1.45 GeistMonoX,ui-monospace,monospace;text-align:left}p{margin:0 0 20px}button{display:block;box-sizing:border-box;width:100%;min-height:50px;margin:10px 0 0;border:1px solid #fff;border-radius:25px;background:none;color:#fff;font:inherit;cursor:pointer}button:first-of-type{background:#fff;color:#120d0a}button:focus-visible{outline:2px solid #e8b64c;outline-offset:3px}</style>` +
