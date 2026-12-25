@@ -120,7 +120,10 @@ const configIn = async (response: Response | null) =>
     /<script type="application\/json" id="invitation">(.*?)<\/script>/s.exec(
       (await response?.text()) ?? "",
     )?.[1] ?? "null",
-  ) as { design: string; guest?: { name: string; plusOne: string | null } } | null;
+  ) as {
+    design: string;
+    guest?: { name: string; plusOne: string | null; noPlusOne: boolean };
+  } | null;
 
 describeWithDatabase("invitation (postgres)", () => {
   beforeAll(applySchema);
@@ -209,6 +212,28 @@ describeWithDatabase("invitation (postgres)", () => {
     expect(await bring("kemi@example.com")).toEqual({ ok: true, name: "Kemi" });
     expect(await bring("tobi@example.com")).toMatchObject({ ok: false, status: 409 });
     expect((await readAdminView(SLUG)).replies[0].plusOne).toBe("Kemi Ade");
+  });
+
+  it("doesn't let a +1 bring a +1", async () => {
+    await seed();
+    const ada = await signIn();
+    const bring = (ticketId: string, email: string) =>
+      invitePlusOne({ ticketId, name: "Someone", email }, context);
+    const guestOf = async (ticketId: string) =>
+      (await configIn(await invitationDocument(page(`/shiny-shokoto?ticket=${ticketId}`))))?.guest;
+
+    expect(await bring(ada, "Kemi@example.com")).toMatchObject({ ok: true });
+    const kemi = await signIn("kemi@example.com", "Kemi Ade");
+    expect(await guestOf(kemi)).toMatchObject({ noPlusOne: true });
+    const sent = sendEmail.mock.calls.length;
+    expect(await bring(kemi, "tobi@example.com")).toMatchObject({ ok: false, status: 403 });
+    expect(sendEmail.mock.calls).toHaveLength(sent);
+
+    // Being named by someone later takes nothing away from a guest who was already in.
+    const tobi = await signIn("tobi@example.com", "Tobi B");
+    expect(await bring(tobi, "ada@example.com")).toMatchObject({ ok: true });
+    expect(await guestOf(ada)).toMatchObject({ noPlusOne: false, plusOne: "Someone" });
+    expect(await guestOf(tobi)).toMatchObject({ noPlusOne: false });
   });
 
   it("gives the +1 back when their email could not be sent", async () => {

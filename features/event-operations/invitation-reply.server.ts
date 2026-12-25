@@ -15,6 +15,7 @@ import {
 } from "@/features/events/types";
 import { renderPlusOneEmail, renderStandingEmail } from "@/features/invitation/email.server";
 import {
+  cameAsPlusOne,
   markRemoved,
   readApproval,
   removePlusOne,
@@ -336,6 +337,9 @@ export async function invitePlusOne(
   const email = normaliseEmail(input.email);
   if (ticket.email && normaliseEmail(ticket.email) === email) {
     return { ok: false, status: 400, error: "That's you. Who's coming with you?" };
+  }
+  if (await cameAsPlusOne(ticket.id)) {
+    return { ok: false, status: 403, error: "You're somebody's +1, so you can't bring one." };
   }
   const reply = await replyForTicket(ticket.id);
   if (!(await savePlusOne(ticket.id, input.name, email))) {
