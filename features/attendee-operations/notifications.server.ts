@@ -150,11 +150,18 @@ export async function emitDomainEvent(
   return result;
 }
 
-export async function hasActiveAdminNotification(category: string): Promise<boolean> {
+/** With `kind`, only notifications raised by that domain event kind count. */
+export async function hasActiveAdminNotification(
+  category: string,
+  kind?: string,
+): Promise<boolean> {
   const rows = await query<{ id: string }>(
     `select id from admin_notifications
-      where category = $1 and status in ('new','in-progress') limit 1`,
-    [category],
+      where category = $1 and status in ('new','in-progress')
+        and ($2::text is null or source_event_id in
+             (select id from attendee_domain_events where kind = $2))
+      limit 1`,
+    [category, kind ?? null],
   );
   return rows.length > 0;
 }
@@ -162,14 +169,17 @@ export async function hasActiveAdminNotification(category: string): Promise<bool
 export async function resolveAdminNotificationsByCategory(
   category: string,
   reason: string,
+  kinds?: string[],
 ): Promise<number> {
   return transaction(async (client) => {
     const rows = await client.query<{ id: string; case_id: string | null }>(
       `update admin_notifications
           set status = 'resolved',updated_at = now(),resolved_at = now()
         where category = $1 and status in ('new','in-progress')
+          and ($2::text[] is null or source_event_id in
+               (select id from attendee_domain_events where kind = any($2)))
       returning id,case_id`,
-      [category],
+      [category, kinds ?? null],
     );
     const caseIds = rows.rows.flatMap((row) => (row.case_id ? [row.case_id] : []));
     if (caseIds.length > 0) {

@@ -145,12 +145,25 @@ an object audit or explicit reprocess is needed for that case.
 
 Two paths run reconciliation:
 
-1. **The worker's independent repair timer** (`MEDIA_RECONCILE_INTERVAL_MS`,
-   default 15 min). It runs independently of job claims and rechecks expired
-   processing leases.
-2. **The web scheduler's daily maintenance run**, under a Postgres lease.
-   This is the backstop for the case the worker sweep cannot cover: the worker
-   itself being down.
+1. **The worker's independent repair timer.** With Postgres jobs and
+   `TRANSFER_CATALOGUE_STORE=postgres` it requeues failed and stranded files every
+   15 minutes. Setting `MEDIA_RECONCILE_INTERVAL_MS` above `0` changes that interval, and
+   also cancels obsolete jobs and stages cleanup of abandoned outputs on each pass. That
+   cleanup deletes stored previews, so it stays off when the setting is unset or `0`; the
+   requeue still runs every 15 minutes. Expired leases are recovered when the worker next
+   claims work.
+2. **The web scheduler's daily maintenance run**, under a Postgres lease. It runs
+   the same requeue sweep as a backstop for when the worker's timer is failing.
+   `POST /api/cron/process-transfer-media` runs it on demand.
+
+When a job uses its last attempt, its file is marked `failed` in the same transaction, so
+viewers stop waiting for it. The sweep can then give the file a new job, up to three times.
+
+If jobs fail quickly, a small batch runs out of automatic retries, and raises an alert, in
+about an hour. If jobs hang until they time out, that can take about 12 hours. An outage
+longer than about an hour can therefore use up every automatic retry. Once the cause is
+fixed, requeue those files with `mode: "retry-dead"` on
+`POST /api/admin/transfers/process-media`.
 
 The sweep skips terminal failures, including `raw_preview_unavailable`. It does not repeatedly
 download and decode files that cannot produce a preview.
@@ -165,7 +178,7 @@ download and decode files that cannot produce a preview.
 | `MEDIA_WORKER_JOB_TIMEOUT_MS`        | `600000` | worker     | per-job ceiling                                 |
 | `MEDIA_WORKER_ERROR_BACKOFF_MS`      | `15000`  | worker     | pause after a claim error                       |
 | `MEDIA_WORKER_HEARTBEAT_INTERVAL_MS` | `300000` | worker     | liveness write interval; minimum 30 seconds     |
-| `MEDIA_RECONCILE_INTERVAL_MS`        | `900000` | worker     | periodic sweep for stranded files; `0` disables |
+| `MEDIA_RECONCILE_INTERVAL_MS`        | `900000` | worker     | sweep interval; above `0` also turns on cleanup |
 | `MEDIA_INLINE_PROCESSING_TIMEOUT_MS` | `120000` | web        | ceiling for work the request path still does    |
 | `DATABASE_URL`                       | —        | both       | scoped Postgres connection for queue and state  |
 | `TRANSFER_UPLOAD_URL_TTL_SECONDS`    | `21600`  | web        | how long a batch has to finish uploading        |
@@ -179,9 +192,14 @@ Health and queue depth appear in the admin dashboard and in
   Nothing for two configured intervals means it is down or wedged.
 - **growing queue depth** — arrivals outpacing the worker; raise
   `MEDIA_WORKER_CONCURRENCY` or add a replica.
-- **repeated retry exhaustion** — something is failing that is not terminal.
+- **repeated retry exhaustion** — something is failing that is not terminal. Only files that
+  are still live and have no automatic retry left are counted.
 - **a reconcile sweep that keeps finding work** — files are being stranded
   faster than they are processed, which usually means the worker is flapping.
+
+The web scheduler raises the first three as admin alerts. Each kind of problem has its own alert, so an
+open permanent failure does not hide a worker that has stopped. An alert closes when a later
+check finds that problem gone.
 
 The worker claims from the leased Postgres media queue. Shutdown stops intake and interrupts the
 scoped worker fibers. A job interrupted after claim remains recoverable through its processing

@@ -11,7 +11,7 @@ type MediaWorkerQueueHealthSnapshot = {
   permanentFailures: number;
   backlogAgeMs: number | null;
   oldestPendingAt?: string | null;
-  oldestPermanentFailureAt?: string | null;
+  latestPermanentFailureAt?: string | null;
 };
 
 type MediaWorkerOperationalIssue = {
@@ -51,22 +51,14 @@ function minutes(ms: number): number {
   return Math.max(1, Math.round(ms / 60_000));
 }
 
-function mediaWorkerOperationalIssue(input: {
+type MediaWorkerHealthInput = {
   now: Date;
   worker: MediaWorkerHealthSnapshot;
   queue: MediaWorkerQueueHealthSnapshot;
-}): MediaWorkerOperationalIssue | null {
-  if (!input.queue.enabled) return null;
+};
 
-  if (input.queue.permanentFailures > 0) {
-    return {
-      code: "permanent-failure",
-      severity: "critical",
-      incidentKey: input.queue.oldestPermanentFailureAt ?? String(input.queue.permanentFailures),
-      body: `${input.queue.permanentFailures} media job${input.queue.permanentFailures === 1 ? " has" : "s have"} exhausted automatic retries.`,
-    };
-  }
-
+/** A stale heartbeat explains a stuck queue, so only one of the two is reported. */
+function workerInterruption(input: MediaWorkerHealthInput): MediaWorkerOperationalIssue | null {
   const heartbeatAt = input.worker.lastHeartbeatAt
     ? Date.parse(input.worker.lastHeartbeatAt)
     : Number.NaN;
@@ -105,11 +97,30 @@ function mediaWorkerOperationalIssue(input: {
   return null;
 }
 
+/** Worker liveness comes first; permanent failures are independent and never hide it. */
+function mediaWorkerOperationalIssues(
+  input: MediaWorkerHealthInput,
+): MediaWorkerOperationalIssue[] {
+  if (!input.queue.enabled) return [];
+
+  const interruption = workerInterruption(input);
+  const issues = interruption ? [interruption] : [];
+  if (input.queue.permanentFailures > 0) {
+    issues.push({
+      code: "permanent-failure",
+      severity: "critical",
+      incidentKey: input.queue.latestPermanentFailureAt ?? String(input.queue.permanentFailures),
+      body: `${input.queue.permanentFailures} media job${input.queue.permanentFailures === 1 ? " has" : "s have"} exhausted automatic retries.`,
+    });
+  }
+  return issues;
+}
+
 export {
   MEDIA_WORKER_BACKLOG_AFTER_MS,
   MEDIA_WORKER_STALE_AFTER_MS,
   mediaWorkerErrorIsActive,
-  mediaWorkerOperationalIssue,
+  mediaWorkerOperationalIssues,
   summarizeMediaWorkerError,
 };
 export type {

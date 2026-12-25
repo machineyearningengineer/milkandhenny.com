@@ -152,4 +152,6 @@ Socket input is bounded by message size, message rate, wake frequency, per-room 
 Bring the worker up before switching the web service to `hybrid` — the reverse order queues jobs nobody drains. Full cutover and rollback order is in [media-worker.md](./media-worker.md#cutover).
 
 The worker claims leased Postgres media jobs. It writes a heartbeat every five minutes and runs
-a reconciliation sweep every 15 minutes to recover work stranded by an interrupted process.
+a sweep every 15 minutes that requeues failed or stranded files. It cancels
+obsolete jobs and clears abandoned outputs only when `MEDIA_RECONCILE_INTERVAL_MS` is set above
+`0`. The daily maintenance run repeats the requeue as a backstop.
