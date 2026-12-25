@@ -484,9 +484,14 @@ export async function releaseGamePoolAssignmentState(input: { token: string; cli
   if (!runId) return { ok: true as const, runId: null };
   const receipt = await readStoredReceipt(runId, clientId);
   if (receipt) await leavePoolRoom(receipt.assignment);
-  await withGamePoolAllocation(runId, async (client) => {
-    await leaveExistingAssignment(client, runId, clientId);
-  });
+  // The player has already left the room, so the queue sets no time limit on freeing their seat.
+  await withGamePoolAllocation(
+    runId,
+    async (client) => {
+      await leaveExistingAssignment(client, runId, clientId);
+    },
+    null,
+  );
   await clearAssignmentReceipts([{ runId, clientId }]);
   return { ok: true as const, runId };
 }

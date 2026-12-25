@@ -595,18 +595,72 @@ export async function listGamePoolRoomRows(runId: string) {
   );
 }
 
-export function withGamePoolAllocation<T>(runId: string, use: (client: PoolClient) => Promise<T>) {
-  return transaction(async (client) => {
-    const attempted = await client.query<{ acquired: boolean }>(
-      "select pg_try_advisory_xact_lock(hashtext($1)) as acquired",
-      [`game-pool:${runId}`],
-    );
-    if (!attempted.rows[0]?.acquired) {
-      recordGamePoolAllocationContention();
-      await client.query("select pg_advisory_xact_lock(hashtext($1))", [`game-pool:${runId}`]);
-    }
-    return use(client);
+// Nitro emits separate server and SSR bundles, so the queue has to live on the process.
+const allocationGlobal = globalThis as typeof globalThis & {
+  __mahGamePoolAllocationTails?: Map<string, Promise<void>>;
+};
+const allocationTails = (allocationGlobal.__mahGamePoolAllocationTails ??= new Map());
+
+/** Limits the wait for a turn only. A slow join after it can still finish once the page gave up. */
+const JOIN_MAX_WAIT_MS = 5_000;
+
+async function waitForAllocationTurn(previous: Promise<void>, maxWaitMs: number) {
+  let timer: NodeJS.Timeout | undefined;
+  try {
+    await Promise.race([
+      previous,
+      new Promise<never>((_, reject) => {
+        timer = setTimeout(
+          () => reject(new Error("Lots of people are joining right now. Try again.")),
+          maxWaitMs,
+        );
+      }),
+    ]);
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+/**
+ * Runs one allocation per run at a time, in the order they arrive. The database lock still orders
+ * allocations between processes.
+ */
+export async function withGamePoolAllocation<T>(
+  runId: string,
+  use: (client: PoolClient) => Promise<T>,
+  maxWaitMs: number | null = JOIN_MAX_WAIT_MS,
+): Promise<T> {
+  const previous = allocationTails.get(runId);
+  let release!: () => void;
+  const turn = new Promise<void>((resolve) => {
+    release = resolve;
   });
+  // A caller that gives up releases its own turn, but the tail still waits for those ahead of it.
+  const tail = previous ? previous.then(() => turn) : turn;
+  allocationTails.set(runId, tail);
+  void tail.then(() => {
+    if (allocationTails.get(runId) === tail) allocationTails.delete(runId);
+  });
+  try {
+    if (previous) {
+      recordGamePoolAllocationContention();
+      if (maxWaitMs === null) await previous;
+      else await waitForAllocationTurn(previous, maxWaitMs);
+    }
+    return await transaction(async (client) => {
+      const attempted = await client.query<{ acquired: boolean }>(
+        "select pg_try_advisory_xact_lock(hashtext($1)) as acquired",
+        [`game-pool:${runId}`],
+      );
+      if (!attempted.rows[0]?.acquired) {
+        if (!previous) recordGamePoolAllocationContention();
+        await client.query("select pg_advisory_xact_lock(hashtext($1))", [`game-pool:${runId}`]);
+      }
+      return use(client);
+    });
+  } finally {
+    release();
+  }
 }
 
 export function createGamePoolAssignmentId() {
