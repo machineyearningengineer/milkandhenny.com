@@ -27,9 +27,11 @@ import {
   previewCommunicationStage,
   sendCommunicationStageNow,
 } from "@/features/communications/communication-plans.server";
+import { revealEmailLedgerRecipient } from "@/features/email-operations/email-operations.server";
 import { handleStripeWebhookEvent } from "@/features/event-operations/stripe-webhook.server";
 import { normaliseEventInput } from "@/features/events/events.server";
 import { putEvent } from "@/features/events/store.server";
+import { hashEmailRecipient } from "@/lib/platform/email-outbox.server";
 import { homepageTakeover, invitationDocument } from "@/features/invitation/document.server";
 import {
   closeWall,
@@ -392,6 +394,11 @@ describeWithDatabase("invitation (postgres)", () => {
         [`invitation:waiting:${id}`],
       );
       expect((await readAdminView(SLUG)).requests[0].emailFailed).toBe(true);
+      const [bounced] = await query<{ id: string }>(
+        `update email_outbox set recipient_hash = $1, context = $2::jsonb returning id`,
+        [hashEmailRecipient("ada@example.com"), JSON.stringify({ eventSlug: SLUG })],
+      );
+      expect(await revealEmailLedgerRecipient(bounced.id)).toBe("ada@example.com");
 
       expect(await fix("ada@")).toMatchObject({ ok: false, status: 400 });
       expect(await fix("ada@example.com")).toMatchObject({ ok: false, status: 409 });
