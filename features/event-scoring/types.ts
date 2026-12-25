@@ -553,19 +553,6 @@ export function canAutomaticallyMergeIdentity(kinds: readonly IdentityEvidenceKi
   return kinds.length > 0 && kinds.every((kind) => identityEvidenceStrength(kind) === "strong");
 }
 
-export type ClientCommandState = "pending" | "accepted" | "held" | "rejected";
-export type ClientCommand = { id: string; state: ClientCommandState; localSequence: number };
-
-/** Server revisions win. A rejected command never overwrites a confirmed balance. */
-export function reconcileCommands(
-  commands: readonly ClientCommand[],
-  acknowledged: ReadonlyMap<string, ClientCommandState>,
-): ClientCommand[] {
-  return [...commands]
-    .map((command) => ({ ...command, state: acknowledged.get(command.id) ?? command.state }))
-    .sort((left, right) => left.localSequence - right.localSequence);
-}
-
 export function shouldNotifyScoreChange(
   source: ScoreSourceType,
   activeGameplay: boolean,
