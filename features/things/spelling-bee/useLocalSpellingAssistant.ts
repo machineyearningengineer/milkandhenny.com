@@ -133,6 +133,8 @@ export function useLocalSpellingAssistant() {
   const listeningRef = useRef(false);
   const audioContextRef = useRef<AudioContext | null>(null);
   const levelFrameRef = useRef<number | null>(null);
+  // Bumped by every stop, so a start still waiting on the permission prompt can tell it is stale.
+  const sessionRef = useRef(0);
 
   const stopLevelMonitor = useCallback(() => {
     if (levelFrameRef.current !== null) cancelAnimationFrame(levelFrameRef.current);
@@ -170,6 +172,7 @@ export function useLocalSpellingAssistant() {
         levelFrameRef.current = requestAnimationFrame(readLevel);
       };
       await context.resume();
+      if (audioContextRef.current !== context) return;
       levelFrameRef.current = requestAnimationFrame(readLevel);
     },
     [stopLevelMonitor],
@@ -180,6 +183,7 @@ export function useLocalSpellingAssistant() {
   }, []);
 
   const stop = useCallback(() => {
+    sessionRef.current += 1;
     listeningRef.current = false;
     if (recorderRef.current?.state === "recording") recorderRef.current.stop();
     recorderRef.current = null;
@@ -334,6 +338,7 @@ export function useLocalSpellingAssistant() {
     async (target: string) => {
       const Constructor = recognitionConstructor();
       if (!Constructor) return;
+      const session = sessionRef.current;
       targetRef.current = target;
       transcriptRef.current = "";
       browserFinalRef.current = "";
@@ -343,9 +348,16 @@ export function useLocalSpellingAssistant() {
           audio: AUDIO_CONSTRAINTS,
           video: false,
         });
+        if (sessionRef.current !== session) {
+          stream.getTracks().forEach((track) => track.stop());
+          return;
+        }
         streamRef.current = stream;
         await startLevelMonitor(stream);
+        if (sessionRef.current !== session) return;
       } catch {
+        if (sessionRef.current !== session) return;
+        stop();
         setStatus("error");
         setMessage("Microphone access is blocked. Allow it in your browser, then try again.");
         return;
@@ -415,12 +427,13 @@ export function useLocalSpellingAssistant() {
       setStatus("listening");
       setMessage("Listening and following the spelling…");
     },
-    [startLevelMonitor, stopLevelMonitor],
+    [startLevelMonitor, stop, stopLevelMonitor],
   );
 
   const startWhisper = useCallback(
     async (target: string) => {
       if (!workerRef.current) return;
+      const session = sessionRef.current;
       targetRef.current = target;
       transcriptRef.current = "";
       setMatch({ letters: "", matchedCount: 0, complete: false, mismatchAt: null });
@@ -429,8 +442,13 @@ export function useLocalSpellingAssistant() {
           audio: AUDIO_CONSTRAINTS,
           video: false,
         });
+        if (sessionRef.current !== session) {
+          stream.getTracks().forEach((track) => track.stop());
+          return;
+        }
         streamRef.current = stream;
         await startLevelMonitor(stream);
+        if (sessionRef.current !== session) return;
         const mimeType = supportedMimeType();
         const recorder = new MediaRecorder(stream, mimeType ? { mimeType } : undefined);
         recorderRef.current = recorder;
@@ -448,11 +466,13 @@ export function useLocalSpellingAssistant() {
         setStatus("listening");
         setMessage("Listening and following the spelling…");
       } catch {
+        if (sessionRef.current !== session) return;
+        stop();
         setStatus("error");
         setMessage("Microphone access is needed for live spelling assistance.");
       }
     },
-    [startLevelMonitor],
+    [startLevelMonitor, stop],
   );
 
   const start = useCallback(
