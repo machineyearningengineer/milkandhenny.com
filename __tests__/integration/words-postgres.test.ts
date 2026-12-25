@@ -11,12 +11,19 @@ import {
 } from "@/features/words/store.server";
 import { WordRevisionConflictError } from "@/features/words/word-postgres.server";
 import { runWordMediaReconcileBatch } from "@/features/words/media-reconcile.server";
+import {
+  cleanupOrphanWordMediaFolders,
+  scanOrphanWordMediaFolders,
+} from "@/features/words/media-maintenance";
 import { runWordMediaDeletionBatch } from "@/features/words/media-deletions.server";
 import {
   r2ObjectStorageProvider,
   withObjectStorageProvider,
 } from "@/lib/platform/object-storage-provider-context.server";
-import { currentOperationSignal } from "@/lib/platform/operation-context.server";
+import {
+  currentOperationSignal,
+  withOperationSignal,
+} from "@/lib/platform/operation-context.server";
 import { query } from "@/lib/platform/postgres.server";
 import { createObjectBuckets } from "../helpers/object-buckets";
 import { applySchema, closeDatabase, describeWithDatabase } from "../helpers/postgres";
@@ -353,5 +360,179 @@ describeWithDatabase("Postgres words", () => {
       release();
       await batch;
     }
+  });
+
+  it("keeps images that are still waiting to follow a visibility change", async () => {
+    const keys = ["a", "b", "c"].map((name) => `words/media/waiting-word/${name}.webp`);
+    const storage = createObjectBuckets({ private: keys });
+    const { copyObject } = storage.provider;
+    storage.provider.copyObject = async () => {
+      throw new Error("Storage unavailable");
+    };
+    await createWord({ slug: "waiting-word", title: "Waiting", markdown: "Body" });
+    await storage.run(() => updateWord("waiting-word", { visibility: "public" }));
+    expect((await getWordMeta("waiting-word"))?.mediaScopeDirty).toBe(true);
+
+    await expect(storage.run(() => cleanupOrphanWordMediaFolders())).rejects.toThrow(
+      "Storage unavailable",
+    );
+    expect(storage.keys("private")).toEqual(keys);
+    expect((await storage.run(() => scanOrphanWordMediaFolders())).orphanFolders).toBe(0);
+
+    storage.provider.copyObject = copyObject;
+    await storage.run(() => runWordMediaReconcileBatch());
+    expect(storage.keys("public")).toEqual(keys);
+    expect(storage.keys("private")).toEqual([]);
+  });
+
+  it("checks each word again before deleting its folder", async () => {
+    const late = "words/media/late-word/photo.webp";
+    const storage = createObjectBuckets({
+      private: ["words/media/gone/1.webp", "words/media/gone/2.webp", late],
+    });
+    const { deleteObjects } = storage.provider;
+    storage.provider.deleteObjects = async (keys, options) => {
+      // Created after the scan, while an earlier folder is being cleaned up.
+      if (keys.some((key) => key.includes("/gone/")))
+        await createWord({ slug: "late-word", title: "Late", markdown: "Body" });
+      return deleteObjects(keys, options);
+    };
+
+    const result = await storage.run(() => cleanupOrphanWordMediaFolders());
+    expect(storage.keys("private")).toEqual([late]);
+    expect(result).toMatchObject({ targetFolders: 2, deletedFolders: 1, deletedObjects: 2 });
+  });
+
+  it("removes a stray copy only when the word has the file in the right place", async () => {
+    const file = (slug: string, name: string) => `words/media/${slug}/${name}.webp`;
+    await createWord({ slug: "open", title: "Open", markdown: "Body", visibility: "public" });
+    await createWord({ slug: "closed", title: "Closed", markdown: "Body" });
+    const storage = createObjectBuckets({
+      public: [file("open", "both"), file("closed", "both"), file("closed", "only")],
+      private: [file("open", "both"), file("open", "only"), file("closed", "both")],
+    });
+
+    const result = await storage.run(() => cleanupOrphanWordMediaFolders());
+    expect(storage.keys("public")).toEqual([file("open", "both")]);
+    expect(storage.keys("private")).toEqual([
+      file("closed", "both"),
+      file("closed", "only"),
+      file("open", "only"),
+    ]);
+    expect(result).toMatchObject({ deletedFolders: 2, deletedObjects: 3, deletedBytes: 3 });
+  });
+
+  it("cleans the remaining folders when one fails, and still reports the failure", async () => {
+    const storage = createObjectBuckets({
+      private: ["words/media/stuck/1.webp", "words/media/stuck/2.webp", "words/media/gone/1.webp"],
+    });
+    const { deleteObjects } = storage.provider;
+    storage.provider.deleteObjects = async (keys, options) => {
+      if (keys.some((key) => key.includes("/stuck/"))) throw new Error("Storage unavailable");
+      return deleteObjects(keys, options);
+    };
+
+    await expect(storage.run(() => cleanupOrphanWordMediaFolders())).rejects.toThrow(
+      "Storage unavailable",
+    );
+    expect(storage.keys("private")).toEqual([
+      "words/media/stuck/1.webp",
+      "words/media/stuck/2.webp",
+    ]);
+  });
+
+  it.each(["public", "private"] as const)(
+    "finishes a waiting move to %s during clean-up",
+    async (visibility) => {
+      const before = visibility === "public" ? "private" : "public";
+      const storage = createObjectBuckets({ [before]: [photo("moving")] });
+      await createWord({ slug: "moving", title: "Moving", markdown: "Body", visibility: before });
+      await updateWord("moving", { visibility });
+
+      await storage.run(() => cleanupOrphanWordMediaFolders());
+      expect(storage.keys(visibility)).toEqual([photo("moving")]);
+      expect(storage.keys(before)).toEqual([]);
+      expect((await getWordMeta("moving"))?.mediaScopeDirty).toBe(false);
+    },
+  );
+
+  it("cleans up the other files in a folder when one cannot be copied", async () => {
+    await createWord({ slug: "closed", title: "Closed", markdown: "Body" });
+    const [failing, copied, missing] = ["a", "b", "c"].map((name) => photo("closed", name));
+    const storage = createObjectBuckets({ public: [failing, copied, missing], private: [copied] });
+    const { copyObject } = storage.provider;
+    storage.provider.copyObject = async (source, destination, scopes) => {
+      if (source === failing) throw new Error("Storage unavailable");
+      return copyObject(source, destination, scopes);
+    };
+
+    await expect(storage.run(() => cleanupOrphanWordMediaFolders())).rejects.toThrow(
+      "Storage unavailable",
+    );
+    expect(storage.keys("public")).toEqual([failing]);
+    expect(storage.keys("private")).toEqual([copied, missing]);
+  });
+
+  it("makes a save wait until clean-up has finished with the word", async () => {
+    await createWord({ slug: "open", title: "Open", markdown: "Body", visibility: "public" });
+    const storage = createObjectBuckets({ public: [photo("open")], private: [photo("open")] });
+    const deletes = pauseCalls(storage, "deleteObjects", "/open/");
+    const cleaning = storage.run(() => cleanupOrphanWordMediaFolders());
+    await vi.waitFor(() => expect(deletes.started()).toBe(1));
+
+    let saved = false;
+    const saving = updateWord("open", { title: "Edited" }).then((word) => {
+      saved = true;
+      return word;
+    });
+    await new Promise((resolve) => setTimeout(resolve, 400));
+    const savedEarly = saved;
+    deletes.release();
+    await cleaning;
+    expect(savedEarly).toBe(false);
+    expect((await saving)?.meta.title).toBe("Edited");
+  });
+
+  it("stops deleting when the database connection drops", { timeout: 20_000 }, async () => {
+    await createWord({ slug: "open", title: "Open", markdown: "Body", visibility: "public" });
+    const storage = createObjectBuckets({ public: [photo("open")], private: [photo("open")] });
+    const other = { ...storage.provider };
+    const deletes = pauseCalls(storage, "deleteObjects", "/open/");
+    const cleaning = storage
+      .run(() => cleanupOrphanWordMediaFolders())
+      .then(
+        () => "finished",
+        () => "failed",
+      );
+    await vi.waitFor(() => expect(deletes.started()).toBe(1));
+    const dropped = await query(
+      `select pg_terminate_backend(pid) from pg_stat_activity
+        where datname = current_database() and state = 'idle in transaction'`,
+    );
+    expect(dropped).toHaveLength(1);
+
+    // The lock is free again, so the word can move while the old delete is still waiting.
+    await withObjectStorageProvider(other, async () => {
+      await updateWord("open", { visibility: "private" });
+      await runWordMediaReconcileBatch();
+    });
+    deletes.release();
+    expect(await cleaning).toBe("failed");
+    expect(storage.keys("private")).toEqual([photo("open")]);
+  });
+
+  it("starts nothing new once clean-up is cancelled", async () => {
+    const storage = createObjectBuckets({ private: [photo("gone-1"), photo("gone-2")] });
+    const { deleteObjects } = storage.provider;
+    const cancel = new AbortController();
+    const deletes = vi.fn(async (keys: string[], options: Parameters<typeof deleteObjects>[1]) => {
+      cancel.abort(new Error("Cancelled"));
+      return deleteObjects(keys, options);
+    });
+    storage.provider.deleteObjects = deletes;
+    await expect(
+      withOperationSignal(cancel.signal, () => storage.run(cleanupOrphanWordMediaFolders)),
+    ).rejects.toThrow("Cancelled");
+    expect(deletes).toHaveBeenCalledTimes(1);
   });
 });

@@ -17,7 +17,9 @@ import {
   readPostgresWord,
   readPostgresWordMeta,
   savePostgresWord,
+  withLockedPostgresWord,
 } from "./word-postgres.server";
+import { withTimeLimit } from "@/lib/platform/operation-context.server";
 import { WORD_INDEX_KEY, wordContentKey, wordMetaKey } from "./config.server";
 import { deleteAllShareLinksForSlug } from "./share.server";
 import {
@@ -106,6 +108,16 @@ async function withWordMutationLock<T>(slug: string, use: () => Promise<T>): Pro
   } finally {
     await redis.eval(RELEASE_WORD_LOCK_SCRIPT, [key], [owner]);
   }
+}
+
+async function withLockedWord<T>(
+  slug: string,
+  use: (word: NoteMeta | null) => Promise<T>,
+): Promise<T> {
+  if (process.env.WORD_STORE === "postgres") return withLockedPostgresWord(slug, use);
+  return withWordMutationLock(slug, () =>
+    withTimeLimit(WORD_MUTATION_LOCK_TTL_MS, async () => use(await getWordMeta(slug))),
+  );
 }
 
 type ListWordOptions = {
@@ -847,6 +859,7 @@ export async function inspectWordPersistence(repairIndex = false) {
 export {
   isValidWordSlug,
   storageScopeForVisibility,
+  withLockedWord,
   getWordMeta,
   getWord,
   createWord,
