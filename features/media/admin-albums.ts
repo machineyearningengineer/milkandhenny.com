@@ -568,7 +568,8 @@ async function storeAlbumObjects(objects: ProcessedAlbumUpload["objects"]): Prom
       failure ??= { error };
     }
   });
-  // Every started write has settled, so none can land after the album lock is released.
+  // Every started write has settled here before the album lock is released. After an abort, one
+  // that R2 had already received can still land late.
   if (failure) throw failure.error;
 }
 

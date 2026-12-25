@@ -5,7 +5,9 @@ import {
   deleteAlbumPhotos,
   finalizeAlbumUploads,
   prepareAlbumUploads,
+  updateAlbumMetadata,
 } from "@/features/media/admin-albums";
+import { runAlbumObjectDeletionBatch } from "@/features/media/album-object-deletions.server";
 import { readPostgresAlbum, writePostgresAlbum } from "@/features/media/album-postgres.server";
 import type { Album } from "@/features/media/albums";
 import {
@@ -13,6 +15,10 @@ import {
   withObjectStorageProvider,
   type ObjectStorageProvider,
 } from "@/lib/platform/object-storage-provider-context.server";
+import {
+  currentOperationSignal,
+  withOperationSignal,
+} from "@/lib/platform/operation-context.server";
 import { query } from "@/lib/platform/postgres.server";
 import { applySchema, closeDatabase, describeWithDatabase } from "../helpers/postgres";
 
@@ -44,11 +50,33 @@ function memoryObjects(overrides: Partial<ObjectStorageProvider> = {}) {
     uploadBuffer: async (key, body) => {
       objects.set(key, Buffer.from(body));
     },
+    deleteObject: async (key) => {
+      objects.delete(key);
+    },
     deleteObjects: async (keys) => keys.filter((key) => objects.delete(key)).length,
     presignPutUrl: async (key) => `https://storage.example/${key}`,
     ...overrides,
   };
   return { objects, provider };
+}
+
+/** Holds every object write until `release`, or until its signal aborts, as the R2 client does. */
+function stallWrites(provider: ObjectStorageProvider) {
+  const store = provider.uploadBuffer;
+  let release = () => {};
+  const released = new Promise<void>((resolve) => (release = resolve));
+  let started = 0;
+  provider.uploadBuffer = async (...args) => {
+    started += 1;
+    const signal = currentOperationSignal();
+    signal?.throwIfAborted();
+    await new Promise<void>((resolve, reject) => {
+      void released.then(resolve);
+      signal?.addEventListener("abort", () => reject(signal.reason), { once: true });
+    });
+    await store(...args);
+  };
+  return { release: () => release(), started: () => started };
 }
 
 async function solid(red: number, green = 60, blue = 60): Promise<Buffer> {
@@ -154,7 +182,7 @@ describeWithDatabase("Album upload groups", () => {
     expect((await readPostgresAlbum(slug))?.photos).toHaveLength(1);
   });
 
-  it("keeps both photos when two uploads claim the same name at once", async () => {
+  it("adds one photo and keeps the other upload when two claim the same name at once", async () => {
     const { objects, provider } = memoryObjects();
     const store = provider.uploadBuffer;
     provider.uploadBuffer = async (...args) => {
@@ -213,8 +241,106 @@ describeWithDatabase("Album upload groups", () => {
         { name: "photo-1.jpg", size: 100, type: "image/jpeg" },
       ]);
       expect(prepared!.photoId).toBe("photo-1-2");
+
+      objects.set(prepared!.uploadKey, await solid(200));
+      await finalizeAlbumUploads(slug, [prepared!]);
+      const saved = [...objects.keys()].filter((key) => key.includes("/photo-1-2"));
+      expect(await runAlbumObjectDeletionBatch("upload-groups-test")).toMatchObject({ retried: 0 });
+      expect([...objects.keys()].sort()).toEqual(saved.sort());
+      expect(saved).toContain(`albums/${slug}/original/photo-1-2.jpg`);
     });
   });
+
+  it(
+    "stops storing when the album lock is lost, so a newer photo is not overwritten",
+    { timeout: 20_000 },
+    async () => {
+      const { objects, provider } = memoryObjects();
+      const stalled = { ...provider };
+      const writes = stallWrites(stalled);
+      const files = [upload("IMG_0001", "tab-one"), upload("IMG_0001", "tab-two")];
+      objects.set(files[0]!.uploadKey, await solid(40));
+      objects.set(files[1]!.uploadKey, await solid(220));
+
+      const first = withObjectStorageProvider(stalled, () =>
+        finalizeAlbumUploads(slug, [files[0]!]),
+      ).then(
+        () => "saved",
+        () => "failed",
+      );
+      await vi.waitFor(() => expect(writes.started()).toBeGreaterThan(0), 10_000);
+      const dropped = await query(
+        `select pg_terminate_backend(pid) from pg_stat_activity
+        where datname = current_database() and state = 'idle in transaction'`,
+      );
+      expect(dropped).toHaveLength(1);
+      await withObjectStorageProvider(provider, () => finalizeAlbumUploads(slug, [files[1]!]));
+      writes.release();
+
+      expect(await first).toBe("failed");
+      const original = objects.get(`albums/${slug}/original/IMG_0001.jpg`)!;
+      expect(Math.abs((await redOf(original)) - 220)).toBeLessThan(3);
+      expect((await readPostgresAlbum(slug))?.photos).toHaveLength(1);
+      expect(objects.has(files[0]!.uploadKey)).toBe(true);
+    },
+  );
+
+  it(
+    "frees the album when storage stalls, and adds the photo on retry",
+    { timeout: 20_000 },
+    async () => {
+      const { objects, provider } = memoryObjects();
+      const stalled = { ...provider };
+      const writes = stallWrites(stalled);
+      const file = upload("photo-1");
+      objects.set(file.uploadKey, await solid(90));
+      const realTimeout = AbortSignal.timeout.bind(AbortSignal);
+      const timeout = vi
+        .spyOn(AbortSignal, "timeout")
+        .mockImplementation((ms) => realTimeout(ms === 60_000 ? 500 : ms));
+      const saving = withObjectStorageProvider(stalled, () =>
+        finalizeAlbumUploads(slug, [file]),
+      ).then(
+        () => "saved",
+        () => "failed",
+      );
+      try {
+        await vi.waitFor(() => expect(writes.started()).toBeGreaterThan(0), 10_000);
+        await updateAlbumMetadata(slug, { title: "Edited meanwhile" });
+        expect(await saving).toBe("failed");
+      } finally {
+        timeout.mockRestore();
+        writes.release();
+        await saving;
+      }
+      expect(objects.has(file.uploadKey)).toBe(true);
+      await withObjectStorageProvider(provider, () => finalizeAlbumUploads(slug, [file]));
+      const saved = await readPostgresAlbum(slug);
+      expect(saved?.title).toBe("Edited meanwhile");
+      expect(saved?.photos.map((photo) => photo.id)).toEqual(["photo-1"]);
+    },
+  );
+
+  it(
+    "stops storing when the request is cancelled and keeps the upload",
+    { timeout: 20_000 },
+    async () => {
+      const { objects, provider } = memoryObjects();
+      const writes = stallWrites(provider);
+      const file = upload("photo-1");
+      objects.set(file.uploadKey, await solid(90));
+      const request = new AbortController();
+      const saving = withOperationSignal(request.signal, () =>
+        withObjectStorageProvider(provider, () => finalizeAlbumUploads(slug, [file])),
+      );
+      const outcome = expect(saving).rejects.toThrow("tab closed");
+      await vi.waitFor(() => expect(writes.started()).toBeGreaterThan(0), 10_000);
+      request.abort(new Error("tab closed"));
+      await outcome;
+      expect(objects.has(file.uploadKey)).toBe(true);
+      expect((await readPostgresAlbum(slug))?.photos).toEqual([]);
+    },
+  );
 
   it("stores an upright, high-quality original with full colour detail and no metadata", async () => {
     const width = 160;

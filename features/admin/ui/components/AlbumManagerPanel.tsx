@@ -154,6 +154,7 @@ export function AlbumManagerPanel({
       try {
         const next = await queryClient.fetchQuery({ ...adminAlbumsQuery, staleTime: 0 });
         if (keepSlug && next.some((album) => album.slug === keepSlug)) setSelectedSlug(keepSlug);
+        return next;
       } catch (caught) {
         setError(caught instanceof Error ? caught.message : "Failed to load albums");
       }
@@ -475,7 +476,10 @@ export function AlbumManagerPanel({
       } catch (caught) {
         const reason = caught instanceof Error ? caught.message : "Failed to process uploads";
         // The reply may have been lost after the group was saved, so show the album as it is now.
-        await loadAlbums();
+        const current = await loadAlbums();
+        const isDraft = current
+          ? current.some((album) => album.slug === slug && album.status === "draft")
+          : added > 0;
         setStatus("");
         setUploadProgress(0);
         setUnfinishedUpload({
@@ -487,7 +491,7 @@ export function AlbumManagerPanel({
           message: [
             `Added ${added} of ${total} photos, then stopped at ${group.map((file) => file.original).join(", ")}.`,
             `Reason: ${reason}.`.replace(/\.\.$/, "."),
-            ...(wasPublished && added > 0 ? ["This album is now a draft."] : []),
+            ...(wasPublished && isDraft ? ["This album is now a draft."] : []),
             "Check whether these photos are already in the album before you skip them.",
           ].join(" "),
         });

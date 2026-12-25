@@ -145,6 +145,31 @@ test("a group saved without a reply can be skipped so the rest still upload", as
   });
 });
 
+for (const [step, title, saved] of [
+  ["lose reply", "a lost reply to the first group still says the album became a draft", 3],
+  ["refuse", "a refused first group does not say the album became a draft", 0],
+] as const) {
+  test(title, async ({ page }) => {
+    test.setTimeout(90_000);
+    await withAlbum("published", async (slug, database) => {
+      await interceptSaves(page, [step]);
+      await openAsAdmin(page, "/admin?view=content");
+      const manager = page.locator("#album-manager");
+      await manager
+        .getByRole("button", { name: /Upload groups/ })
+        .first()
+        .click();
+      await manager.locator('input[type="file"]').setInputFiles(await photos(3));
+
+      const alert = manager.getByRole("alert");
+      await expect(alert).toContainText("Added 0 of 3 photos", { timeout: 45_000 });
+      expect(await savedPhotoCount(database, slug)).toBe(saved);
+      const notice = expect(alert);
+      await (saved ? notice : notice.not).toContainText("This album is now a draft.");
+    });
+  });
+}
+
 const storageHeaders = {
   "Access-Control-Allow-Origin": "*",
   "Access-Control-Expose-Headers": "ETag",
