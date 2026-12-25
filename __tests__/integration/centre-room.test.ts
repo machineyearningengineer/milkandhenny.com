@@ -291,6 +291,82 @@ describe("Centre rooms", () => {
     expect(replay.ok && replay.players[0].route.wallHits).toBe(2);
   });
 
+  describe("when a racer is missing", () => {
+    async function race(...names: string[]) {
+      vi.useFakeTimers();
+      vi.setSystemTime(new Date("2026-08-08T15:00:00Z"));
+      const created = await createCentreRoom({
+        hostName: "Abel",
+        difficulty: 1,
+        delayedRivals: false,
+      });
+      const seats: Seat[] = [
+        { roomId: created.roomId, playerId: created.playerId, playerToken: created.playerToken },
+      ];
+      for (const name of names) {
+        const joined = await joinCentreRoom({
+          roomId: created.roomId,
+          joinToken: created.joinToken,
+          name,
+        });
+        if (!joined.ok) throw new Error(joined.error);
+        seats.push({
+          roomId: created.roomId,
+          playerId: joined.playerId,
+          playerToken: joined.playerToken,
+        });
+      }
+      await applyCentreAction({ ...seats[0], action: { type: "game.start" } });
+      return seats;
+    }
+    const arm = (seat: Seat) =>
+      applyCentreAction({ ...seat, action: { type: "arming.set", armed: true } });
+    const giveUp = async (seat: Seat) =>
+      applyCentreAction({
+        ...seat,
+        action: {
+          type: "race.retire",
+          courseHash: (await snapshot(seat)).course!.hash,
+          route: { segments: [], wallHits: 0 },
+        },
+      });
+
+    it("ends the race when one gives up and the last racer leaves", async () => {
+      const [host, guest] = await race("Maya");
+      await arm(host);
+      const armed = await arm(guest);
+      vi.setSystemTime(armed.snapshot!.course!.startsAt! + 10);
+      expect((await giveUp(host)).snapshot?.phase).toBe("racing");
+      await applyCentreAction({ ...guest, action: { type: "player.leave" } });
+      const after = await snapshot(host);
+      expect(after.phase).toBe("finished");
+      expect(after.canControl).toBe(true);
+    });
+
+    it("lets the host start without a player who never taps in", async () => {
+      const [host, guest, absent] = await race("Maya", "Sam");
+      const skip = (seat: Seat) => applyCentreAction({ ...seat, action: { type: "arming.skip" } });
+      await arm(guest);
+      expect(await skip(guest)).toMatchObject({ accepted: false });
+      expect(await skip(host)).toMatchObject({ accepted: false });
+      expect((await snapshot(host)).phase).toBe("arming");
+
+      await arm(host);
+      const started = await skip(host);
+      expect(started).toMatchObject({ accepted: true, snapshot: { phase: "countdown" } });
+      expect(started.snapshot!.players.map(({ retired }) => retired)).toEqual([false, false, true]);
+
+      vi.setSystemTime(started.snapshot!.course!.startsAt! + 10);
+      expect((await snapshot(absent)).phase).toBe("racing");
+      await giveUp(host);
+      expect((await giveUp(guest)).snapshot?.phase).toBe("finished");
+
+      // Sitting out lasts for one race.
+      const next = await applyCentreAction({ ...host, action: { type: "game.replay" } });
+      expect(next.snapshot!.players.every(({ retired }) => !retired)).toBe(true);
+    });
+  });
+
   it("rejects a direct line that crosses the maze walls", async () => {
     vi.useFakeTimers();
     vi.setSystemTime(new Date("2026-08-08T13:00:00Z"));

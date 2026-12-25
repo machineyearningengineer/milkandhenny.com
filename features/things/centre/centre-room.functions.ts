@@ -118,6 +118,7 @@ export const applyCentreActionFn = createServerFn({ method: "POST" })
         courseHash: text(raw.courseHash, 24),
         route: parseCentreRoute(raw.route),
       };
+    else if (raw.type === "arming.skip") action = { type: raw.type };
     else if (raw.type === "game.replay" || raw.type === "game.lobby") action = { type: raw.type };
     else if (raw.type === "player.leave") action = { type: raw.type };
     else if (raw.type === "player.rename")

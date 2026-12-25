@@ -454,9 +454,7 @@ export function CentreRoom({
         <main id="main" className="centre-finished">
           <p className="centre-eyebrow">race complete</p>
           <h1 className="centre-title">
-            {snapshot.players.toSorted((left, right) => (left.place ?? 99) - (right.place ?? 99))[0]
-              ?.name ?? "No one"}{" "}
-            found the centre.
+            {snapshot.players.find(({ place }) => place === 1)?.name ?? "No one"} found the centre.
           </h1>
           {replayPlayers ? (
             <CentreReplay maze={maze} players={replayPlayers} />
@@ -501,6 +499,10 @@ export function CentreRoom({
 
   const localStartsAt = course?.startsAt ? course.startsAt - live.clockOffset : null;
   const ownDone = me.elapsedMs !== null || me.retired;
+  const sittingOut = me.retired && !me.armed;
+  const notArmed = snapshot.players.filter(({ armed, withdrawn }) => !armed && !withdrawn);
+  const canSkip =
+    snapshot.phase === "arming" && snapshot.canControl && me.armed && notArmed.length > 0;
   const rivalPoints = snapshot.delayedRivals
     ? Object.entries(live.presence).flatMap(([playerId, point]) => {
         const player = snapshot.players.find(({ id }) => id === playerId);
@@ -522,25 +524,33 @@ export function CentreRoom({
           <div className="centre-race-copy">
             <p className="centre-eyebrow">
               {ownDone
-                ? "your race is done"
+                ? sittingOut
+                  ? "the race started without you"
+                  : "your race is done"
                 : `${snapshot.players.filter(({ armed, withdrawn }) => armed && !withdrawn).length} of ${snapshot.players.filter(({ withdrawn }) => !withdrawn).length} on the line`}
             </p>
             <h1 className="centre-race-title">
               {snapshot.phase === "arming"
                 ? "Tap your entrance."
-                : snapshot.phase === "countdown"
-                  ? "Get set."
-                  : ownDone
-                    ? me.retired
-                      ? "Gave up."
-                      : "Finished."
-                    : `${(elapsed / 1_000).toFixed(1)}s`}
+                : sittingOut
+                  ? "Sitting out."
+                  : snapshot.phase === "countdown"
+                    ? "Get set."
+                    : ownDone
+                      ? me.retired
+                        ? "Gave up."
+                        : "Finished."
+                      : `${(elapsed / 1_000).toFixed(1)}s`}
             </h1>
             {ownDone ? (
               <div className="centre-own-finish" role="status">
                 <strong>{me.retired ? "DNF" : `${(me.elapsedMs! / 1_000).toFixed(2)}s`}</strong>
                 <span>
-                  {me.retired ? "you gave up · watch the others" : "your time · watch the others"}
+                  {sittingOut
+                    ? "you can join the next race"
+                    : me.retired
+                      ? "you gave up · watch the others"
+                      : "your time · watch the others"}
                 </span>
               </div>
             ) : null}
@@ -548,6 +558,20 @@ export function CentreRoom({
               <p className="centre-round-timer" role="timer">
                 round ends in {(finishRemaining / 1_000).toFixed(1)}s
               </p>
+            ) : null}
+            {canSkip ? (
+              <button
+                type="button"
+                disabled={pending}
+                className="centre-button centre-button--go"
+                onClick={() => {
+                  setPending(true);
+                  void send({ type: "arming.skip" }).finally(() => setPending(false));
+                }}
+              >
+                start without{" "}
+                {notArmed.length === 1 ? notArmed[0].name : `${notArmed.length} players`}
+              </button>
             ) : null}
           </div>
           <ul className="centre-live-players" aria-label="Race progress">
@@ -559,7 +583,9 @@ export function CentreRoom({
                   {player.elapsedMs !== null
                     ? `${player.id === credentials.playerId ? "done · " : ""}${(player.elapsedMs / 1_000).toFixed(2)}s`
                     : player.retired
-                      ? "gave up"
+                      ? player.armed
+                        ? "gave up"
+                        : "sitting out"
                       : player.withdrawn
                         ? "left the race"
                         : player.armed
@@ -574,7 +600,7 @@ export function CentreRoom({
           <MazeBoard
             maze={maze}
             entranceIndex={me.entranceIndex}
-            phase={ownDone ? "finished" : snapshot.phase}
+            phase={ownDone && snapshot.phase !== "countdown" ? "finished" : snapshot.phase}
             startsAt={localStartsAt}
             route={route}
             playerColour={me.colour}
