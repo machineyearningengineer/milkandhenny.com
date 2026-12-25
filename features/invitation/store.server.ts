@@ -350,6 +350,24 @@ export async function removePlusOne(ticketId: string): Promise<void> {
   await query("delete from invitation_plus_ones where ticket_id = $1", [ticketId]);
 }
 
+/** True for a guest who was already somebody's +1 when they got their ticket. They can't bring one of their own. */
+export async function cameAsPlusOne(ticketId: string): Promise<boolean> {
+  const row = await queryOne<{ came: boolean }>(
+    `select exists (
+       select 1
+         from tickets mine
+         join invitation_plus_ones p on p.guest_email = lower(mine.email)
+         join tickets theirs on theirs.id = p.ticket_id
+        where mine.id = $1
+          and theirs.id <> mine.id
+          and theirs.event_slug = mine.event_slug
+          and p.created_at <= mine.issued_at
+     ) as came`,
+    [ticketId],
+  );
+  return row?.came ?? false;
+}
+
 export async function plusOneFor(ticketId: string): Promise<string | null> {
   const row = await queryOne<{ guest_name: string }>(
     "select guest_name from invitation_plus_ones where ticket_id = $1",

@@ -17,56 +17,31 @@
  * probes once and records the answer.
  */
 
+import { Client } from "pg";
 import { describe } from "vitest";
-import { assertTestDatabaseName, testDatabaseUrl } from "./postgres-config";
+import { TEMPLATE_DATABASE, testDatabaseNamed, testDatabaseUrl } from "./postgres-config";
 
 export const databaseReady = process.env.MAH_TEST_DB_READY === "1";
 
 /** `describe`, or `describe.skip` when there is no test database. */
 export const describeWithDatabase = databaseReady ? describe : describe.skip;
 
-/**
- * Serialises whole test files against the shared database.
- *
- * Vitest runs files in parallel workers; two suites resetting and truncating
- * the same tables would corrupt each other mid-test. Each file takes this
- * session-level advisory lock in `applySchema` and holds it until
- * `closeDatabase`, so database suites run one file at a time while everything
- * else stays parallel.
- */
-const TEST_SUITE_LOCK_KEY = 8_147_299;
-let suiteLockClient: {
-  query: (sql: string, params?: unknown[]) => Promise<unknown>;
-  release: () => void;
-} | null = null;
+/** Each Vitest worker has a database of its own, so database files run side by side. */
+const workerDatabase = `mah_test_w${process.env.VITEST_POOL_ID ?? "0"}`;
 
+/** Starts a suite on a fresh copy of the migrated template, which is far quicker than migrating. */
 export async function applySchema(): Promise<void> {
-  process.env.DATABASE_URL = testDatabaseUrl();
-  const { getPool, query } = await import("@/lib/platform/postgres.server");
-  const { runMigrations } = await import("@/lib/platform/migrations.server");
-
-  const pool = getPool();
-  if (pool && !suiteLockClient) {
-    const client = await pool.connect();
-    try {
-      const { rows } = await client.query<{ database: string }>(
-        "select current_database() as database",
-      );
-      assertTestDatabaseName(rows[0].database);
-      await client.query("select pg_advisory_lock($1)", [TEST_SUITE_LOCK_KEY]);
-      suiteLockClient = client;
-    } catch (error) {
-      client.release(true);
-      throw error;
-    }
+  const { closePool } = await import("@/lib/platform/postgres.server");
+  await closePool();
+  const admin = new Client({ connectionString: testDatabaseUrl() });
+  await admin.connect();
+  try {
+    await admin.query(`drop database if exists ${workerDatabase} with (force)`);
+    await admin.query(`create database ${workerDatabase} template ${TEMPLATE_DATABASE}`);
+  } finally {
+    await admin.end();
   }
-
-  await query(`
-    drop schema if exists legacy_archive cascade;
-    drop schema public cascade;
-    create schema public;
-  `);
-  await runMigrations();
+  process.env.DATABASE_URL = testDatabaseNamed(workerDatabase);
 }
 
 /** Fast per-test cleanup that keeps the schema in place. */
@@ -108,13 +83,6 @@ export async function truncateAll(): Promise<void> {
 }
 
 export async function closeDatabase(): Promise<void> {
-  if (suiteLockClient) {
-    await suiteLockClient
-      .query("select pg_advisory_unlock($1)", [TEST_SUITE_LOCK_KEY])
-      .catch(() => {});
-    suiteLockClient.release();
-    suiteLockClient = null;
-  }
   const { closePool } = await import("@/lib/platform/postgres.server");
   await closePool();
 }

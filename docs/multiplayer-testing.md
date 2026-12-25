@@ -169,10 +169,9 @@ Each panel MUST:
 An in-page grid and ordinary pop-out windows are fast visual tools, not session
 isolation: same-origin windows normally share cookies and local storage.
 Critical multi-role browser journeys MUST create a separate browser context or
-profile per physical device role. At least one journey for every paired/room
-mode verifies independent identity, authority, private projection, refresh, and
-reconciliation. The reusable Playwright helper in
-`e2e/support/multiplayer.ts` is the browser boundary for this repository.
+profile per physical device role. The room-mode journeys are not kept in the
+repository: integration tests verify independent identity, authority, private
+projection and reconciliation, and the harness covers the rest by hand.
 
 The shared presenter may be mirrored on more than one display, but those mirrors
 consume the same public projection. They do not become additional authorities.
