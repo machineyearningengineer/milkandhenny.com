@@ -97,6 +97,7 @@ const Snd = (() => {
       if (A)
         try {
           build(new A());
+          live.keepAwake(C);
           load(C);
         } catch (e) {}
     }
@@ -1274,7 +1275,7 @@ function makeGL(cv, scr, gly, eng, sig) {
     },
     {
       h: "Shiny Shokoto.",
-      b: ["Shokoto is Yoruba for", "trousers.", "You're holding a pair."],
+      b: ["Shokoto is Yoruba for", "trousers."],
       p: "#b9e532",
     },
     {
@@ -1284,10 +1285,10 @@ function makeGL(cv, scr, gly, eng, sig) {
     },
     {
       h: "One shiny piece.",
-      b: ["Trousers, shirt or boots.", "An earring doesn't count.", "You do have to dance."],
+      b: ["Shiny trouser, shirt or", "boot. An earring doesn't", "count. You have to dance."],
       p: "#76b8ff",
     },
-    { h: "You coming?", b: ["The room only holds so", "many. Say you want in and", "I'll email if you're in."], p: "#ffcf26" },
+    { h: "You coming?", b: ["The room only holds so", "many. RSVP quick and I'll", "say if there's still space."], p: "#ffcf26" },
   ];
   const FIN = [
     { n: "Chrome", c: [0.97, 0.98, 1], o: 0 },
@@ -1433,7 +1434,7 @@ function makeGL(cv, scr, gly, eng, sig) {
       b = guest
         ? [guest + "'s invite is on its way.", "They sign their own."]
         : {
-            waiting: ["It's not a ticket yet.", "I'll email you either way."],
+            waiting: ["I'll let you know when I", "accept your RSVP."],
             late: ["Your ticket email's late,", "but you're on the list."],
             again: ["You were in already.", "I've sent your ticket again."],
           }[live.standing()] || ["Ticket is in your email.", "Go and find your shine."];
@@ -1446,9 +1447,9 @@ function makeGL(cv, scr, gly, eng, sig) {
     }
     if (mode === "no") {
       h = "Fair enough.";
-      b = ["I'll ask you next time.", "The trousers will cope."];
+      b = ["I'll live."];
       ka = "wait, yes";
-      kb = "to the site";
+      kb = live.site ? "to the site" : "";
     }
     const age = now - trAt,
       show = calm || !h ? 1e9 : Math.floor(age * 46);
@@ -1664,7 +1665,7 @@ function makeGL(cv, scr, gly, eng, sig) {
       lb = {
         play: tr === 4 ? "Not this year" : "Next track",
         done: canBring() ? "Add a +1" : "",
-        no: "Go to the site",
+        no: live.site ? "Go to the site" : "",
       }[mode];
     A.hidden = !la;
     B.hidden = !lb;
@@ -1712,7 +1713,7 @@ function makeGL(cv, scr, gly, eng, sig) {
       done:
         `${live.title(first, `You're in, ${first}.`)} ${live.ticketLine("Your ticket's in your email. Go and find your shine.")}` +
         (guest ? ` ${guest}'s invite is on its way.` : ""),
-      no: "Fair enough. I'll ask you next time.",
+      no: "Fair enough. I'll live.",
       form: "Card out. Fill it in, then slot it back in.",
       feed: "Reading your card.",
       sign: "Now sign it. It goes up at the party. You can type it instead.",
@@ -1812,7 +1813,7 @@ function makeGL(cv, scr, gly, eng, sig) {
       refresh();
     } else if (mode === "play") nextTrack();
     else if (mode === "done") openPlus();
-    else if (mode === "no") live.leave();
+    else if (mode === "no" && live.site) live.leave();
   }
   function openCard() {
     cd = $("card");
@@ -2352,7 +2353,7 @@ function makeGL(cv, scr, gly, eng, sig) {
     $("signing").classList.remove("on");
     yawTo = Math.round(yaw / (Math.PI * 2)) * Math.PI * 2;
     openCard();
-    const id = { n: "n", e: "m", t: "p" }[field];
+    const id = { n: "n", e: "m", t: "p", ig: "ig" }[field];
     $("e" + id).textContent = message;
     $(id).setAttribute("aria-invalid", true);
     cardSize();
@@ -2382,6 +2383,7 @@ function makeGL(cv, scr, gly, eng, sig) {
           name: $("n").value,
           email: $("m").value,
           phone: $("p").value,
+          instagram: $("ig").value,
           shiny: $("s").checked,
           marketing: $("x").checked,
           signature: ink.typed.trim()

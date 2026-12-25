@@ -40,10 +40,10 @@ function PrivacyPage() {
               We collect the details that you give us when you buy or receive a ticket, submit a
               pitch, join an event waitlist, upload media, send a report, or use a private transfer.
               These details can include your name, email address, content, and files. If you answer
-              a party invitation, they also include your phone number if you give it, the signature
-              you draw or type, and the name and email address of a guest you ask us to invite. We
-              also process basic security and service data, such as an IP address, request time,
-              browser details, and error records.
+              a party invitation, they also include your phone number and Instagram name if you give
+              them, the signature you draw or type, and the name and email address of a guest you
+              ask us to invite. We also process basic security and service data, such as an IP
+              address, request time, browser details, and error records.
             </p>
           </section>
 
@@ -57,9 +57,10 @@ function PrivacyPage() {
             <p className="mt-3 theme-muted">
               Signatures from an invitation are shown with your first name on a screen at that
               party, and may be printed as a keepsake. Ask us and we will take yours down. We use a
-              phone number only to contact you about that party. If you invite a guest, we send them
-              one invitation and nothing else unless they reply. Clips you make are created on your
-              own device and are never sent to us.
+              phone number only to contact you about that party, and an Instagram name only to check
+              who is asking to come. If you invite a guest, we send them one invitation and nothing
+              else unless they reply. Clips you make are created on your own device and are never
+              sent to us.
             </p>
           </section>
 

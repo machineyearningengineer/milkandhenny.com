@@ -56,6 +56,7 @@ export type InvitationReplyInput = {
   name: string;
   email: string;
   phone?: string;
+  instagram?: string;
   marketingOptIn: boolean;
   signature: InvitationSignature;
 };
@@ -142,7 +143,10 @@ export async function answerInvitation(
 /** Issues the ticket, keeps the signature with it and sends the email that shows both. */
 async function letIn(
   event: EventRecord,
-  guest: Pick<InvitationReplyInput, "design" | "name" | "email" | "phone" | "signature">,
+  guest: Pick<
+    InvitationReplyInput,
+    "design" | "name" | "email" | "phone" | "instagram" | "signature"
+  >,
   context: SendContext,
 ): Promise<InvitationReplyResult> {
   const ticketType = freeTicket(event);
@@ -178,6 +182,7 @@ async function letIn(
       design: guest.design,
       signature: guest.signature,
       phone: guest.phone,
+      instagram: guest.instagram,
     });
   } catch (error) {
     // The ticket exists, so they are coming. Losing a signature must not say otherwise.
@@ -259,7 +264,11 @@ export async function approveRequest(id: string, context: SendContext): Promise<
   const request = await requestById(event.slug, id);
   if (!request) return { ok: false, status: 404, error: "They're no longer on the list" };
   if (request.status === "in") return { ok: true, emailed: true };
-  const result = await letIn(event, { ...request, phone: request.phone ?? undefined }, context);
+  const result = await letIn(
+    event,
+    { ...request, phone: request.phone ?? undefined, instagram: request.instagram ?? undefined },
+    context,
+  );
   if (!result.ok) {
     return result === CLOSED
       ? { ok: false, status: 409, error: "There are no tickets left. Raise the quantity first." }

@@ -89,7 +89,15 @@ async function seed(
 
 const answer = (email = "ada@example.com", name = "Ada Lovelace") =>
   answerInvitation(
-    { design: "ring", name, email, phone: "07700900123", marketingOptIn: false, signature },
+    {
+      design: "ring",
+      name,
+      email,
+      phone: "07700900123",
+      instagram: "ada.shines",
+      marketingOptIn: false,
+      signature,
+    },
     context,
   );
 
@@ -127,6 +135,7 @@ describeWithDatabase("invitation (postgres)", () => {
       name: "Ada Lovelace",
       email: "ada@example.com",
       phone: "07700900123",
+      instagram: "ada.shines",
       design: "ring",
       signature,
       hidden: false,
@@ -299,7 +308,12 @@ describeWithDatabase("invitation (postgres)", () => {
       const { requests, replies } = await readAdminView(SLUG);
       expect(replies).toHaveLength(0);
       expect(requests).toMatchObject([
-        { name: "Ada Lovelace", email: "ada@example.com", phone: "07700900123" },
+        {
+          name: "Ada Lovelace",
+          email: "ada@example.com",
+          phone: "07700900123",
+          instagram: "ada.shines",
+        },
       ]);
       expect(subjects()[0]).toBe("I've got you down, Ada.");
     });
@@ -311,7 +325,9 @@ describeWithDatabase("invitation (postgres)", () => {
       expect(subjects()).toEqual(["You're in, Ada."]);
       expect(await listWall(SLUG)).toMatchObject([{ name: "Ada", signature }]);
       const { requests, replies } = await readAdminView(SLUG);
-      expect(replies).toMatchObject([{ email: "ada@example.com", phone: "07700900123" }]);
+      expect(replies).toMatchObject([
+        { email: "ada@example.com", phone: "07700900123", instagram: "ada.shines" },
+      ]);
       expect(requests.filter((request) => request.status === "waiting")).toHaveLength(0);
       expect(await answer()).toMatchObject({ already: true });
     });

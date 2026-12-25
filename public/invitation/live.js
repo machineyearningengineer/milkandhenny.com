@@ -47,17 +47,43 @@ const live = (() => {
     };
   }
 
+  /* They pressed play, so an iPhone on silent still plays it, and whatever else was playing stops. */
+  try {
+    if (navigator.audioSession) navigator.audioSession.type = "playback";
+  } catch {}
+
   const waiting = new WeakSet();
   let answer = null;
   /* Until Abel says yes there's no ticket to bring someone on, film or thank anyone for. */
   const style = document.createElement("style");
   style.textContent = ".on-hold :is(.after,.clip,.give){display:none!important}";
+  /* Only the homepage offers a way past: anyone sent the link came for the party. */
+  if (!config.site)
+    style.textContent += '.skip.mono,.site,#skip,#site,[data-go="site"]{display:none!important}';
   document.head.append(style);
 
   return {
     guest: config.guest || null,
     presents: config.presents,
+    site: !!config.site,
     song: () => bytes.then((buffer) => buffer.slice(0)),
+
+    /* A phone only lets sound start as a finger lifts, and a call or an alarm can stop it.
+       So every tap puts it right, as long as it's `wanted`. */
+    keepAwake(ctx, wanted = () => true) {
+      // Back from the email, nobody has tapped yet. Some browsers would play anyway; wait to be asked.
+      if (navigator.userActivation && !navigator.userActivation.hasBeenActive) {
+        ctx.resume = () => Promise.resolve();
+        void ctx.suspend();
+      }
+      const again = () => {
+        delete ctx.resume;
+        if (ctx.state !== "running" && ctx.state !== "closed" && wanted())
+          ctx.resume().catch(() => {});
+      };
+      for (const tap of ["pointerup", "touchend", "click", "keydown"])
+        addEventListener(tap, again, { capture: true, passive: true });
+    },
 
     /* Runs one request from one button. Taps while it's out do nothing; what goes wrong is handed to `failed`. */
     async send(button, request, failed) {
@@ -79,12 +105,13 @@ const live = (() => {
       }
     },
 
-    async rsvp({ name, email, phone, shiny, marketing, signature }) {
+    async rsvp({ name, email, phone, instagram, shiny, marketing, signature }) {
       answer = await post("reply", {
         design: config.design,
         name,
         email,
         phone,
+        instagram,
         shiny,
         marketing,
         signature: tidy(signature),
@@ -107,7 +134,7 @@ const live = (() => {
     },
     ticketLine(usual) {
       return {
-        waiting: "It's not a ticket yet. I'll email you either way.",
+        waiting: "I'll let you know when I accept your RSVP.",
         back: "Your ticket's in your email. Don't forget the shine.",
         late: "You're on the list. Your ticket email is running late.",
         again: "You were already on the list, so I've sent your ticket again.",

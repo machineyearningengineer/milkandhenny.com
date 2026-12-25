@@ -38,7 +38,7 @@ function afterParty(o) {
     const d = document.createElement("dialog");
     d.className = "gift-d";
     d.setAttribute("aria-labelledby", "gift-h");
-    d.innerHTML = `<div><h2 id="gift-h" tabindex="-1">It is my birthday.</h2><p>I love a well thought out gift. But genuinely, this is fine too.</p><div class="am"><button type="button">£5</button><button type="button">£10</button><button type="button">Other</button></div><p class="gm" role="status"></p><button type="button" class="no_">Just bring myself</button></div>`;
+    d.innerHTML = `<div><h2 id="gift-h" tabindex="-1">It is my birthday.</h2><p>I love a well thought out gift. But genuinely, this is fine too. 👉🏾👈🏾</p><div class="am"><button type="button">£5</button><button type="button">£10</button><button type="button">Other</button></div><p class="gm" role="status"></p><button type="button" class="no_">Just bring myself</button></div>`;
     document.body.append(d);
     g.hidden = !live.presents;
     const reset = live.gifts(d.querySelector(".am"), d.querySelector(".gm"));
