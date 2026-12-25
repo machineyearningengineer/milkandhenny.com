@@ -601,6 +601,9 @@ void main(){float cd=1.;if(cutM>.5)cd=sd(C);if(cutM>1.5&&cd<0.)discard;
       E: 0,
       goE: 0,
       ph: 0,
+      back: 0,
+      run: 0,
+      stride: 0,
       rcIdx: map.get("c"),
       R,
       rc,
@@ -667,7 +670,40 @@ void main(){float cd=1.;if(cutM>.5)cd=sd(C);if(cutM>1.5&&cd<0.)discard;
         turn: J.turn * (1 - m),
       };
     }
-    return J;
+    return b.run ? running(b, J) : J;
+  }
+  /* legging it: a sprint on the spot, facing its own front. `run` blends it in from whatever it was caught doing */
+  function running(b, J) {
+    const m = b.run,
+      a = b.stride,
+      l = (x, y) => x + (y - x) * m,
+      hy = -0.085 + 0.05 * Math.abs(Math.cos(a)),
+      hips = [-1, 1].map((k) => [k * 0.092, 0.845 + hy, 0]),
+      ank = [0, 1].map((i) => {
+        const f = a + i * Math.PI;
+        return [i ? 0.12 : -0.12, 0.06 + 0.27 * Math.max(0, Math.cos(f)), 0.31 * Math.sin(f)];
+      }),
+      knees = hips.map((h, i) => {
+        const d = ank[i].map((v, k) => v - h[k]),
+          len = Math.min(0.8, Math.hypot(...d)),
+          bend = Math.sqrt(0.402 * 0.402 - (len * len) / 4),
+          n = Math.hypot(d[1], d[2]);
+        // bent forwards, square to the leg
+        return [(h[0] + ank[i][0]) / 2, (h[1] + ank[i][1]) / 2 + (d[2] / n) * bend, (h[2] + ank[i][2]) / 2 - (d[1] / n) * bend];
+      });
+    return {
+      hx: l(J.hx, 0),
+      hy: l(J.hy, hy),
+      hz: l(J.hz, 0),
+      roll: l(J.roll, 0),
+      twist: l(J.twist, 0.22 * Math.sin(a)),
+      pitch: l(J.pitch, 0.3),
+      flat: l(J.flat, 0),
+      hips: J.hips.map((v, i) => lerp3(v, hips[i], m)),
+      knees: J.knees.map((v, i) => lerp3(v, knees[i], m)),
+      ank: J.ank.map((v, i) => lerp3(v, ank[i], m)),
+      turn: J.turn * (1 - m),
+    };
   }
   /* second step: bounce, step and swivel */
   function step2(b) {
@@ -726,7 +762,7 @@ void main(){float cd=1.;if(cutM>.5)cd=sd(C);if(cutM>1.5&&cd<0.)discard;
       J = pose(b),
       cy = Math.cos(b.yaw + J.turn),
       sy = Math.sin(b.yaw + J.turn);
-    const wld = (x, y, z) => [cx + (x * cy + z * sy) * S, floor + y * S, (-x * sy + z * cy) * S];
+    const wld = (x, y, z) => [cx + (x * cy + z * sy) * S, floor + y * S, (-x * sy + z * cy) * S + b.back];
     const ct = Math.cos(J.twist),
       st = Math.sin(J.twist),
       cr = Math.cos(J.roll),
@@ -1418,7 +1454,6 @@ void main(){float cd=1.;if(cutM>.5)cd=sd(C);if(cutM>1.5&&cd<0.)discard;
     // let the remaining hooks go, nearest first
     if (dropping || state !== "cloth") return;
     dropping = true;
-    leakSoon = true;
     hideCover();
     if (RM) {
       page("invite");
@@ -1435,12 +1470,104 @@ void main(){float cd=1.;if(cutM>.5)cd=sd(C);if(cutM>1.5&&cd<0.)discard;
     sheet.free = 1;
     sheet.shear(0.4);
     heapFloor(sheet);
+    hideBehind();
+    if (tr) {
+      tr.show = true;
+      caught = { t: 0, heard: 0, step: 0 };
+    }
     sheet.hooks
       .filter((h) => h.on)
       .sort((a, b) => Math.abs(a.x - x) - Math.abs(b.x - x))
       .forEach((h, i) => setTimeout(() => sheet && letGo(h), i * (A > 1 ? 26 : 38)));
+    if (!caught) invite();
+  }
+  function invite() {
     page("invite", false);
-    setTimeout(() => $("#h1").focus({ preventScroll: true }), 900);
+    setTimeout(() => state === "invite" && $("#h1").focus({ preventScroll: true }), 900);
+  }
+
+  /* ---------- caught ---------- */
+  /* There's somebody behind the cloth. They dance to the muffled song and knock it about, and when it comes down they're
+     caught: the record scratches, they freeze, then they run for it and the invitation carries on as if nothing happened. */
+  let caught = null,
+    knock = -1;
+  const behind = () => Math.min(1.12, A * 1.85);
+  function hideBehind() {
+    if (tr || RM || !gl) return;
+    const S = behind();
+    tr = makeTrousers(0, -0.5 * S - 0.1, S);
+    tr.back = -0.75;
+    for (let i = 0; i < tr.n; i++) tr.p[i * 3 + 2] = tr.q[i * 3 + 2] += tr.back;
+    meshN(tr);
+    mesh(tr, tr.uv, tr.idx);
+    gl.bindBuffer(gl.ARRAY_BUFFER, tr.m.c);
+    gl.bufferSubData(gl.ARRAY_BUFFER, 0, tr.leg);
+    tr.goE = 1; // it isn't drawn, and doesn't move, until the cloth comes off
+    for (let i = 0; i < 45; i++) {
+      stepTrousers(tr, 1 / 90);
+      if (i % 3 === 0) meshN(tr);
+    }
+    meshN(tr);
+  }
+  /* a hip into the back of the cloth, one side then the other, on the beat. Before anyone has touched it there's no song,
+     so it only fidgets now and then */
+  function bump() {
+    if (state !== "cloth" || dropping || pv || RM) return;
+    const n = Math.floor(on ? bt : time * K);
+    if (n === knock || (!on && n % 7 > 1)) return;
+    knock = n;
+    const S = behind();
+    poke = {
+      x: (n % 2 ? 0.17 : -0.17) * S,
+      y: 0.3 * S - 0.1,
+      r: on ? 0.42 : 0.5,
+      f: on ? -0.01 : -0.0018,
+      vx: 0,
+      vy: 0,
+      die: performance.now() + 90,
+    };
+  }
+  function runAway(dt) {
+    const c = caught,
+      b = tr;
+    if (!b) {
+      caught = null;
+      return;
+    }
+    c.t += dt;
+    if (st && AC.state === "running" && !pv) c.heard += dt;
+    if (!c.stop) {
+      // long enough to see them at it, and to hear the song before it stops
+      if (c.t > 1.7 && (c.heard > 1 || c.t > 2.6)) {
+        c.stop = c.t;
+        scratch();
+      }
+      return;
+    }
+    const t = c.t - c.stop - 0.85; // a beat and a half of nothing
+    if (t < 0) return;
+    if (state === "cloth") invite();
+    b.run = ss(0, 0.16, t);
+    b.yaw = 1.45 * ss(0, 0.22, t);
+    b.stride += dt * 23;
+    const foot = Math.floor(b.stride / Math.PI);
+    if (foot !== c.step) {
+      c.step = foot;
+      patter(b.cx / A);
+    }
+    // one step back to wind up, then gone
+    const go = t < 0.26 ? -0.35 * Math.sin((t / 0.26) * Math.PI) : Math.min(3.4, 9 * (t - 0.26)),
+      dx = go * dt * Math.max(0.75, A);
+    b.cx += dx;
+    for (let i = 0; i < b.n; i++) {
+      b.p[i * 3] += dx * 0.92;
+      b.q[i * 3] += dx * 0.92;
+    }
+    if (b.cx > A * 1.2 + 0.5 * b.S) {
+      kill(tr);
+      tr = caught = null;
+      again();
+    }
   }
   let heapPx = 0;
   function heapFloor(b) {
@@ -1541,7 +1668,7 @@ void main(){float cd=1.;if(cutM>.5)cd=sd(C);if(cutM>1.5&&cd<0.)discard;
   });
   const end = (e) => {
     if (!pv || e.pointerId !== pv.id) return;
-    setTimeout(() => leakSoon && leak(), 0);
+    setTimeout(leak, 0); // a phone only lets sound start as the finger lifts
     const v = Math.hypot(pv.vx, pv.vy),
       fast = performance.now() - pv.lt < 90 && v > 0.35,
       p = pv;
@@ -1671,6 +1798,8 @@ void main(){float cd=1.;if(cutM>.5)cd=sd(C);if(cutM>1.5&&cd<0.)discard;
     poly = new Float32Array(P.flat());
   }
   /* ---------- the track ---------- */
+  /* As muffled as a phone's speaker can still play. Much lower and there's nothing left to hear. */
+  const LOW = 450;
   const K = 121.6 / 60,
     B0 = 0.949,
     lap = (b) => (b < 64 ? b : 8 + ((b - 8) % 56));
@@ -1686,9 +1815,9 @@ void main(){float cd=1.;if(cutM>.5)cd=sd(C);if(cutM>1.5&&cd<0.)discard;
     ct = 0,
     muted = false,
     paused = false,
-    leakSoon = false,
     lvl = 0,
-    cutHz = 230,
+    cutHz = LOW,
+    hush = false,
     sewn = 0;
   function audio() {
     if (!AC) {
@@ -1701,7 +1830,7 @@ void main(){float cd=1.;if(cutM>.5)cd=sd(C);if(cutM>1.5&&cd<0.)discard;
       out.connect(AC.destination);
       filt = AC.createBiquadFilter();
       filt.type = "lowpass";
-      filt.frequency.value = 230;
+      filt.frequency.value = LOW;
       filt.connect(out);
       live
         .song()
@@ -1709,7 +1838,7 @@ void main(){float cd=1.;if(cutM>.5)cd=sd(C);if(cutM>1.5&&cd<0.)discard;
         .then((b) => {
           buf = b;
           if (go !== null) nxt = play(20, AC.currentTime + (go - bt) / K, out);
-          else if (!st) {
+          else if (!st && !hush) {
             bt = lap(bt);
             st = play(bt, AC.currentTime + 0.02, state === "done" ? out : filt);
           }
@@ -1734,17 +1863,73 @@ void main(){float cd=1.;if(cutM>.5)cd=sd(C);if(cutM>1.5&&cd<0.)discard;
   }
   /* it comes on under the cloth, underwater */
   function leak() {
-    leakSoon = false;
     if (on) return void audio();
     on = true;
     bt = 0;
     audio();
+    if (state === "cloth") hideBehind();
+  }
+  /* the needle dragged off the record, then nothing */
+  function scratch() {
+    hush = true;
+    if (!AC || !buf || AC.state !== "running") return cutSong();
+    const n = AC.currentTime,
+      from = B0 + lap(bt) / K,
+      s = AC.createBufferSource(),
+      g = AC.createGain();
+    cutSong();
+    s.buffer = buf;
+    s.playbackRate.setValueCurveAtTime(new Float32Array([1, 3.2, 0.5, 2.6, 3.4, 0.6, 0.15]), n, 0.34);
+    g.gain.setValueAtTime(1, n);
+    g.gain.setValueAtTime(1, n + 0.27);
+    g.gain.linearRampToValueAtTime(0, n + 0.35);
+    s.connect(g).connect(out);
+    s.start(n, from);
+    s.stop(n + 0.36);
+    hiss(n, 0.33, 0.5, 900, 5200);
+  }
+  function hiss(at, len, loud, f0, f1, pan = 0) {
+    const N = Math.ceil(AC.sampleRate * len),
+      b = AC.createBuffer(1, N, AC.sampleRate),
+      d = b.getChannelData(0),
+      s = AC.createBufferSource(),
+      f = AC.createBiquadFilter(),
+      g = AC.createGain();
+    for (let i = 0; i < N; i++) d[i] = Math.random() * 2 - 1;
+    s.buffer = b;
+    f.type = "bandpass";
+    f.Q.value = 1.6;
+    f.frequency.setValueAtTime(f0, at);
+    f.frequency.exponentialRampToValueAtTime(f1, at + len);
+    g.gain.setValueAtTime(loud, at);
+    g.gain.exponentialRampToValueAtTime(0.001, at + len);
+    s.connect(f).connect(g);
+    if (AC.createStereoPanner) {
+      const p = AC.createStereoPanner();
+      p.pan.value = clamp(pan, -1, 1);
+      g.connect(p).connect(out);
+    } else g.connect(out);
+    s.start(at);
+  }
+  /* bare feet on a hard floor, off to the right */
+  const patter = (pan) => AC && AC.state === "running" && hiss(AC.currentTime, 0.055, 1.1, 1100, 320, pan);
+  /* they've gone. it carries on, muffled, from where it stopped */
+  function again() {
+    if (!hush) return;
+    hush = false;
+    lvl = 0;
+    cutHz = LOW;
+    if (AC && buf && !st) st = play(lap(bt), AC.currentTime + 0.02, filt);
   }
   /* the beat of the song runs everything. if the sound is blocked the count carries on without it */
   function clock(now) {
     const d = Math.min(1, (now - ct) / 1000 || 0);
     ct = now;
     if (!on || paused) return;
+    if (hush) {
+      if (out) out.gain.value = muted ? 0 : 0.9;
+      return;
+    }
     bt += d * K;
     if (st && AC.state === "running") {
       const w = st.from + (AC.currentTime - (AC.outputLatency || 0) - st.at) * K,
@@ -1760,13 +1945,16 @@ void main(){float cd=1.;if(cutM>.5)cd=sd(C);if(cutM>1.5&&cd<0.)discard;
     }
     if (!AC) return;
     let v = 0.9,
-      f = 230;
-    if (state === "reply") {
+      f = LOW;
+    if (state === "cloth") {
+      // it gets clearer the further they pull, and it's all there once the cloth is off
+      f = dropping ? 9000 : LOW + Math.min(500, pv ? pv.far * 4 : 0);
+    } else if (state === "reply") {
       v = 0.42;
-      f = 500 * Math.pow(2, ["n", "e", "s"].filter((k) => !chk[k]()).length / 3);
+      f = 600 * Math.pow(2, ["n", "e", "s"].filter((k) => !chk[k]()).length / 3);
     } else if (state === "sign") {
       v = stroke ? 0.55 : 0.42;
-      f = 1000 + 700 * sewn;
+      f = 1200 + 700 * sewn;
     } else if (state === "cutting" || go !== null) {
       v = 0.8;
       f = tr?.show ? 4200 : 1700;
@@ -2581,8 +2769,10 @@ void main(){float cd=1.;if(cutM>.5)cd=sd(C);if(cutM>1.5&&cd<0.)discard;
     if (wake) wake--;
     if (RM) dt *= 0.22;
     if (poke && now > poke.die) poke = null;
+    bump();
+    if (caught) runAway(dt);
     lean = mix(lean, leanT, 0.05);
-    acc = Math.min(acc + dt, 0.05);
+    acc = Math.min(acc + dt, caught ? 0.025 : 0.05); // two cloths at once: a slow phone goes slower, not jerkier
     const h = 1 / 120;
     let any = 0;
     if (live) {
@@ -2605,7 +2795,7 @@ void main(){float cd=1.;if(cutM>.5)cd=sd(C);if(cutM>1.5&&cd<0.)discard;
         if (state === "cloth" && !dropping) trackLabel();
         if (sheet.floor && dropping) {
           settled += dt;
-          if (settled > 3.4) sheet.asleep = 1;
+          if (settled > (tr?.run ? 2.2 : 3.4)) sheet.asleep = 1; // the heap's still by then, and running needs the room
         }
       }
     } else {
@@ -2613,19 +2803,20 @@ void main(){float cd=1.;if(cutM>.5)cd=sd(C);if(cutM>1.5&&cd<0.)discard;
     }
     if (tr && tr.show) {
       const b = tr;
-      const still = paused || (!RM && !b.goE && Math.abs(b.vy) < 0.02);
+      const still =
+        paused || (caught?.stop && !b.run && caught.t - caught.stop > 0.2) || (!RM && !b.goE && Math.abs(b.vy) < 0.02);
       if (!still) {
         b.E += ((RM ? 0.12 : b.goE) - b.E) * Math.min(1, dt * (RM ? 3 : 18));
-        const T = RM ? (time * 0.6) % 16 : b.goE ? lap(bt) : 20,
+        const T = RM ? (time * 0.6) % 16 : b.back ? bt % 11 : b.goE ? lap(bt) : 20,
           b0 = Math.abs(T - (b.beat ?? T)) < 1.5 ? (b.beat ?? T) : T;
         b.M = clamp((b.M || 0) + (second || RM ? 1 : -1) * dt * 2.5, 0, 1);
         b.vy *= Math.exp(-dt * 1.7);
         b.yaw += b.vy * dt;
-        if (sp === null) {
+        if (sp === null && !b.run) {
           const tgt = Math.round(b.yaw / 6.2832) * 6.2832 + 0.24 * Math.sin(b.ph * 0.25) * b.E;
           b.yaw += (tgt - b.yaw) * dt * 1.4;
         }
-        const ns = clamp(Math.round(dt * 120), 1, 5);
+        const ns = clamp(Math.round(dt * 120), 1, caught ? 2 : 5);
         for (let i = 1; i <= ns; i++) {
           b.beat = mix(b0, T, i / ns);
           b.ph = b.beat * Math.PI * (RM ? 0.5 : 1);
@@ -2680,7 +2871,8 @@ void main(){float cd=1.;if(cutM>.5)cd=sd(C);if(cutM>1.5&&cd<0.)discard;
   function lost() {
     if (!gl) return;
     const s = state;
-    sheet = tr = cutSeq = null;
+    sheet = tr = cutSeq = caught = null;
+    again();
     document.body.classList.remove("cover");
     noGL();
     if (s === "sign") startSign();
