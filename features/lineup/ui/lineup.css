@@ -23,6 +23,23 @@
   font-size: 1rem;
 }
 
+.lineup-songbox {
+  display: block;
+  field-sizing: content;
+  /* Keeps the box clear of the tray when a phone scrolls it into view. */
+  scroll-margin-block: 1rem 7rem;
+  width: 100%;
+  min-height: 3rem;
+  max-height: 14rem;
+  resize: none;
+  border: 1px solid var(--stone-300);
+  border-radius: 0.5rem;
+  background: color-mix(in oklab, white 45%, var(--shokoto-milk));
+  padding: 0.6875rem 0.875rem;
+  font-size: 1rem;
+  line-height: 1.5;
+}
+
 .lineup input[type="checkbox"] {
   width: 1.25rem;
   height: 1.25rem;
@@ -37,10 +54,6 @@
     color-mix(in oklab, var(--shokoto-gold) 55%, white) 48%,
     var(--shokoto-gold)
   );
-}
-
-.lineup-star {
-  color: var(--shokoto-gold-ink);
 }
 
 /* The board has its own way around, and the site's corner controls would cover the song tray. */
@@ -108,23 +121,53 @@ body:has(.lineup) :is(.lamp-toggle, .back-to-top) {
   inset: 0;
 }
 
-.lineup-pick {
-  display: grid;
-  width: 2.25rem;
-  height: 2.75rem;
-  flex-shrink: 0;
-  place-items: center;
-  font-size: 1.25rem;
+/* ─── A song row: handle, words, then its actions, each in its own column ─── */
+.lineup-song {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: 0.375rem;
+  min-height: 4rem;
+  padding-block: 0.625rem;
 }
 
-.lineup-pick[data-added] > span {
+.lineup-song-actions {
+  display: flex;
+  flex-shrink: 0;
+  flex-direction: row-reverse;
+  align-items: center;
+}
+
+.lineup-icon {
   display: grid;
-  width: 1.5rem;
-  height: 1.5rem;
+  width: 2.5rem;
+  height: 2.5rem;
+  flex-shrink: 0;
   place-items: center;
+}
+
+.lineup-pick[data-added] > svg {
+  box-sizing: content-box;
   border-radius: 50%;
   background: var(--shokoto-gold);
-  font-size: 0.875rem;
+  padding: 0.25rem;
+}
+
+.lineup-mark,
+.lineup-note,
+.lineup-song .lineup-clash {
+  margin-top: 0.1875rem;
+  font-family: var(--font-geist-mono);
+  font-size: 0.75rem;
+  line-height: 1.35;
+}
+
+.lineup-mark {
+  color: var(--shokoto-gold-ink);
+}
+
+.lineup-note {
+  color: var(--stone-400);
 }
 
 @media (hover: hover) {
@@ -146,7 +189,6 @@ body:has(.lineup) :is(.lamp-toggle, .back-to-top) {
 
 .lineup-cell[data-clash] {
   background: color-mix(in oklab, var(--shokoto-alert) 9%, var(--shokoto-milk));
-  box-shadow: inset 3px 0 var(--shokoto-alert);
 }
 
 .lineup-slot-set {
@@ -236,7 +278,7 @@ body:has(.lineup) :is(.lamp-toggle, .back-to-top) {
   .lineup-slot,
   .lineup-genre {
     display: flex;
-    flex: 1 0 11.5rem;
+    flex: 1 0 13rem;
     flex-direction: column;
     min-width: 0;
     min-height: 32rem;
@@ -247,6 +289,29 @@ body:has(.lineup) :is(.lamp-toggle, .back-to-top) {
   .lineup-slot:last-child,
   .lineup-genre:last-child {
     border-right: 0;
+  }
+
+  .lineup-song {
+    padding-inline: 0.5rem;
+  }
+
+  .lineup-pasted .lineup-song {
+    padding-inline: 0.75rem;
+  }
+
+  .lineup-mine {
+    min-height: 32rem;
+    border: 1px solid var(--stone-300);
+  }
+
+  /* A column is too narrow for icons side by side. */
+  :is(.lineup-slot, .lineup-genre) .lineup-song-actions {
+    flex-direction: column;
+  }
+
+  :is(.lineup-slot, .lineup-genre) .lineup-icon {
+    width: 2rem;
+    height: 2rem;
   }
 
   .lineup-slot[data-gap] {

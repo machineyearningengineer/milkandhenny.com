@@ -1,15 +1,18 @@
 import { useEffect, useState, useSyncExternalStore } from "react";
 
 import {
+  formatRange,
   formatTime,
   placeInOrder,
   slotsPlaying,
   songsInSlot,
   type LineupSlot,
   type LineupSong,
+  type SongInput,
 } from "../types";
-import { AddSongSheet, EditLinkSheet, SetDetailsSheet } from "./DjSheets";
-import { LineupTimeline } from "./LineupTimeline";
+import { EditLinkSheet, SetDetailsSheet } from "./DjSheets";
+import { LineupIcon } from "./LineupIcon";
+import { LineupTimeline, barText } from "./LineupTimeline";
 import { BarsSheet, SlotSheet, SongSheet } from "./OwnerSheets";
 import { GenreColumns, SetList, SongBank, placeNames, type SongControls } from "./SongRows";
 import { useLineup } from "./useLineup";
@@ -19,7 +22,7 @@ import "./lineup.css";
 type Sheet =
   | { kind: "claim" | "set" | "slot"; slotId: string }
   | { kind: "new-slot" | "bars" }
-  | { kind: "new-song" | "add-song"; title: string }
+  | { kind: "new-song"; title: string }
   | { kind: "song"; songId: string }
   | { kind: "link"; title: string; link: string; explanation: string };
 
@@ -52,7 +55,7 @@ export function LineupPage() {
   const [sheet, setSheet] = useState<Sheet | null>(null);
   const [lift, setLift] = useState<Lift | null>(null);
   const [opened, setOpened] = useState<Record<string, boolean>>({});
-  const [view, setView] = useState<"time" | "genre">("time");
+  const [chosenView, setView] = useState<"mine" | "time" | "genre" | null>(null);
   const wide = useWide();
   const [chosenId, setChosenId] = useState<string | null>(null);
   const [spoken, setSpoken] = useState("");
@@ -65,6 +68,9 @@ export function LineupPage() {
   const songById = (id: string) => board.songs.find((song) => song.id === id);
   const target = owner ? (slotById(chosenId) ?? slotById(mySlotId)) : slotById(mySlotId);
   const targetId = target?.id;
+  const mySlot = slotById(mySlotId);
+  // A DJ starts on their own slot. The whole night is one tap away.
+  const view = chosenView === "mine" || !chosenView ? (mySlot ? "mine" : "time") : chosenView;
   const mayChange = owner || !board.locked;
   const mayEditSlot = (slotId: string) =>
     mayChange && (owner ? slotById(slotId)?.claimable === true : slotId === mySlotId);
@@ -80,7 +86,7 @@ export function LineupPage() {
     void edit(
       { type: "place-song", songId, slotId, index, fromSlotId: from },
       adding
-        ? `Added to ${formatTime(slot.startsAt)}.${others.length ? ` Also: ${placeNames(others)}.` : ""}`
+        ? `Added to ${formatTime(slot.startsAt)}.${others.length ? ` Also ${placeNames(others)}.` : ""}`
         : undefined,
     );
   };
@@ -197,7 +203,7 @@ export function LineupPage() {
       ?.scrollIntoView({ behavior: reduced ? "auto" : "smooth", block: "start" });
   };
   const showSet = (slotId: string) => {
-    setView("time");
+    setView(slotId === mySlotId ? "mine" : "time");
     // Wait for the time view to be on the page before scrolling to it.
     requestAnimationFrame(() => jump(`[data-slot-id="${slotId}"]`));
   };
@@ -205,6 +211,61 @@ export function LineupPage() {
 
   const isOpen = (slot: LineupSlot) =>
     opened[slot.id] ?? (wide || slot.id === mySlotId || slot.id === chosenId);
+
+  const renderList = (slot: LineupSlot) => {
+    const editable = mayEditSlot(slot.id);
+    const dragOver = editable && over?.slotId === slot.id;
+    return (
+      <SetList
+        board={board}
+        slot={slot}
+        controls={editable ? controls : null}
+        insertAt={dragOver ? over : null}
+        onPickUp={(songId) =>
+          setLift({ songId, from: slot.id, slotId: slot.id, index: 0, tapped: true })
+        }
+        onPutDown={lift?.tapped && lift.slotId === slot.id ? (index) => putDown(lift, index) : null}
+        onRemove={(songId) => takeOut(songId, slot.id)}
+      />
+    );
+  };
+
+  /** A DJ's own slot by itself: when, who is either side, and the songs. */
+  const renderMySet = (slot: LineupSlot) => {
+    const at = board.slots.findIndex((other) => other.id === slot.id);
+    const name = (other: LineupSlot | undefined) =>
+      other && (other.djName ?? (other.claimable ? "an open slot" : other.vibe));
+    const [before, after] = [name(board.slots[at - 1]), name(board.slots[at + 1])];
+    const around = [before && `After ${before}`, after && `before ${after}`].filter(Boolean);
+    const bars = board.bars.filter(
+      (bar) => bar.startsAt < slot.endsAt && bar.endsAt > slot.startsAt,
+    );
+    return (
+      <section
+        aria-label="My set"
+        data-slot-id={slot.id}
+        data-drop-slot={mayEditSlot(slot.id) ? slot.id : undefined}
+        data-drop-active={over?.slotId === slot.id ? "" : undefined}
+        className="lineup-mine"
+      >
+        <div className="relative flex items-start justify-between gap-4 border-b border-[var(--stone-300)] pb-4 lg:px-4 lg:pt-4">
+          <div className="min-w-0 [overflow-wrap:anywhere]">
+            <p className="font-mono text-xl font-bold tracking-tight">
+              {formatRange(slot.startsAt, slot.endsAt)}
+            </p>
+            <h2 className="mt-1 font-serif text-2xl font-semibold leading-tight">{slot.vibe}</h2>
+            <p className="font-serif text-base">{slot.djName}</p>
+            <p className="mt-2 font-serif text-sm theme-muted">
+              {around.join(", ")}
+              {bars.length > 0 && `. ${bars.map(barText).join(", ")}`}
+            </p>
+          </div>
+          {renderActions(slot)}
+        </div>
+        {renderList(slot)}
+      </section>
+    );
+  };
 
   const renderSet = (slot: LineupSlot) => {
     const songs = songsInSlot(board, slot);
@@ -224,27 +285,11 @@ export function LineupPage() {
         >
           <span className={wide && !open ? "sr-only" : ""}>
             {plural(songs.length, "song")}
-            {clashes > 0 && <span className="lineup-clash"> ⚠ {clashes} shared</span>}
+            {clashes > 0 && <span className="lineup-clash">, {clashes} shared</span>}
           </span>
-          <span aria-hidden className="text-base">
-            {open ? "−" : "+"}
-          </span>
+          <LineupIcon name={open ? "close" : "open"} />
         </button>
-        {(open || dragOver) && (
-          <SetList
-            board={board}
-            slot={slot}
-            controls={editable ? controls : null}
-            insertAt={dragOver ? over : null}
-            onPickUp={(songId) =>
-              setLift({ songId, from: slot.id, slotId: slot.id, index: 0, tapped: true })
-            }
-            onPutDown={
-              lift?.tapped && lift.slotId === slot.id ? (index) => putDown(lift, index) : null
-            }
-            onRemove={(songId) => takeOut(songId, slot.id)}
-          />
-        )}
+        {(open || dragOver) && renderList(slot)}
       </>
     );
   };
@@ -310,16 +355,21 @@ export function LineupPage() {
       if (target.songIds.includes(songId)) takeOut(songId, target.id);
       else place(songId, target.id, null, null);
     },
-    onNew:
-      owner || (mayChange && target)
-        ? (title: string) => setSheet({ kind: owner ? "new-song" : "add-song", title })
+    onAddSongs:
+      mayChange && target
+        ? (songs: SongInput[]) =>
+            edit(
+              { type: "add-songs", slotId: target.id, songs },
+              `Added ${songs.length === 1 ? songs[0].title : plural(songs.length, "song")} to ${formatTime(target.startsAt)}.`,
+            )
         : null,
+    onNew: owner ? (title: string) => setSheet({ kind: "new-song", title }) : null,
     onEdit: owner ? (song: LineupSong) => setSheet({ kind: "song", songId: song.id }) : null,
   };
   const intro = board.locked
     ? "The line-up is locked. Here’s the night."
     : mySlotId
-      ? "Tap songs to add them. Drag to change the order."
+      ? "Tap songs to add them, or paste your own list."
       : openCount > 0
         ? "DJs: tap an open time to claim it, then play what you want."
         : "Every slot is taken. Here’s the night.";
@@ -338,14 +388,14 @@ export function LineupPage() {
           </p>
         </header>
         {board.viewer.linkExpired && !owner && (
-          <p className="mt-3 border-l-4 border-[var(--shokoto-alert)] pl-3 font-serif">
+          <p className="mt-3 font-serif text-[var(--shokoto-alert)]">
             Your slot was changed, so this browser can’t edit it any more. Ask Abel for a new link.
           </p>
         )}
 
         <div className="mt-5 flex flex-wrap items-center gap-2">
           <div role="group" aria-label="Organise by" className="flex">
-            {(["time", "genre"] as const).map((option) => (
+            {([...(mySlot ? (["mine"] as const) : []), "time", "genre"] as const).map((option) => (
               <button
                 key={option}
                 type="button"
@@ -356,13 +406,13 @@ export function LineupPage() {
                 }}
                 className="mh-action mh-action--secondary -ml-px first:ml-0 aria-pressed:bg-[var(--shokoto-gold)]"
               >
-                by {option}
+                {option === "mine" ? "my set" : `by ${option}`}
               </button>
             ))}
           </div>
           {view === "time" && !target && (
             <button type="button" onClick={() => jump("#songs")} className="mh-action lg:hidden">
-              song bank ↓
+              song bank
             </button>
           )}
           {owner && (
@@ -405,17 +455,27 @@ export function LineupPage() {
         </p>
         <div className="mt-4">
           {view === "genre" ? (
-            <GenreColumns {...list} />
+            <GenreColumns
+              board={board}
+              target={list.target}
+              controls={list.controls}
+              onToggle={list.onToggle}
+              onEdit={list.onEdit}
+            />
           ) : (
             <div className="grid grid-cols-[minmax(0,1fr)] gap-12 lg:grid-cols-[minmax(0,1fr)_21rem] lg:items-start lg:gap-6">
-              <LineupTimeline
-                board={board}
-                dropSlotId={over?.slotId && mayEditSlot(over.slotId) ? over.slotId : null}
-                mayDropOn={mayEditSlot}
-                isOpen={isOpen}
-                renderSet={renderSet}
-                renderActions={renderActions}
-              />
+              {view === "mine" && mySlot ? (
+                renderMySet(mySlot)
+              ) : (
+                <LineupTimeline
+                  board={board}
+                  dropSlotId={over?.slotId && mayEditSlot(over.slotId) ? over.slotId : null}
+                  mayDropOn={mayEditSlot}
+                  isOpen={isOpen}
+                  renderSet={renderSet}
+                  renderActions={renderActions}
+                />
+              )}
               <div className="lg:sticky lg:top-4 lg:max-h-[calc(100dvh-2rem)] lg:overflow-y-auto lg:border lg:border-[var(--stone-300)]">
                 <SongBank {...list} />
               </div>
@@ -429,7 +489,7 @@ export function LineupPage() {
           data-drop-slot={target.id}
           data-drop-active={over?.slotId === target.id ? "" : undefined}
           className={`lineup-tray fixed inset-x-0 bottom-0 z-30 border-t border-[var(--stone-300)] bg-[var(--shokoto-milk-deep)] px-5 pt-2.5 ${
-            view === "time" ? "lg:hidden" : "lg:px-8"
+            view === "genre" ? "lg:px-8" : "lg:hidden"
           }`}
         >
           <div className="flex items-center justify-between gap-3">
@@ -450,7 +510,7 @@ export function LineupPage() {
                 </>
               )}
             </button>
-            {view === "time" && (
+            {view !== "genre" && (
               <button
                 type="button"
                 onClick={() => jump("#songs")}
@@ -519,20 +579,6 @@ export function LineupPage() {
     if (sheet.kind === "song") {
       const song = songById(sheet.songId);
       return song ? <SongSheet {...common} song={song} title="" /> : null;
-    }
-    if (sheet.kind === "add-song") {
-      return target ? (
-        <AddSongSheet
-          slot={target}
-          title={sheet.title}
-          saving={saving}
-          onClose={close}
-          onSave={async (song) => {
-            if (await edit({ type: "add-song", slotId: target.id, song }, `Added ${song.title}.`))
-              close();
-          }}
-        />
-      ) : null;
     }
     const slot = "slotId" in sheet ? slotById(sheet.slotId) : null;
     if (sheet.kind === "new-slot" || sheet.kind === "slot") {

@@ -11,7 +11,7 @@ import {
   type TimelineRow,
 } from "../types";
 
-function barText(bar: LineupBar): string {
+export function barText(bar: LineupBar): string {
   const when =
     bar.endsAt - bar.startsAt < 5
       ? `at ${formatTime(bar.startsAt)}`
@@ -116,7 +116,7 @@ function TimelineItem({
         {slot ? (
           <>
             {slot.bigMoment && (
-              <p className="font-mono text-[0.6875rem] font-bold">★ the big moment</p>
+              <p className="font-mono text-[0.6875rem] font-bold">The big moment</p>
             )}
             <h3 className="font-serif text-lg font-semibold leading-tight tracking-tight [overflow-wrap:anywhere]">
               {slot.djName ?? (slot.claimable ? "Open" : slot.vibe)}
@@ -141,7 +141,7 @@ function TimelineItem({
         {starting.length > 0 && (
           <ul className="mt-2 space-y-0.5 font-mono text-xs">
             {starting.map(({ bar }) => (
-              <li key={bar.id}>+ {barText(bar)}</li>
+              <li key={bar.id}>{barText(bar)}</li>
             ))}
           </ul>
         )}

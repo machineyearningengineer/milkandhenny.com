@@ -8,6 +8,7 @@ import {
   type LineupViewer,
 } from "@/features/lineup/lineup.server";
 import {
+  readSongLines,
   slotsPlaying,
   songsInSlot,
   type LineupAction,
@@ -115,11 +116,11 @@ describeWithDatabase("line-up board (postgres)", () => {
     const one = await claim(1410, "DJ One");
     const two = await claim(1500, "DJ Two");
     const extra = { title: "Brand New", artist: "Someone", link: "" };
-    await editLineup(one.viewer, { type: "add-song", slotId: one.slotId, song: extra });
+    await editLineup(one.viewer, { type: "add-songs", slotId: one.slotId, songs: [extra] });
     let board = await editLineup(two.viewer, {
-      type: "add-song",
+      type: "add-songs",
       slotId: two.slotId,
-      song: extra,
+      songs: [extra],
     });
     const songId = song(board, "Brand New").id;
     board = await editLineup(one.viewer, { type: "return-song", songId, slotId: one.slotId });
@@ -198,9 +199,9 @@ describeWithDatabase("line-up board (postgres)", () => {
       { type: "save-set", slotId: two.slotId, djName: "Mine now", vibe: "" },
       { type: "release-slot", slotId: two.slotId },
       {
-        type: "add-song",
+        type: "add-songs",
         slotId: two.slotId,
-        song: { title: "New", artist: "Someone", link: "" },
+        songs: [{ title: "New", artist: "Someone", link: "" }],
       },
     ];
     const before = await getLineupBoard(guest);
@@ -291,17 +292,17 @@ describeWithDatabase("line-up board (postgres)", () => {
 
     const count = board.songs.length;
     board = await act({
-      type: "add-song",
+      type: "add-songs",
       slotId: one.slotId,
-      song: { title: "quiero bailar", artist: "IVY QUEEN", link: "" },
+      songs: [{ title: "quiero bailar", artist: "IVY QUEEN", link: "" }],
     });
     expect(board.songs).toHaveLength(count);
     expect(titles(board, one.slotId)).toEqual(["Dale Don Dale", "Yo Voy", "Quiero Bailar"]);
 
     board = await act({
-      type: "add-song",
+      type: "add-songs",
       slotId: one.slotId,
-      song: { title: "Brand New", artist: "Someone", link: "https://youtu.be/x" },
+      songs: [{ title: "Brand New", artist: "Someone", link: "https://youtu.be/x" }],
     });
     expect(song(board, "Brand New").group).toBe("added");
     expect(titles(board, one.slotId)).toContain("Brand New");
@@ -311,6 +312,29 @@ describeWithDatabase("line-up board (postgres)", () => {
       slotId: one.slotId,
     });
     expect(board.songs).toHaveLength(count);
+  });
+
+  it("should add a pasted list in order, matching the bank and saving all or nothing", async () => {
+    const one = await claim(1380, "DJ One");
+    const add = (text: string) =>
+      editLineup(one.viewer, {
+        type: "add-songs",
+        slotId: one.slotId,
+        songs: readSongLines(text),
+      });
+    const before = one.board.songs.length;
+    let board = await add("1. Daddy Yankee - gasolina\n2. Brand New - Someone\nPile\nJust A Title");
+    expect(titles(board, one.slotId)).toEqual(["Gasolina", "Brand New", "Pilé", "Just A Title"]);
+    expect(board.songs).toHaveLength(before + 2);
+    // The same list again changes nothing.
+    board = await add("Gasolina\nJust A Title\nbrand new by someone");
+    expect(titles(board, one.slotId)).toHaveLength(4);
+    expect(board.songs).toHaveLength(before + 2);
+
+    await expect(
+      add(Array.from({ length: 38 }, (_, index) => `Song ${index} - DJ`).join("\n")),
+    ).rejects.toThrow("40 songs");
+    expect((await getLineupBoard(guest)).songs).toHaveLength(before + 2);
   });
 
   it("should reject blank, oversized and unsafe input", async () => {
@@ -324,9 +348,9 @@ describeWithDatabase("line-up board (postgres)", () => {
     const one = await claim(1410, "DJ One");
     await expect(
       editLineup(one.viewer, {
-        type: "add-song",
+        type: "add-songs",
         slotId,
-        song: { title: "T", artist: "A", link: "https://evil.example" },
+        songs: [{ title: "T", artist: "A", link: "https://evil.example" }],
       }),
     ).rejects.toThrow("Use a link from");
   });

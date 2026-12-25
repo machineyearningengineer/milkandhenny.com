@@ -9,6 +9,7 @@ import {
   NIGHT_ENDS,
   NIGHT_STARTS,
   SONG_GROUPS,
+  findInBank,
   parseMusicLink,
   placeInOrder,
   type BarInput,
@@ -31,6 +32,7 @@ const TOKEN_PATTERN = /^dj_[A-Za-z0-9_-]{32}$/;
 const UUID_PATTERN = /^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/i;
 const LOCKED = "The line-up is locked. Ask Abel if something needs to change.";
 const MIX = "That part of the night is a pre-made mix.";
+const FULL_SET = `A slot can hold ${LINEUP_LIMITS.songsPerSlot} songs.`;
 const NOT_YOURS = "Only that slot’s DJ can change it.";
 
 export const isLineupToken = (value: unknown): value is string =>
@@ -190,14 +192,14 @@ function times(startsAt: unknown, endsAt: unknown) {
   return { startsAt, endsAt };
 }
 
-function songFields(song: SongInput) {
+function songFields(song: SongInput, artistNeeded = true) {
   const link = parseMusicLink(typeof song?.link === "string" ? song.link : "");
   if (link === undefined) {
     throw new LineupError("Use a link from Spotify, Apple Music, YouTube, SoundCloud or similar.");
   }
   return {
     title: text(song?.title, LINEUP_LIMITS.title, "a song title"),
-    artist: text(song?.artist, LINEUP_LIMITS.artist, "an artist"),
+    artist: text(song?.artist, LINEUP_LIMITS.artist, "an artist", artistNeeded),
     link,
   };
 }
@@ -275,7 +277,7 @@ async function placeSong(
     index,
   );
   if (order.length > LINEUP_LIMITS.songsPerSlot) {
-    throw new LineupError(`A slot can hold ${LINEUP_LIMITS.songsPerSlot} songs.`);
+    throw new LineupError(FULL_SET);
   }
   if (from && from.id !== slot.id) {
     await client.query("delete from lineup_picks where slot_id = $1 and song_id = $2", [
@@ -526,20 +528,36 @@ async function applyAction(client: PoolClient, viewer: LineupViewer, action: Lin
       }
       return;
     }
-    case "add-song": {
+    case "add-songs": {
       const slot = await findEditableSlot(client, viewer, action.slotId);
-      const fields = songFields(action.song);
-      const song =
-        (await findSameSong(client, fields.title, fields.artist)) ??
-        (await insertSong(client, {
-          ...fields,
-          group: "added",
-          favourite: false,
-          mustPlay: false,
-          inMix: false,
-          addedByDj: true,
-        }));
-      return placeSong(client, song, slot, null);
+      if (!slot.claimable) throw new LineupError(MIX);
+      if (!Array.isArray(action.songs) || action.songs.length === 0) {
+        throw new LineupError("Add a song title.");
+      }
+      if (action.songs.length > LINEUP_LIMITS.songsPerSlot) throw new LineupError(FULL_SET);
+      const bank = await client.query<SongRow>(
+        "select * from lineup_songs where board_slug = $1 order by list_order",
+        [LINEUP_BOARD],
+      );
+      const order = (await slotSongs(client, slot.id)).map((song) => song.id);
+      for (const input of action.songs) {
+        const fields = songFields(input, false);
+        let song = findInBank(bank.rows, fields);
+        if (!song) {
+          song = await insertSong(client, {
+            ...fields,
+            group: "added",
+            favourite: false,
+            mustPlay: false,
+            inMix: false,
+            addedByDj: true,
+          });
+          bank.rows.push(song);
+        }
+        if (!order.includes(song.id)) order.push(song.id);
+      }
+      if (order.length > LINEUP_LIMITS.songsPerSlot) throw new LineupError(FULL_SET);
+      return saveSet(client, slot.id, order);
     }
     case "save-set": {
       const slot = await findEditableSlot(client, viewer, action.slotId);

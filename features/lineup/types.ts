@@ -131,7 +131,8 @@ export type LineupAction =
       fromSlotId?: string | null;
     }
   | { type: "return-song"; songId: string; slotId: string }
-  | { type: "add-song"; slotId: string; song: SongInput }
+  /** Songs a DJ typed or pasted. Ones the bank already has are used from there. */
+  | { type: "add-songs"; slotId: string; songs: SongInput[] }
   | { type: "save-set"; slotId: string; djName: string; vibe: string }
   | { type: "release-slot"; slotId: string }
   // Owner only from here.
@@ -316,4 +317,71 @@ export function parseMusicLink(value: string): string | null | undefined {
   if (!MUSIC_HOSTS.some((known) => host === known || host.endsWith(`.${known}`))) return undefined;
   url.protocol = "https:";
   return url.href.length <= LINEUP_LIMITS.link ? url.href : undefined;
+}
+
+/** A line from a pasted list: "Title - Artist", "Title by Artist" or just a title, link optional. */
+function readSongLine(line: string): SongInput {
+  const address = /https?:\/\/\S+/i.exec(line)?.[0] ?? "";
+  const words = line
+    .replace(address, "")
+    // Numbering, bullets and track lengths come along when a playlist is copied.
+    .replace(/^\s*(?:\d{1,3}[.)]\s+|[-•*]\s+)/, "")
+    .replace(/\s+\(?\d{1,2}:\d{2}\)?\s*$/, "")
+    .trim();
+  const [, title, artist] =
+    /^(.+?)(?:\s+[-–—]\s+|\t+)(.+)$/.exec(words) ?? /^(.+)\s+by\s+(.+)$/i.exec(words) ?? [];
+  return {
+    title: (title ?? words).trim().slice(0, LINEUP_LIMITS.title),
+    artist: (artist ?? "").trim().slice(0, LINEUP_LIMITS.artist),
+    link: parseMusicLink(address) ?? "",
+  };
+}
+
+/** One song for each line. A line that is only a link has no title, so the page can point it out. */
+export function readSongLines(text: string): SongInput[] {
+  const seen = new Set<string>();
+  return text
+    .split(/\r?\n/)
+    .filter((line) => line.trim())
+    .map(readSongLine)
+    .filter((song) => {
+      const key = `${fold(song.title)}|${fold(song.artist)}|${song.title ? "" : song.link}`;
+      return !seen.has(key) && seen.add(key);
+    });
+}
+
+const fold = (value: string) =>
+  value
+    .normalize("NFD")
+    .replace(/\p{M}/gu, "")
+    .toLowerCase()
+    .replace(/[^\p{L}\p{N}]+/gu, " ")
+    .trim() || value.trim().toLowerCase();
+
+/** Finds a typed song in the bank, whichever way round title and artist were written. */
+export function findInBank<T extends { title: string; artist: string }>(
+  songs: readonly T[],
+  { title, artist }: { title: string; artist: string },
+): T | undefined {
+  const named = (name: string) =>
+    songs.filter(
+      (song) =>
+        fold(name) &&
+        [song.title, song.title.replace(/\(.*?\)/g, "")].some(
+          (known) => fold(known) === fold(name),
+        ),
+    );
+  const by = (song: T, name: string) => {
+    const [known, given] = [` ${fold(song.artist)} `, ` ${fold(name)} `];
+    return known.includes(given) || given.includes(known);
+  };
+  const exact = named(title).find((song) => fold(song.artist) === fold(artist));
+  if (exact) return exact;
+  if (!artist) {
+    const matches = named(title);
+    return matches.length === 1 ? matches[0] : undefined;
+  }
+  return (
+    named(title).find((song) => by(song, artist)) ?? named(artist).find((song) => by(song, title))
+  );
 }

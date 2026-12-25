@@ -2,14 +2,18 @@ import { Fragment, useMemo, useState } from "react";
 
 import {
   SONG_GROUPS,
+  findInBank,
   formatTime,
+  readSongLines,
   slotsPlaying,
   songsInSlot,
   type LineupBoard,
   type LineupSlot,
   type LineupSong,
   type SongGroup,
+  type SongInput,
 } from "../types";
+import { LineupIcon } from "./LineupIcon";
 
 /** `from` is the set a song is picked up from, or null for the song bank. */
 export type SongControls = {
@@ -60,51 +64,42 @@ function DragHandle({
 
 function SongName({
   song,
-  note,
+  genre,
   playing,
   clash,
 }: {
   song: LineupSong;
-  note?: string;
+  genre?: string;
   /** Who else has it, in words. */
   playing: string;
   clash: boolean;
 }) {
+  const mark = song.mustPlay ? "Must play" : song.favourite ? "Abel’s pick" : "";
   return (
-    <div className="min-w-0 flex-1 py-1 [overflow-wrap:anywhere]">
-      <p className="font-serif text-base font-semibold leading-tight">
-        {song.title}{" "}
-        {(song.mustPlay || song.favourite) && (
-          <span className="lineup-star whitespace-nowrap font-mono text-[0.6875rem] font-bold">
-            {song.mustPlay ? "★ must play" : "♥ Abel’s pick"}
-          </span>
-        )}
+    <div className="min-w-0 flex-1 [overflow-wrap:anywhere]">
+      <p className="font-serif text-base font-semibold leading-tight">{song.title}</p>
+      <p className="mt-0.5 font-serif text-sm leading-snug theme-muted">
+        {[song.artist, genre].filter(Boolean).join(" · ")}
       </p>
-      <p className="font-serif text-sm leading-snug theme-muted">
-        {song.artist}
-        {note && ` · ${note}`}
-        {song.link && (
-          <>
-            {" · "}
-            <a
-              href={song.link}
-              target="_blank"
-              rel="noopener noreferrer nofollow ugc"
-              aria-label={`Listen to ${song.title}`}
-              className="relative z-10 inline-block py-1 underline underline-offset-2"
-            >
-              listen
-            </a>
-          </>
-        )}
-      </p>
-      {playing && (
-        <p className={`font-mono text-xs leading-snug ${clash ? "lineup-clash" : "theme-muted"}`}>
-          {clash && "⚠ "}
-          {playing}
-        </p>
-      )}
+      {mark && <p className="lineup-mark">{mark}</p>}
+      {playing && <p className={clash ? "lineup-clash" : "lineup-note"}>{playing}</p>}
     </div>
+  );
+}
+
+function Listen({ song }: { song: LineupSong }) {
+  if (!song.link) return null;
+  return (
+    <a
+      href={song.link}
+      target="_blank"
+      rel="noopener noreferrer nofollow ugc"
+      aria-label={`Listen to ${song.title}`}
+      title="Listen"
+      className="lineup-icon relative z-10 theme-muted"
+    >
+      <LineupIcon name="listen" />
+    </a>
   );
 }
 
@@ -155,7 +150,7 @@ export function SetList({
                     }
                   : undefined
               }
-              className={`lineup-cell flex items-center gap-x-1 py-0.5 lg:px-2 ${
+              className={`lineup-cell lineup-song ${
                 insertAt?.songId === song.id ? "opacity-40" : ""
               }`}
             >
@@ -173,19 +168,23 @@ export function SetList({
               )}
               <SongName
                 song={song}
-                playing={also.length > 0 ? `Also: ${placeNames(also)}` : ""}
+                playing={also.length > 0 ? `Also ${placeNames(also)}` : ""}
                 clash
               />
-              {controls && (
-                <button
-                  type="button"
-                  aria-label={`Remove ${song.title}`}
-                  onClick={() => onRemove(song.id)}
-                  className="grid h-11 w-8 shrink-0 place-items-center font-mono text-base theme-muted"
-                >
-                  ×
-                </button>
-              )}
+              <div className="lineup-song-actions">
+                {controls && (
+                  <button
+                    type="button"
+                    aria-label={`Remove ${song.title}`}
+                    title="Take out of this set"
+                    onClick={() => onRemove(song.id)}
+                    className="lineup-icon theme-muted"
+                  >
+                    <LineupIcon name="remove" />
+                  </button>
+                )}
+                <Listen song={song} />
+              </div>
             </li>
           </Fragment>
         );
@@ -205,7 +204,9 @@ type ListProps = {
   controls: SongControls | null;
   onToggle: (songId: string) => void;
   onEdit: ((song: LineupSong) => void) | null;
-  /** Adds a song the bank does not have, starting from what was searched for. */
+  /** Adds typed or pasted songs to the target. Resolves to whether they were saved. */
+  onAddSongs: ((songs: SongInput[]) => Promise<boolean>) | null;
+  /** Abel's full form for a new bank song. */
   onNew: ((title: string) => void) | null;
 };
 
@@ -218,7 +219,7 @@ function ListSong({
   onToggle,
   onEdit,
   showGenre,
-}: Omit<ListProps, "onNew"> & { song: LineupSong; showGenre: boolean }) {
+}: Omit<ListProps, "onNew" | "onAddSongs"> & { song: LineupSong; showGenre: boolean }) {
   const playing = slotsPlaying(board, song);
   const added = target?.songIds.includes(song.id) ?? false;
   const others = playing.filter((slot) => !added || slot.id !== target?.id);
@@ -229,76 +230,79 @@ function ListSong({
       data-list-song={song.id}
       data-clash={clash ? "" : undefined}
       onPointerDown={controls ? (event) => controls.onGrab(event, song.id, null) : undefined}
-      className="lineup-cell relative flex items-center gap-x-1 py-0.5 lg:px-2"
+      className="lineup-cell lineup-song"
     >
       {controls && (
         <DragHandle song={song} from={null} controls={controls} onTap={() => onToggle(song.id)} />
       )}
       <SongName
         song={song}
-        note={genre}
-        playing={others.length > 0 ? `${added ? "Also: " : ""}${placeNames(others)}` : ""}
+        genre={genre}
+        playing={others.length > 0 ? `${added ? "Also " : ""}${placeNames(others)}` : ""}
         clash={clash}
       />
-      {onEdit && (
-        <button
-          type="button"
-          onClick={() => onEdit(song)}
-          aria-label={`Edit ${song.title}`}
-          className="relative z-10 min-h-11 px-2 font-mono text-xs underline underline-offset-2"
-        >
-          edit
-        </button>
-      )}
-      {target && (
-        <button
-          type="button"
-          onClick={() => onToggle(song.id)}
-          aria-label={
-            onEdit
-              ? `${added ? "Remove" : "Add"} ${song.title} ${added ? "from" : "to"} ${formatTime(target.startsAt)}`
-              : `${added ? "Remove" : "Add"} ${song.title} ${added ? "from" : "to"} my slot`
-          }
-          className="lineup-pick"
-          data-added={added ? "" : undefined}
-        >
-          <span aria-hidden>{added ? "✓" : "+"}</span>
-        </button>
-      )}
+      <div className="lineup-song-actions">
+        {target && (
+          <button
+            type="button"
+            onClick={() => onToggle(song.id)}
+            aria-label={`${added ? "Remove" : "Add"} ${song.title} ${added ? "from" : "to"} ${
+              onEdit ? formatTime(target.startsAt) : "my slot"
+            }`}
+            title={added ? "Take out of the set" : "Add to the set"}
+            className="lineup-icon lineup-pick"
+            data-added={added ? "" : undefined}
+          >
+            <LineupIcon name={added ? "added" : "add"} />
+          </button>
+        )}
+        <Listen song={song} />
+        {onEdit && (
+          <button
+            type="button"
+            onClick={() => onEdit(song)}
+            aria-label={`Edit ${song.title}`}
+            className="lineup-link relative z-10 px-1"
+          >
+            edit
+          </button>
+        )}
+      </div>
     </li>
-  );
-}
-
-function NewSong({ title, onNew }: { title: string; onNew: (title: string) => void }) {
-  return (
-    <button
-      type="button"
-      onClick={() => onNew(title)}
-      className="min-h-14 w-full text-left font-serif text-base underline underline-offset-4 lg:px-3"
-    >
-      {title ? `Add “${title}” yourself` : "Not here? Add your own song"}
-    </button>
   );
 }
 
 const rank = (song: LineupSong) => (song.mustPlay ? 0 : song.favourite ? 1 : 2);
 
-/** The whole song bank as one list. Any DJ can take any song, so genre is only a detail here. */
-export function SongBank({ onNew, ...row }: ListProps) {
+/**
+ * The whole song bank under one box, which searches it and also takes songs it does not have. A
+ * pasted list shows what each line will add before anything is saved.
+ */
+export function SongBank({ onAddSongs, onNew, ...row }: ListProps) {
   const { songs } = row.board;
-  const [search, setSearch] = useState("");
-  const query = search.trim().toLocaleLowerCase();
+  const [text, setText] = useState("");
+  const query = text.trim().toLocaleLowerCase();
   const ordered = useMemo(
     () => [...songs].sort((a, b) => rank(a) - rank(b) || a.title.localeCompare(b.title, "en")),
     [songs],
   );
-  const found = ordered.filter((song) => {
-    const group = SONG_GROUPS.find((candidate) => candidate.id === song.group)?.label ?? "";
-    return `${song.title} ${song.artist} ${group}`.toLocaleLowerCase().includes(query);
-  });
+  const lines = readSongLines(text);
+  const pasted = lines.length > 1;
+  const found = pasted
+    ? []
+    : ordered.filter((song) => {
+        const group = SONG_GROUPS.find((candidate) => candidate.id === song.group)?.label ?? "";
+        return `${song.title} ${song.artist} ${group}`.toLocaleLowerCase().includes(query);
+      });
+  const ready = lines.filter((line) => line.title);
+  // One line that names a song in the bank is a search. Its row is there to tap.
+  const known = !pasted && ready[0] ? findInBank(songs, ready[0]) : undefined;
+  const addAll = async () => {
+    if (ready.length > 0 && (await onAddSongs?.(ready))) setText("");
+  };
   return (
     <section aria-labelledby="lineup-songs" id="songs" data-drop-list>
-      <div className="flex items-baseline justify-between border-b border-[var(--shokoto-ink)] py-2 lg:px-2">
+      <div className="flex items-baseline justify-between border-b border-[var(--shokoto-ink)] py-2 lg:px-3">
         <h2 id="lineup-songs" className="font-mono text-sm font-bold">
           song bank
         </h2>
@@ -306,31 +310,80 @@ export function SongBank({ onNew, ...row }: ListProps) {
           {row.target ? "tap to add" : `${songs.length} songs`}
         </p>
       </div>
-      <div className="py-2 lg:px-2">
-        <input
-          type="search"
-          value={search}
-          onChange={(event) => setSearch(event.target.value)}
-          placeholder="Search song, artist or genre"
-          aria-label="Search song, artist or genre"
-          className="font-serif"
+      <div className="py-2 lg:px-3">
+        <textarea
+          rows={1}
+          value={text}
+          onChange={(event) => setText(event.target.value)}
+          onKeyDown={(event) => {
+            if (event.key !== "Enter" || event.shiftKey || event.nativeEvent.isComposing) return;
+            event.preventDefault();
+            if (!known) void addAll();
+            else if (row.target && !row.target.songIds.includes(known.id)) {
+              row.onToggle(known.id);
+              setText("");
+            }
+          }}
+          placeholder={onAddSongs ? "Search, or paste your songs" : "Search song, artist or genre"}
+          aria-label={onAddSongs ? "Search or paste songs, one per line" : "Search songs"}
+          className="lineup-songbox font-serif"
         />
+        {onAddSongs && query && !known && (
+          <button
+            type="button"
+            disabled={ready.length === 0}
+            onClick={() => void addAll()}
+            className="mh-action mh-action--primary mt-2 min-h-12 w-full normal-case disabled:opacity-40"
+          >
+            {pasted ? `Add ${ready.length} songs` : `Add “${ready[0]?.title ?? ""}”`}
+          </button>
+        )}
       </div>
+      {onAddSongs && ready.length < lines.length && (
+        <p className="pb-2 font-serif text-sm lg:px-3">
+          A link needs the song’s name beside it, such as “Gasolina - Daddy Yankee https://…”.
+        </p>
+      )}
+      {pasted && (
+        <ul aria-label="Songs to add" className="lineup-pasted">
+          {ready.map((line) => {
+            const match = findInBank(songs, line);
+            const song = match ?? line;
+            return (
+              <li key={`${line.title}|${line.artist}`} className="lineup-cell lineup-song">
+                <div className="min-w-0 flex-1 [overflow-wrap:anywhere]">
+                  <p className="font-serif text-base font-semibold leading-tight">{song.title}</p>
+                  <p className="mt-0.5 font-serif text-sm theme-muted">{song.artist}</p>
+                </div>
+                <span className="font-mono text-xs theme-muted">{match ? "in bank" : "new"}</span>
+              </li>
+            );
+          })}
+        </ul>
+      )}
       <ul>
         {found.map((song) => (
           <ListSong key={song.id} song={song} showGenre {...row} />
         ))}
       </ul>
-      {found.length === 0 && (
-        <p className="py-4 font-serif theme-muted lg:px-3">Nothing matches “{search.trim()}”.</p>
+      {!pasted && found.length === 0 && (
+        <p className="py-4 font-serif theme-muted lg:px-3">Not in the bank yet.</p>
       )}
-      {onNew && <NewSong title={found.length === 0 ? search.trim() : ""} onNew={onNew} />}
+      {onNew && (
+        <button
+          type="button"
+          onClick={() => onNew(text.trim())}
+          className="min-h-14 w-full text-left font-serif text-base underline underline-offset-4 lg:px-3"
+        >
+          Add a song to the bank
+        </button>
+      )}
     </section>
   );
 }
 
 /** The same songs split by genre, each with the time and DJs that have it. */
-export function GenreColumns({ onNew, ...row }: ListProps) {
+export function GenreColumns(row: Omit<ListProps, "onNew" | "onAddSongs">) {
   const [closed, setClosed] = useState<Partial<Record<SongGroup, boolean>>>({});
   const groups = SONG_GROUPS.map((group) => ({
     ...group,
@@ -359,8 +412,9 @@ export function GenreColumns({ onNew, ...row }: ListProps) {
                 }`}
               >
                 {group.label}
-                <span className="shrink-0 whitespace-nowrap font-normal theme-muted">
-                  {group.songs.length} {closed[group.id] ? "+" : "−"}
+                <span className="flex shrink-0 items-center gap-1 font-normal theme-muted">
+                  {group.songs.length}
+                  <LineupIcon name={closed[group.id] ? "open" : "close"} />
                 </span>
               </button>
             </h2>
@@ -379,7 +433,6 @@ export function GenreColumns({ onNew, ...row }: ListProps) {
           </div>
         ))}
       </div>
-      {onNew && <NewSong title="" onNew={onNew} />}
     </section>
   );
 }

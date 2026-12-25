@@ -1,7 +1,7 @@
 import { useState, type FormEvent } from "react";
 
 import { canUseNativeShare, copyText, shareOrCopy } from "@/lib/client/share";
-import { LINEUP_LIMITS, formatRange, formatTime, type LineupSlot, type SongInput } from "../types";
+import { LINEUP_LIMITS, formatRange, type LineupSlot, type SongInput } from "../types";
 import { LineupSheet, SheetField } from "./LineupSheet";
 
 const submit = (action: () => Promise<unknown>) => (event: FormEvent) => {
@@ -135,40 +135,6 @@ export function EditLinkSheet({
       <button type="button" onClick={onClose} className="mh-action mh-action--quiet w-full">
         done
       </button>
-    </LineupSheet>
-  );
-}
-
-export function AddSongSheet({
-  slot,
-  title,
-  saving,
-  onSave,
-  onClose,
-}: {
-  slot: LineupSlot;
-  /** What they searched for and did not find. */
-  title: string;
-  saving: boolean;
-  onSave: (song: SongInput) => Promise<unknown>;
-  onClose: () => void;
-}) {
-  const [song, setSong] = useState<SongInput>({ title, artist: "", link: "" });
-  return (
-    <LineupSheet title="Add another song" onClose={onClose}>
-      <p className="mt-1 font-serif theme-muted">
-        It goes at the end of the {formatTime(slot.startsAt)} set.
-      </p>
-      <form className="mt-4 space-y-4" onSubmit={submit(() => onSave(song))}>
-        <SongFields song={song} onChange={setSong} />
-        <button
-          type="submit"
-          disabled={saving || !song.title.trim() || !song.artist.trim()}
-          className="mh-action mh-action--primary min-h-12 w-full disabled:opacity-40"
-        >
-          add song
-        </button>
-      </form>
     </LineupSheet>
   );
 }

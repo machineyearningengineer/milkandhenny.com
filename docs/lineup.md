@@ -34,5 +34,9 @@ slot get one winner, and the other is told who has it.
 Two DJs may plan the same song. The board highlights it in both sets, names the other DJ, and leaves
 the choice to them. Songs in the opening mix count too, so a DJ who takes one sees the overlap.
 
+DJs can type or paste songs, one per line, as "Title - Artist", "Title by Artist", or a title alone.
+Each line uses the bank's song when one matches; otherwise it joins the bank under "Added by DJs". A
+pasted list saves completely or not at all. The board does not read playlists from a link.
+
 A must-play song stays with its slot when a DJ leaves or moves, unless another slot also has it.
 Names of DJs, the venue, fees, and contact details never belong in the seed data.

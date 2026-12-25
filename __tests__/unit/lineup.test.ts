@@ -2,11 +2,13 @@ import { describe, expect, it } from "vitest";
 
 import {
   buildTimeline,
+  findInBank,
   formatRange,
   formatTime,
   fromTimeInput,
   parseMusicLink,
   placeInOrder,
+  readSongLines,
   toTimeInput,
   type LineupBar,
   type LineupSlot,
@@ -88,6 +90,46 @@ describe("line-up songs", () => {
     expect(placeInOrder(["a", "b", "c"], "a", 1)).toEqual(["b", "a", "c"]);
     expect(placeInOrder(["a"], "z", null)).toEqual(["a", "z"]);
     expect(placeInOrder(["a"], "z", 99)).toEqual(["a", "z"]);
+  });
+
+  it("should read a pasted list one song per line", () => {
+    const read = (text: string) =>
+      readSongLines(text).map((song) => [song.title, song.artist, song.link]);
+    expect(
+      read(`1. Gasolina - Daddy Yankee 3:12
+• Yo Voy – Zion & Lennox
+
+Pilé by Mauvais Djo
+Jogodo\tWizkid
+Untitled
+Gasolina - Daddy Yankee
+New One - Someone https://youtu.be/x
+https://open.spotify.com/track/1`),
+    ).toEqual([
+      ["Gasolina", "Daddy Yankee", ""],
+      ["Yo Voy", "Zion & Lennox", ""],
+      ["Pilé", "Mauvais Djo", ""],
+      ["Jogodo", "Wizkid", ""],
+      ["Untitled", "", ""],
+      ["New One", "Someone", "https://youtu.be/x"],
+      ["", "", "https://open.spotify.com/track/1"],
+    ]);
+  });
+
+  it("should match a typed song to the bank without guessing between two", () => {
+    const bank = [
+      { title: "Hold You (Hold Yuh)", artist: "Gyptian" },
+      { title: "Jogodo", artist: "Wizkid & Asake" },
+      { title: "Charger", artist: "One" },
+      { title: "Charger", artist: "Two" },
+    ];
+    const find = (title: string, artist = "") => findInBank(bank, { title, artist });
+    expect(find("hold you", "gyptian")).toBe(bank[0]);
+    expect(find("Asake", "Jogodo")).toBe(bank[1]);
+    expect(find("jogodo")).toBe(bank[1]);
+    expect(find("Charger")).toBeUndefined();
+    expect(find("Charger", "Two")).toBe(bank[3]);
+    expect(find("Jogodo", "Somebody Else")).toBeUndefined();
   });
 
   it("should only accept https links to known music sites", () => {

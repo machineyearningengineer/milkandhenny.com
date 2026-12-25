@@ -5167,7 +5167,8 @@ const MIGRATIONS: Migration[] = [
         list_order  bigint generated always as identity,
         song_group  text not null,
         title       text not null check (char_length(title) between 1 and 100),
-        artist      text not null check (char_length(artist) between 1 and 120),
+        -- Blank when a DJ pasted a title on its own.
+        artist      text not null check (char_length(artist) <= 120),
         link        text check (link like 'https://%' and char_length(link) <= 300),
         favourite   boolean not null default false,
         must_play   boolean not null default false,
