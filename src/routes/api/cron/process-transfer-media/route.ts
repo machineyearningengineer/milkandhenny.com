@@ -53,7 +53,7 @@ async function handleGET(request: Request) {
  *
  * The worker already sweeps for stranded files on its reconciliation timer.
  * This is the backstop for the case that sweep cannot cover: the worker itself
- * being down. Both paths share a Redis lock, so running both is harmless.
+ * being down. Each file is rechecked under its row lock, so running both is harmless.
  */
 async function handlePOST(request: Request) {
   const authErr = await requireAuth(request, "cron");

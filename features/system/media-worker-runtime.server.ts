@@ -23,6 +23,7 @@ import {
   requeueTransferMediaJob,
 } from "@/features/transfers/media-queue.server";
 import { reconcileTransferMedia } from "@/features/transfers/media-reconcile.server";
+import { reconcilePostgresTransferMedia } from "@/features/transfers/media-reconcile-postgres.server";
 import {
   stopTransferMediaWorkerStatus,
   updateTransferMediaWorkerStatus,
@@ -88,9 +89,12 @@ const DEFAULT_ERROR_BACKOFF_MS = positiveInteger(
   15_000,
 );
 
-function getReconcileIntervalMs(): number {
+function getReconcileTimer(): { intervalMs: number; cleanup: boolean } {
+  // Failed-file alerts wait for the requeue sweep, so it always runs. Cleanup deletes stored
+  // previews, so it runs only when an interval is set.
   const raw = Number(process.env.MEDIA_RECONCILE_INTERVAL_MS ?? "");
-  return Number.isFinite(raw) && raw >= 0 ? raw : 15 * 60_000;
+  const cleanup = Number.isFinite(raw) && raw > 0;
+  return { intervalMs: cleanup ? raw : 15 * 60_000, cleanup };
 }
 
 function getHeartbeatIntervalMs(): number {
@@ -436,16 +440,24 @@ function maintenance(recoverStuckJobs: boolean, storage: ObjectStorageProvider) 
     ),
     Schedule.spaced(getHeartbeatIntervalMs()),
   );
-  const reconcileIntervalMs = getReconcileIntervalMs();
+  const { intervalMs: reconcileIntervalMs, cleanup } = getReconcileTimer();
   const reconcileLoop =
-    reconcileIntervalMs <= 0
+    process.env.TRANSFER_MEDIA_JOB_STORE !== "postgres" && !cleanup
       ? Effect.never
       : process.env.TRANSFER_MEDIA_JOB_STORE === "postgres"
         ? workerAttempt("postgres_reconcile", async () => {
-            const cancelled = await cancelObsoletePostgresTransferMediaJobs();
-            const abandonedOutputs = await enqueueAbandonedPostgresTransferMediaOutputs();
-            if (cancelled > 0 || abandonedOutputs > 0)
+            const swept =
+              process.env.TRANSFER_CATALOGUE_STORE === "postgres"
+                ? await reconcilePostgresTransferMedia()
+                : null;
+            const repairedFiles = swept?.filesRepaired ?? 0;
+            const cancelled = cleanup ? await cancelObsoletePostgresTransferMediaJobs() : 0;
+            const abandonedOutputs = cleanup
+              ? await enqueueAbandonedPostgresTransferMediaOutputs()
+              : 0;
+            if (repairedFiles > 0 || cancelled > 0 || abandonedOutputs > 0)
               log.info("media.worker", "Postgres media reconciliation completed", {
+                repairedFiles,
                 cancelled,
                 abandonedOutputs,
               });
@@ -620,7 +632,9 @@ export class MediaWorkerService extends Context.Service<
         return {
           drain: (limit) => drainMediaQueues(options, storage.port, limit),
           reconcile: workerAttempt("reconcile", () =>
-            withObjectStorageProvider(storage.port, reconcileTransferMedia),
+            process.env.TRANSFER_CATALOGUE_STORE === "postgres"
+              ? reconcilePostgresTransferMedia()
+              : withObjectStorageProvider(storage.port, reconcileTransferMedia),
           ),
           start:
             getMediaProcessorMode() === "local"
