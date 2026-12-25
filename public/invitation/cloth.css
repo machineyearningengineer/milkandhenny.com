@@ -579,6 +579,23 @@ button {
     padding-bottom: 14px;
   }
 }
+/* A phone browser with its bars showing: keep the buttons above the heap. */
+@media (max-height: 780px) and (max-width: 799px) {
+  .invite .in {
+    padding-top: 14px;
+    padding-bottom: calc(var(--heap, 0px) + 12px);
+  }
+  .invite h1 {
+    font-size: min(20vw, 12dvh);
+    margin: 12px 0 14px -0.05em;
+  }
+  .invite .tx p + p {
+    margin-top: 0.6em;
+  }
+  .invite .acts {
+    margin-top: 10px;
+  }
+}
 @media (max-height: 620px) and (max-width: 799px) {
   .in {
     padding-top: 14px;
