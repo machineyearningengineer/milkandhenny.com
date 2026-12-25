@@ -52,6 +52,10 @@ type PitchThumbnailMetadata = Pick<
   "height" | "placeholder" | "version" | "width" | "widths"
 >;
 
+const THUMBNAIL_METADATA_CACHE_LIMIT = 500;
+// An asset's thumbnail metadata never changes, so the wall need not fetch it on every visit.
+const thumbnailMetadataCache = new Map<string, PitchThumbnailMetadata>();
+
 function pitchThumbnailKey(
   deckId: string,
   assetId: string,
@@ -139,13 +143,10 @@ async function createPitchThumbnailVariants(row: PitchAssetRow): Promise<PitchTh
   return metadata;
 }
 
-export async function signedPitchThumbnail(
-  deckId: string,
-  assetId: string,
-): Promise<ResponsiveImageData | null> {
-  const row = await getReadyPitchAsset(deckId, assetId);
-  if (!row || row.kind !== "thumbnail") return null;
-  const metadataKey = pitchThumbnailMetadataKey(deckId, assetId);
+async function pitchThumbnailMetadata(row: PitchAssetRow): Promise<PitchThumbnailMetadata | null> {
+  const metadataKey = pitchThumbnailMetadataKey(row.deck_id, row.id);
+  const cached = thumbnailMetadataCache.get(metadataKey);
+  if (cached) return cached;
   const storedMetadata = await headObject(metadataKey, { scope: "public" });
   let metadata: PitchThumbnailMetadata;
   if (storedMetadata.exists) {
@@ -157,6 +158,22 @@ export async function signedPitchThumbnail(
     if (!source.exists) return null;
     metadata = await createPitchThumbnailVariants(row);
   }
+  if (thumbnailMetadataCache.size >= THUMBNAIL_METADATA_CACHE_LIMIT) {
+    const oldest = thumbnailMetadataCache.keys().next();
+    if (!oldest.done) thumbnailMetadataCache.delete(oldest.value);
+  }
+  thumbnailMetadataCache.set(metadataKey, metadata);
+  return metadata;
+}
+
+export async function signedPitchThumbnail(
+  deckId: string,
+  assetId: string,
+): Promise<ResponsiveImageData | null> {
+  const row = await getReadyPitchAsset(deckId, assetId);
+  if (!row || row.kind !== "thumbnail") return null;
+  const metadata = await pitchThumbnailMetadata(row);
+  if (!metadata) return null;
   const srcSetFor = (format: ResponsiveImageFormat) =>
     metadata.widths
       .map((width) => `${getImageUrl(pitchThumbnailKey(deckId, assetId, width, format))} ${width}w`)
