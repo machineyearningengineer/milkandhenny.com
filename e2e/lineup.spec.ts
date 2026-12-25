@@ -1,6 +1,6 @@
 import { expect, test, type Browser, type Page } from "@playwright/test";
 import { Pool } from "pg";
-import { waitForAppHydration } from "./support/multiplayer";
+import { waitForAppHydration } from "./support/hydration";
 
 const PATH = "/shiny-shokoto/lineup";
 const PHONE = { viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true };

@@ -33,7 +33,16 @@ export default defineConfig({
     trace: "retain-on-failure",
     screenshot: "only-on-failure",
   },
-  projects: [{ name: "chromium", use: { ...devices["Desktop Chrome"] } }],
+  projects: [
+    {
+      name: "chromium",
+      use: {
+        ...devices["Desktop Chrome"],
+        // GitHub's machines already have Chrome, so there is nothing to download.
+        channel: process.env.CI ? "chrome" : undefined,
+      },
+    },
+  ],
   webServer: [
     {
       command: "node e2e/support/redis-rest-server.mjs",

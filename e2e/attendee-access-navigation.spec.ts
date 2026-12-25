@@ -1,7 +1,7 @@
 import { createHash } from "node:crypto";
 import { expect, test } from "@playwright/test";
 import { Pool } from "pg";
-import { waitForAppHydration } from "./support/multiplayer";
+import { waitForAppHydration } from "./support/hydration";
 
 const databaseUrl = process.env.TEST_DATABASE_URL;
 
