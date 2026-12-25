@@ -1,6 +1,9 @@
 import type { FocalPreset } from "./focal";
 import type { ResponsiveImageMetadata } from "./image";
 
+/** Photos processed and saved together. Small enough to finish well inside one request. */
+export const ALBUM_UPLOAD_GROUP_SIZE = 5;
+
 const SAFE_ALBUM_PHOTO_ID = /^[A-Za-z0-9][A-Za-z0-9._-]*$/;
 
 export function isSafeAlbumPhotoId(value: string): boolean {

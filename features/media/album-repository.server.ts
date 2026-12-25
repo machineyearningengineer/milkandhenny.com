@@ -146,6 +146,7 @@ async function writeAlbumManifest(
     publicDeleteKeys?: readonly string[];
     privateDeleteKeys?: readonly string[];
     publicCopyKeys?: readonly string[];
+    storeObjects?: () => Promise<void>;
   } = {},
 ): Promise<Album> {
   if (process.env.ALBUM_STORE === "postgres") {
@@ -161,6 +162,7 @@ async function writeAlbumManifest(
   if (!isConfigured()) {
     throw new Error("Object storage is not configured");
   }
+  await options.storeObjects?.();
   const updated: Album = { ...album, updatedAt: new Date().toISOString() };
   await uploadBuffer(
     albumManifestKey(album.slug),

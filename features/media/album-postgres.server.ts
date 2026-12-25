@@ -1,3 +1,9 @@
+import type { PoolClient } from "pg";
+
+import {
+  currentOperationSignal,
+  withOperationSignal,
+} from "@/lib/platform/operation-context.server";
 import { query, transaction } from "@/lib/platform/postgres.server";
 import { privatePhotoKeys, publicObjectMetadata, publicPhotoKeys } from "./album-object-keys";
 import { enqueueMediaObjectOperation } from "./object-operations.server";
@@ -27,6 +33,9 @@ type AlbumRow = {
   focal_point: Photo["focalPoint"] | null;
   auto_focal: Photo["autoFocal"] | null;
 };
+
+/** Long enough for a slow but healthy group; other edits to the album wait until it ends. */
+const ALBUM_STORE_TIMEOUT_MS = 60_000;
 
 const SELECT_ALBUMS = `
   select a.slug, a.title, a.album_date::text, a.description, a.cover_photo_id,
@@ -102,6 +111,18 @@ export async function hasPendingPostgresAlbumPublicDeletes(slug: string): Promis
   return rows.length > 0;
 }
 
+/** IDs of photos deleted from this album. Reusing one can race the queued object deletes. */
+export async function listPostgresAlbumDeletedPhotoIds(slug: string): Promise<string[]> {
+  const prefix = `albums/${slug}/original/`;
+  const rows = await query<{ target_key: string }>(
+    `select distinct target_key from media_object_operations
+      where owner_kind='album' and owner_id=$1 and operation='delete'
+        and target_scope='private' and starts_with(target_key, $2)`,
+    [slug, prefix],
+  );
+  return rows.map((row) => row.target_key.slice(prefix.length).replace(/\.jpg$/, ""));
+}
+
 export async function readPostgresAlbum(slug: string): Promise<Album | null> {
   const rows = await query<AlbumRow>(`${SELECT_ALBUMS} where a.slug = $1 order by p.position`, [
     slug,
@@ -114,12 +135,39 @@ export async function listPostgresAlbums(): Promise<Album[]> {
   return albumsFromRows(rows);
 }
 
+/**
+ * Runs the object writes with a signal that aborts at the deadline, when the operation is
+ * cancelled, or when the connection drops and Postgres frees the album lock it was holding.
+ */
+async function storeUnderAlbumLock(
+  client: PoolClient,
+  storeObjects: () => Promise<void>,
+): Promise<void> {
+  const connection = new AbortController();
+  const onError = (error: Error) => connection.abort(error);
+  client.on("error", onError);
+  const operation = currentOperationSignal();
+  const signal = AbortSignal.any([
+    ...(operation ? [operation] : []),
+    connection.signal,
+    AbortSignal.timeout(ALBUM_STORE_TIMEOUT_MS),
+  ]);
+  try {
+    await withOperationSignal(signal, storeObjects);
+  } finally {
+    // A dropped connection can report more than one error, so a dead client keeps its listener.
+    if (!connection.signal.aborted) client.off("error", onError);
+  }
+}
+
 export async function writePostgresAlbum(
   album: Album,
   options: {
     publicDeleteKeys?: readonly string[];
     privateDeleteKeys?: readonly string[];
     publicCopyKeys?: readonly string[];
+    /** Writes this revision's new objects. Runs under the album lock, after the conflict checks. */
+    storeObjects?: () => Promise<void>;
   } = {},
 ): Promise<Album> {
   const publicDeleteKeys = options.publicDeleteKeys ?? [];
@@ -182,6 +230,8 @@ export async function writePostgresAlbum(
       );
       if (pending.rows[0]) throw new AlbumWriteConflictError();
     }
+    // A stale revision has already been refused, so this cannot overwrite another upload's photo.
+    if (options.storeObjects) await storeUnderAlbumLock(client, options.storeObjects);
     let previousOperationRevision = 0;
     if (!existing) {
       const previous = await client.query<{ revision: number }>(

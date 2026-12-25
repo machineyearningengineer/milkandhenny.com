@@ -24,13 +24,13 @@ fixtures, and generated static assets are source or build inputs, not runtime pr
 
 1. The browser uploads to `incoming/albums/{slug}/...` in private R2 with a short-lived presigned URL.
 2. Finalisation decodes the file with Sharp. A decode failure rejects the upload.
-3. The server writes a normalised private JPEG original, AVIF and WebP variants at 480, 960, and up to 1600 pixels, a 1200 × 630 social card, a dominant colour, and a small blur data URL.
-4. Finalisation updates the album catalogue and keeps the album in draft.
+3. The server writes a normalised private JPEG original (quality 95, 4:4:4), AVIF and WebP variants at 480, 960, and up to 1600 pixels, a 1200 × 630 social card, a dominant colour, and a small blur data URL.
+4. Finalisation saves photos in groups of five. Each group stores its objects and updates the album catalogue under one album lock, then deletes its incoming objects. The album stays in draft; adding to a published album returns it to draft with the first group.
 5. Publish copies only AVIF, WebP, and social-card objects to public R2, then marks the catalogue entry as published.
 6. Unpublish hides the catalogue entry first and deletes the public objects. It cannot recall copies that a visitor already downloaded or cached while the album was public.
 7. Original downloads use an application route that confirms the album and photo are published before it issues a one-hour private signed URL.
 
-Use an R2 lifecycle rule to expire `incoming/albums/` after one day. Finalisation also deletes its incoming objects immediately.
+Use an R2 lifecycle rule to expire `incoming/albums/` after one day. Finalisation deletes a group's incoming objects only after the catalogue update commits. If a group fails, its uploads stay until the lifecycle rule removes them, so the admin panel can try the group again or skip it. The CLI stops and lists the files it did not add; upload only those, because repeating the whole directory adds second copies.
 
 The gallery controls are available in the admin panel and through the shared CLI workflows:
 
