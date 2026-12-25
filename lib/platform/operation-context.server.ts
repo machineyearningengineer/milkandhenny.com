@@ -10,3 +10,11 @@ export function withOperationSignal<A>(signal: AbortSignal, run: () => Promise<A
 export function currentOperationSignal(): AbortSignal | undefined {
   return operationSignal.getStore();
 }
+
+/** Adds a deadline to the caller's own signal. Does not start work that is already cancelled. */
+export async function withTimeLimit<A>(limitMs: number, run: () => Promise<A>): Promise<A> {
+  const operation = currentOperationSignal();
+  operation?.throwIfAborted();
+  const deadline = AbortSignal.timeout(limitMs);
+  return withOperationSignal(operation ? AbortSignal.any([operation, deadline]) : deadline, run);
+}

@@ -1,7 +1,7 @@
 import { Pool, type PoolClient, type QueryResultRow } from "pg";
 
 import { log } from "./logger.server";
-import { currentOperationSignal } from "./operation-context.server";
+import { currentOperationSignal, withOperationSignal } from "./operation-context.server";
 
 const DATABASE_QUERY_TIMEOUT_MS =
   Number.parseInt(process.env.DATABASE_QUERY_TIMEOUT_MS ?? "", 10) || 15_000;
@@ -152,6 +152,26 @@ export async function transaction<T>(fn: (client: PoolClient) => Promise<T>): Pr
     throw error;
   } finally {
     client.release(discard);
+  }
+}
+
+/**
+ * Runs `run` with a signal that aborts when the operation is cancelled, or when this connection
+ * drops and Postgres frees the locks it was holding.
+ */
+export async function whileConnected<T>(client: PoolClient, run: () => Promise<T>): Promise<T> {
+  const connection = new AbortController();
+  const onError = (error: Error) => connection.abort(error);
+  client.on("error", onError);
+  const operation = currentOperationSignal();
+  try {
+    return await withOperationSignal(
+      operation ? AbortSignal.any([operation, connection.signal]) : connection.signal,
+      run,
+    );
+  } finally {
+    // A dropped connection can report more than one error, so a dead client keeps its listener.
+    if (!connection.signal.aborted) client.off("error", onError);
   }
 }
 

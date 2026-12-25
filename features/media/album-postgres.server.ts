@@ -1,10 +1,5 @@
-import type { PoolClient } from "pg";
-
-import {
-  currentOperationSignal,
-  withOperationSignal,
-} from "@/lib/platform/operation-context.server";
-import { query, transaction } from "@/lib/platform/postgres.server";
+import { withTimeLimit } from "@/lib/platform/operation-context.server";
+import { query, transaction, whileConnected } from "@/lib/platform/postgres.server";
 import { privatePhotoKeys, publicObjectMetadata, publicPhotoKeys } from "./album-object-keys";
 import { enqueueMediaObjectOperation } from "./object-operations.server";
 import type { Album, AlbumSummary, Photo } from "./albums";
@@ -138,31 +133,6 @@ export async function listPostgresAlbums(): Promise<Album[]> {
   return albumsFromRows(rows);
 }
 
-/**
- * Runs the object writes with a signal that aborts at the deadline, when the operation is
- * cancelled, or when the connection drops and Postgres frees the album lock it was holding.
- */
-async function storeUnderAlbumLock(
-  client: PoolClient,
-  storeObjects: () => Promise<void>,
-): Promise<void> {
-  const connection = new AbortController();
-  const onError = (error: Error) => connection.abort(error);
-  client.on("error", onError);
-  const operation = currentOperationSignal();
-  const signal = AbortSignal.any([
-    ...(operation ? [operation] : []),
-    connection.signal,
-    AbortSignal.timeout(ALBUM_STORE_TIMEOUT_MS),
-  ]);
-  try {
-    await withOperationSignal(signal, storeObjects);
-  } finally {
-    // A dropped connection can report more than one error, so a dead client keeps its listener.
-    if (!connection.signal.aborted) client.off("error", onError);
-  }
-}
-
 /** Published, non-empty albums with only their cover photo loaded. */
 export async function listPostgresAlbumSummaries(): Promise<AlbumSummary[]> {
   const rows = await query<AlbumRow & { photo_count: number }>(
@@ -255,7 +225,9 @@ export async function writePostgresAlbum(
       if (pending.rows[0]) throw new AlbumWriteConflictError();
     }
     // A stale revision has already been refused, so this cannot overwrite another upload's photo.
-    if (options.storeObjects) await storeUnderAlbumLock(client, options.storeObjects);
+    const { storeObjects } = options;
+    if (storeObjects)
+      await whileConnected(client, () => withTimeLimit(ALBUM_STORE_TIMEOUT_MS, storeObjects));
     let previousOperationRevision = 0;
     if (!existing) {
       const previous = await client.query<{ revision: number }>(

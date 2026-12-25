@@ -1,5 +1,6 @@
 import { deleteObject } from "@/lib/platform/object-storage-provider-context.server";
 import { transaction } from "@/lib/platform/postgres.server";
+import { wordStorageCall } from "./media-files.server";
 import {
   claimMediaObjectOperations,
   failMediaObjectOperation,
@@ -31,7 +32,9 @@ export async function runWordMediaDeletionBatch(owner: string, limit = 10) {
           !operation.targetKey.startsWith(`words/media/${operation.ownerId}/`)
         )
           throw new Error("Invalid word media deletion");
-        await deleteObject(operation.targetKey, { scope: operation.targetScope });
+        await wordStorageCall(() =>
+          deleteObject(operation.targetKey, { scope: operation.targetScope }),
+        );
         const settled = await client.query(
           `update media_object_operations
               set status='completed', claim_token=null, claim_owner=null, lease_until=null,
