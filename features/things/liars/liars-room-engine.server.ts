@@ -679,6 +679,8 @@ function finish(room: LiarsRoomState, winner: LiarsSide, now: number) {
 }
 
 function checkWinner(room: LiarsRoomState, now: number, ejectedJesterId?: string | null) {
+  // The result is settled. Somebody leaving the ending screen does not change who won.
+  if (room.phase === "ending") return false;
   const winner = liarsDetectWinner({
     mode: room.mode,
     toggles: room.toggles,

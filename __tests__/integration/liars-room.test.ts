@@ -861,6 +861,67 @@ describe("liars rooms — imposter", () => {
     expect(guessed.snapshot!.ending!.winner).toBe("town");
   });
 
+  it.each(["leaves", "is removed"])(
+    "ends the game for the crew when the only imposter %s",
+    async (how) => {
+      vi.useFakeTimers();
+      vi.setSystemTime(new Date("2026-08-09T11:30:00Z"));
+      const created = await imposterGame(NAMES.slice(0, 6));
+      const imposterSeat = (await seatWithRole(created.roomId, created.seats, "imposter"))!;
+      const crewSeat = created.seats.find(({ playerId }) => playerId !== imposterSeat.playerId)!;
+
+      if (how === "leaves") await act(created.roomId, imposterSeat, { type: "room.leave" });
+      else
+        await host(created.roomId, created.hostToken, {
+          type: "player.remove",
+          playerId: imposterSeat.playerId,
+        });
+
+      const after = await view(created.roomId, crewSeat);
+      expect(after.phase).toBe("ending");
+      expect(after.ending!.winner).toBe("town");
+    },
+  );
+
+  it.each([
+    ["mafia", "leaves"],
+    ["mafia", "is removed"],
+    ["imposter", "leaves"],
+    ["imposter", "is removed"],
+  ] as const)("keeps a finished %s game won when the winner %s", async (mode, how) => {
+    vi.useFakeTimers();
+    vi.setSystemTime(new Date("2026-08-09T11:45:00Z"));
+    const created = await room(mode, NAMES.slice(0, 6));
+    await host(created.roomId, created.hostToken, { type: "game.start" });
+    const winners: Seat[] = [];
+    const others: Seat[] = [];
+    for (const seat of created.seats) {
+      const { role } = (await view(created.roomId, seat)).player!;
+      (liarsRoleSide(role) === "mafia" ? winners : others).push(seat);
+    }
+
+    const [watcher, ...leavers] = others;
+    for (const seat of leavers) {
+      if ((await view(created.roomId, watcher)).phase === "ending") break;
+      await act(created.roomId, seat, { type: "room.leave" });
+    }
+    expect((await view(created.roomId, watcher)).ending!.winner).toBe("mafia");
+
+    for (const seat of winners) {
+      const gone =
+        how === "leaves"
+          ? await act(created.roomId, seat, { type: "room.leave" })
+          : await host(created.roomId, created.hostToken, {
+              type: "player.remove",
+              playerId: seat.playerId,
+            });
+      expect(gone.accepted).toBe(true);
+    }
+    const after = await view(created.roomId, watcher);
+    expect(after.phase).toBe("ending");
+    expect(after.ending!.winner).toBe("mafia");
+  });
+
   it("keeps the crew from answering the imposter's question for them", async () => {
     vi.useFakeTimers();
     vi.setSystemTime(new Date("2026-08-09T12:00:00Z"));
