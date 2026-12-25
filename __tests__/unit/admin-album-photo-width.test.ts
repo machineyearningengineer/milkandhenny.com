@@ -17,7 +17,8 @@ const photo: Photo = {
 const album = { slug: "summer", title: "Summer", date: "2026-07-01", cover: "", photos: [photo] };
 
 vi.mock("@/features/auth/auth.server", () => ({ requireAuth: async () => null }));
-vi.mock("@/features/media/album-repository.server", () => ({
+vi.mock("@/features/media/album-repository.server", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@/features/media/album-repository.server")>()),
   readAlbumManifest: async () => album,
 }));
 vi.mock("@/lib/platform/r2.server", () => ({
