@@ -4,6 +4,7 @@ import { requireAuth } from "@/features/auth/auth.server";
 import {
   listSurveys,
   saveSurvey,
+  SurveyQuestionsError,
   SURVEY_IDENTITY_MODES,
   type SurveyIdentityMode,
   type SurveyRecord,
@@ -45,6 +46,8 @@ async function handlePOST(request: Request) {
     });
     return Response.json({ survey });
   } catch (error) {
+    if (error instanceof SurveyQuestionsError)
+      return Response.json({ error: error.message }, { status: 400 });
     return apiErrorFromRequest(request, "admin.surveys", "Could not save survey", error);
   }
 }

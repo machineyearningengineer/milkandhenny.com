@@ -1,5 +1,6 @@
+import { createHash } from "node:crypto";
 import { escapeEmailHtml, renderBrandedEmail } from "@/lib/shared/email-design";
-import { BASE_URL } from "@/lib/shared/config";
+import { BASE_URL, MEDIA_PUBLIC_URL } from "@/lib/shared/config";
 import { buildAppUrl } from "@/lib/shared/app-url";
 import { isValidEmail } from "@/lib/shared/email-address";
 import type { EventRecord } from "@/features/events/types";
@@ -213,7 +214,15 @@ export function extractCommunicationLinks(value: string): Array<{ label: string;
   return links;
 }
 
-/** A provider-neutral, readable key used for aggregate click reporting. */
+const OWN_HOSTS = new Set([
+  "milkandhenny.com",
+  "www.milkandhenny.com",
+  "milkandhenny.invalid",
+  URL.parse(BASE_URL)?.host,
+  URL.parse(MEDIA_PUBLIC_URL)?.host,
+]);
+
+/** A provider-neutral, readable key used for aggregate click reporting. Other sites include their host. */
 export function communicationLinkKey(value: string): string | null {
   const safe = safeLinkUrl(value);
   if (!safe || safe.startsWith("mailto:")) return null;
@@ -222,12 +231,13 @@ export function communicationLinkKey(value: string): string | null {
       ? new URL(safe, "https://milkandhenny.invalid")
       : new URL(safe);
     const path = `${url.pathname}${url.search}`.replace(/\/$/, "") || "/";
-    const key = path
+    const own = OWN_HOSTS.has(url.host);
+    const key = (own ? path : `${url.host}${path}`)
       .toLowerCase()
       .replace(/[^a-z0-9]+/g, "-")
-      .replace(/^-|-$/g, "")
-      .slice(0, 150);
-    return key || "link";
+      .replace(/^-|-$/g, "");
+    if (own || key.length <= 150) return key.slice(0, 150) || "link";
+    return `${key.slice(0, 137)}-${createHash("sha256").update(key).digest("hex").slice(0, 12)}`;
   } catch {
     return null;
   }

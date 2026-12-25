@@ -158,6 +158,9 @@ export async function getSurveyExperience(
   return { survey, invitation };
 }
 
+/** A problem with the questions that the person editing can fix. */
+export class SurveyQuestionsError extends Error {}
+
 export async function saveSurvey(input: {
   id?: string;
   slug: string;
@@ -180,6 +183,19 @@ export async function saveSurvey(input: {
     throw new Error("Every question needs a label");
   }
   const id = input.id || randomUUID();
+  if (
+    (input.status === "draft" || input.status === "open") &&
+    new Set(questions.map((question) => question.id)).size < questions.length
+  ) {
+    // Questions are fixed once answers arrive, so an answered survey can still be reopened.
+    const answered = await query(`select 1 from surveys where id = $1 and response_count > 0`, [
+      id,
+    ]);
+    if (answered.length === 0)
+      throw new SurveyQuestionsError(
+        "Two questions share the same answer. Remove the last one you added and add it again.",
+      );
+  }
   const saved = await query<{ id: string }>(
     `insert into surveys (id, slug, event_slug, title, intro, questions, identity_mode, status)
      values ($1,$2,$3,$4,$5,$6::jsonb,$7,$8)

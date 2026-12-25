@@ -1546,7 +1546,7 @@ export function FeedbackView(props: {
                       questions: [
                         ...current.questions,
                         {
-                          id: `question-${current.questions.length + 1}`,
+                          id: crypto.randomUUID(),
                           type: "long_text",
                           label: "",
                           required: false,
@@ -1601,14 +1601,8 @@ export function FeedbackView(props: {
                     <Field
                       label="choices"
                       value={(question.options || []).join("\n")}
-                      onChange={(value) =>
-                        updateQuestion(index, {
-                          options: value
-                            .split("\n")
-                            .map((option) => option.trim())
-                            .filter(Boolean),
-                        })
-                      }
+                      onChange={(value) => updateQuestion(index, { options: value.split("\n") })}
+                      rows={4}
                       hint="One choice per line."
                     />
                   ) : null}
