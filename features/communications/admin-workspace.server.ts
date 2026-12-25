@@ -2,6 +2,7 @@ import {
   listCommunicationContacts,
   listCommunicationEvents,
   listCommunicationMessages,
+  syncContacts,
 } from "./communications.server";
 import { listCommunicationPlans, listCommunicationTemplates } from "./communication-plans.server";
 import { listSurveys } from "@/features/surveys/surveys.server";
@@ -15,7 +16,7 @@ export type CommunicationsWorkspaceInput = {
   cursor?: string;
 };
 
-/** Reads only the selected job. Reconciliation belongs to send workflows, never opening an admin page. */
+/** Reads only the selected job. Contacts are brought up to date on the first page, not while searching. */
 export async function readCommunicationsWorkspace(input: CommunicationsWorkspaceInput) {
   const tab = input.tab ?? "event-plan";
   const needsEvents = ["event-plan", "compose", "feedback", "polls"].includes(tab);
@@ -26,6 +27,7 @@ export async function readCommunicationsWorkspace(input: CommunicationsWorkspace
     events[0]?.slug ||
     "";
   const needsContacts = tab === "people" || tab === "compose";
+  if (needsContacts && !input.query && !input.cursor) await syncContacts();
   const [contacts, messages, plans, templates, surveys, counts] = await Promise.all([
     needsContacts
       ? listCommunicationContacts({

@@ -453,6 +453,53 @@ describeWithDatabase("application scheduler (postgres)", () => {
     expect(sent.toSorted()).toEqual(guests.map((guest) => `${guest}@example.com`).toSorted());
   });
 
+  const contactEmails = async (): Promise<string[]> =>
+    (await query<{ email: string }>(`select email from communication_contacts order by email`)).map(
+      (row) => row.email,
+    );
+
+  it("leaves the contact list alone when no event email is due", async () => {
+    await query(`delete from communication_contacts`);
+    const stage = await seedPlannedEmail({
+      eventSlug: "later",
+      guests: ["guest"],
+      status: "scheduled",
+      hoursOverdue: -1,
+    });
+    await expect(expandDueCommunicationStages()).resolves.toBe(0);
+    expect(await contactEmails()).toEqual([]);
+    expect(await emailsQueuedFor(stage)).toEqual([]);
+  });
+
+  it("only does work for guests an open email has not reached yet", async () => {
+    await query(`delete from communication_contacts`);
+    const stage = await seedPlannedEmail({
+      eventSlug: "open-event",
+      guests: ["first", "second"],
+      status: "scheduled",
+      hoursOverdue: 1,
+    });
+    await expect(expandDueCommunicationStages()).resolves.toBe(2);
+
+    await seedPlannedEmail({
+      eventSlug: "other-event",
+      guests: ["elsewhere"],
+      status: "scheduled",
+      hoursOverdue: -1,
+    });
+    await expect(expandDueCommunicationStages()).resolves.toBe(0);
+    expect(await contactEmails()).toEqual(["first@example.com", "second@example.com"]);
+
+    await seedTicket("open-event", "late");
+    await expect(expandDueCommunicationStages()).resolves.toBe(1);
+    await expect(expandDueCommunicationStages()).resolves.toBe(0);
+    expect(await emailsQueuedFor(stage)).toEqual([
+      "first@example.com",
+      "late@example.com",
+      "second@example.com",
+    ]);
+  });
+
   it("still sends the other event emails when one of them fails", async () => {
     const broken = await seedPlannedEmail({
       eventSlug: "broken",

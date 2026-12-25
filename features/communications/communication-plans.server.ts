@@ -22,6 +22,7 @@ import {
 import { prepareCommunicationLinkMap } from "./email-links.server";
 import {
   listCommunicationContacts,
+  syncContacts,
   type CommunicationDeliveryCounts,
   type CommunicationLinkMetric,
 } from "./communications.server";
@@ -1014,6 +1015,8 @@ export async function sendCommunicationPlanTest(
   if (!event) throw new Error("Event not found");
   const origin = request ? getBaseUrlForRequest(request) : BASE_URL;
   let queued = 0;
+  // Survey links need a contact, and the tester may have only just bought a ticket.
+  await syncContacts();
   for (const stage of plan.stages) {
     const surveyRow = stage.surveyId
       ? await query<{ slug: string }>(`select slug from surveys where id = $1`, [stage.surveyId])
@@ -1292,7 +1295,20 @@ async function fanOutStage(item: ClaimedCommunicationStage, request?: Request): 
   const event = await getEvent(item.eventSlug);
   if (!plan || !stage || !event) return 0;
   const stageSendAt = stage.sendAt;
-  const recipients = await recipientsForStage(stage, item.eventSlug);
+  // Skip guests this email already reached. A row with no outbox entry was interrupted, so retry it.
+  const settled = new Set(
+    (
+      await query<{ email_hash: string }>(
+        `select email_hash from communication_stage_deliveries
+          where stage_id = $1 and not (status = 'queued' and outbox_id is null)`,
+        [stage.id],
+      )
+    ).map((row) => row.email_hash),
+  );
+  const recipients = (await recipientsForStage(stage, item.eventSlug)).filter(
+    (recipient) => !settled.has(recipient.emailHash),
+  );
+  if (recipients.length > 0) await syncContacts();
   const surveyRow = stage.surveyId
     ? await query<{ slug: string }>(`select slug from surveys where id = $1`, [stage.surveyId])
     : [];
@@ -1454,7 +1470,6 @@ async function fanOutClaimedStages(
 ): Promise<number> {
   let queued = 0;
   const failures: unknown[] = [];
-  await listCommunicationContacts();
   for (const item of due) {
     try {
       queued += await fanOutStage(item, request);
