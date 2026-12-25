@@ -1080,15 +1080,24 @@ function ScanningSection({
   const [qrToken, setQrToken] = useState<string | null>(null);
   const [allowancesOpenFor, setAllowancesOpenFor] = useState<string | null>(null);
   const [abilitiesOpenFor, setAbilitiesOpenFor] = useState<string | null>(null);
+  const [savingAbility, setSavingAbility] = useState(false);
+  const savedCheckpoints = useRef<CheckpointRecord[]>([]);
+  const checkpointSaves = useRef(Promise.resolve());
+
+  const showCheckpoints = useCallback((next: CheckpointRecord[]) => {
+    savedCheckpoints.current = next;
+    setCheckpoints(next);
+  }, []);
 
   const saveAbility = async (link: ScannerLinkRecord, permission: string, value: boolean) => {
     onError("");
-    const token = await stepUp.ensureStepUpToken();
-    if (!token.ok) {
-      if (!token.cancelled) onError(token.error ?? "Step-up failed");
-      return;
-    }
+    setSavingAbility(true);
     try {
+      const token = await stepUp.ensureStepUpToken();
+      if (!token.ok) {
+        if (!token.cancelled) onError(token.error ?? "Step-up failed");
+        return;
+      }
       const response = await authFetch(`/api/admin/events/${event.slug}/scanner-links`, {
         method: "PATCH",
         headers: stepUp.withStepUpHeaders(token.token, { "Content-Type": "application/json" }),
@@ -1113,6 +1122,8 @@ function ScanningSection({
       }
     } catch (error) {
       onError(error instanceof Error ? error.message : "Failed to save abilities");
+    } finally {
+      setSavingAbility(false);
     }
   };
 
@@ -1137,7 +1148,7 @@ function ScanningSection({
         Array.isArray(checkpointsData.checkpoints)
           ? (checkpointsData.checkpoints as CheckpointRecord[])
           : [];
-      setCheckpoints(nextCheckpoints);
+      showCheckpoints(nextCheckpoints);
 
       const summaries =
         checkpointsData &&
@@ -1190,7 +1201,7 @@ function ScanningSection({
     } catch (error) {
       onError(error instanceof Error ? error.message : "Failed to load staff access setup");
     }
-  }, [authFetch, event.slug, onError]);
+  }, [authFetch, event.slug, onError, showCheckpoints]);
 
   useEffect(() => {
     void load();
@@ -1252,50 +1263,54 @@ function ScanningSection({
     }
   };
 
-  const saveAllowance = async (checkpoint: CheckpointRecord, ticketTypeId: string, raw: string) => {
-    const value = Number.parseInt(raw, 10);
-    if (!Number.isFinite(value) || value < 0) return;
-    const nextAllowances = { ...checkpoint.allowances, [ticketTypeId]: value };
-    try {
-      const response = await authFetch(`/api/admin/events/${event.slug}/checkpoints`, {
-        method: "PUT",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ ...checkpoint, allowances: nextAllowances }),
-      });
-      if (!response.ok) {
-        throw new Error(await readErrorMessage(response, "Failed to save allowance"));
+  /**
+   * The route stores the whole checkpoint, so saves run one at a time and each change is applied to
+   * what the save before it left. Fields stay enabled: allowances save on blur, while the next
+   * field is taking focus.
+   */
+  const saveCheckpoint = (
+    id: string,
+    change: (saved: CheckpointRecord) => Partial<CheckpointRecord>,
+    failure: string,
+    success?: string,
+  ) => {
+    checkpointSaves.current = checkpointSaves.current.then(async () => {
+      const saved = savedCheckpoints.current.find((entry) => entry.id === id);
+      if (!saved) return;
+      const next = { ...saved, ...change(saved) };
+      try {
+        const response = await authFetch(`/api/admin/events/${event.slug}/checkpoints`, {
+          method: "PUT",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify(next),
+        });
+        if (!response.ok) throw new Error(await readErrorMessage(response, failure));
+        showCheckpoints(savedCheckpoints.current.map((entry) => (entry.id === id ? next : entry)));
+        if (success) onStatus(success);
+      } catch (error) {
+        onError(error instanceof Error ? error.message : failure);
       }
-      setCheckpoints((current) =>
-        current.map((entry) =>
-          entry.id === checkpoint.id ? { ...entry, allowances: nextAllowances } : entry,
-        ),
-      );
-    } catch (error) {
-      onError(error instanceof Error ? error.message : "Failed to save allowance");
-    }
+    });
   };
 
-  const saveCheckpointMode = async (checkpoint: CheckpointRecord, multiScan: boolean) => {
-    if (checkpoint.multiScan === multiScan) return;
+  const saveAllowance = (checkpoint: CheckpointRecord, ticketTypeId: string, raw: string) => {
+    const value = Number.parseInt(raw, 10);
+    if (!Number.isFinite(value) || value < 0) return;
+    saveCheckpoint(
+      checkpoint.id,
+      (saved) => ({ allowances: { ...saved.allowances, [ticketTypeId]: value } }),
+      "Failed to save allowance",
+    );
+  };
+
+  const saveCheckpointMode = (checkpoint: CheckpointRecord, multiScan: boolean) => {
     onError("");
-    try {
-      const response = await authFetch(`/api/admin/events/${event.slug}/checkpoints`, {
-        method: "PUT",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ ...checkpoint, multiScan }),
-      });
-      if (!response.ok) {
-        throw new Error(await readErrorMessage(response, "Failed to save scan behaviour"));
-      }
-      setCheckpoints((current) =>
-        current.map((entry) => (entry.id === checkpoint.id ? { ...entry, multiScan } : entry)),
-      );
-      onStatus(
-        `${checkpoint.name} now records ${multiScan ? "a chosen quantity" : "one item"} per scan`,
-      );
-    } catch (error) {
-      onError(error instanceof Error ? error.message : "Failed to save scan behaviour");
-    }
+    saveCheckpoint(
+      checkpoint.id,
+      () => ({ multiScan }),
+      "Failed to save scan behaviour",
+      `${checkpoint.name} now records ${multiScan ? "a chosen quantity" : "one item"} per scan`,
+    );
   };
 
   const removeCheckpoint = async (checkpoint: CheckpointRecord) => {
@@ -1521,6 +1536,7 @@ function ScanningSection({
                               <input
                                 type="checkbox"
                                 checked={link.permissions[permission]}
+                                disabled={savingAbility}
                                 onChange={(inputEvent) =>
                                   void saveAbility(link, permission, inputEvent.target.checked)
                                 }
@@ -1635,7 +1651,7 @@ function ScanningSection({
                                 type="radio"
                                 name={`checkpoint-mode-${checkpoint.id}`}
                                 checked={checkpoint.multiScan === option.value}
-                                onChange={() => void saveCheckpointMode(checkpoint, option.value)}
+                                onChange={() => saveCheckpointMode(checkpoint, option.value)}
                               />
                               <span className="font-mono text-xs text-foreground">
                                 {option.title}
@@ -1691,7 +1707,7 @@ function ScanningSection({
                                   checkpoint.allowances[type.id] ?? checkpoint.defaultAllowance
                                 }
                                 onBlur={(inputEvent) =>
-                                  void saveAllowance(checkpoint, type.id, inputEvent.target.value)
+                                  saveAllowance(checkpoint, type.id, inputEvent.target.value)
                                 }
                                 className="w-16 min-h-9 rounded border theme-border bg-transparent px-2 text-right font-mono text-sm text-foreground focus:outline-none focus-visible:ring-2 focus-visible:ring-[var(--prose-hashtag)]"
                               />
