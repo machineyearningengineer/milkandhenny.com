@@ -24,12 +24,12 @@ import {
   AttendeeOperationRow,
   creditMoney,
   Credits,
+  EventList,
   eventGroups,
   FileTransfers,
   Games,
   isPast,
   NextEvent,
-  PastEvents,
   Pitches,
   StaffAccess,
 } from "./AccountSections";
@@ -324,7 +324,7 @@ export function MyAccountPage({
           : "Your account";
 
   const steps: Partial<Record<AccountStep, ReactNode>> = {
-    past: <PastEvents groups={past} />,
+    past: <EventList groups={past} />,
     moves: (
       <ul className="mt-6 divide-y theme-divide border-y theme-border">
         {account.ticketOperations.outgoingAssignments.map((item) => (
@@ -401,7 +401,7 @@ export function MyAccountPage({
           </button>
         </form>
         <h2 className="mt-10 font-serif text-2xl">Your emails</h2>
-        <ul className="mt-3 divide-y theme-divide border-y theme-border">
+        <ul className="mt-2">
           {account.emails.map((email) => (
             <li key={email.id} className="flex min-h-14 items-center justify-between gap-4 py-2">
               <span className="min-w-0 break-all font-mono text-sm">{email.masked}</span>
@@ -490,15 +490,14 @@ export function MyAccountPage({
           steps[show]
         ) : (
           <>
-            {next.map((group) => (
-              <NextEvent key={group.key} group={group} />
-            ))}
+            {next[0] ? <NextEvent group={next[0]} /> : null}
+            {next.length > 1 ? <EventList groups={next.slice(1)} /> : null}
             {groups.length === 0 ? (
               <p className="mt-3 font-mono text-xs theme-muted">
                 No tickets yet. When you have one, open its link and save it here.
               </p>
             ) : null}
-            <ul className="mt-6 divide-y theme-divide border-y theme-border">
+            <ul className="mt-6 border-t theme-border pt-3">
               {past.length ? <Row step="past" value={past.length} /> : null}
               {moving.length ? (
                 <Row step="moves" value={pending ? `${pending} waiting` : "All done"} />
@@ -524,7 +523,7 @@ export function MyAccountPage({
               {account.access.length ? <Row step="staff" value={account.access.length} /> : null}
               <Row
                 step="signing-in"
-                value={security.passkeys.length ? "Passkey on" : "Add a passkey"}
+                value={security.passkeys.length ? "No code needed" : "Skip the code"}
               />
               <Row step="you" value={account.name || "Add your name"} />
             </ul>

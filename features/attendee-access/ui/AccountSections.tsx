@@ -6,8 +6,8 @@ import type { AttendeeAccount } from "../types";
 
 /** What opens in place on the account page. Each is one list, and is only offered when it has something in it. */
 
-const LIST = "mt-6 divide-y theme-divide border-y theme-border";
-const ROW = "flex min-h-14 items-center justify-between gap-4 py-3 hover:opacity-70";
+const LIST = "mt-5";
+const ROW = "flex min-h-12 items-center justify-between gap-4 py-2 hover:opacity-70";
 const NOTE = "font-mono text-micro theme-muted";
 
 export function formatAccountDate(value: string): string {
@@ -55,7 +55,6 @@ export type EventGroup = {
   waiting: boolean;
   /** Their own page for it, when it has one. */
   href?: string;
-  managesOrder: boolean;
   tickets: AttendeeAccount["tickets"];
 };
 
@@ -63,19 +62,16 @@ export type EventGroup = {
 export function eventGroups(account: Pick<AttendeeAccount, "tickets" | "rsvps">): EventGroup[] {
   const groups = new Map<string, EventGroup>();
   for (const ticket of account.tickets) {
-    const key = `${ticket.eventSlug}:${ticket.orderId}`;
+    const key = ticket.eventSlug;
     const group = groups.get(key);
-    if (group) {
-      group.tickets.push(ticket);
-      group.managesOrder ||= ticket.managesOrder;
-    } else
+    if (group) group.tickets.push(ticket);
+    else
       groups.set(key, {
         key,
         slug: ticket.eventSlug,
         title: ticket.eventTitle,
         startsAt: ticket.startsAt,
         waiting: false,
-        managesOrder: ticket.managesOrder,
         tickets: [ticket],
       });
   }
@@ -89,7 +85,6 @@ export function eventGroups(account: Pick<AttendeeAccount, "tickets" | "rsvps">)
         title: rsvp.title,
         waiting: rsvp.waiting,
         href: rsvp.href,
-        managesOrder: false,
         tickets: [],
       });
   }
@@ -104,11 +99,15 @@ export const isPast = (group: EventGroup, now: number) =>
 
 function TicketLinks({ tickets }: { tickets: EventGroup["tickets"] }) {
   return (
-    <ul className="divide-y theme-divide theme-border">
+    <ul>
       {tickets.map((ticket) => (
         <li key={ticket.id}>
-          <Link to="/ticket/$id" params={{ id: ticket.publicId }} className={ROW}>
-            <span className="min-w-0 font-mono text-xs">
+          <Link
+            to="/ticket/$id"
+            params={{ id: ticket.publicId }}
+            className="flex min-h-11 items-center justify-between gap-4 font-mono text-xs hover:opacity-70"
+          >
+            <span className="min-w-0">
               <span className="block truncate">{ticket.holderName}</span>
               {ticket.teamName ? (
                 <TeamBadge
@@ -119,9 +118,9 @@ function TicketLinks({ tickets }: { tickets: EventGroup["tickets"] }) {
               ) : null}
             </span>
             {ticket.status === "valid" ? (
-              <span className="shrink-0 font-mono text-xs font-bold">Ticket</span>
+              <span className="shrink-0 font-bold">Ticket</span>
             ) : (
-              <span className="shrink-0 font-mono text-xs theme-muted">{ticket.status}</span>
+              <span className="shrink-0 theme-muted">{ticket.status}</span>
             )}
           </Link>
         </li>
@@ -130,22 +129,30 @@ function TicketLinks({ tickets }: { tickets: EventGroup["tickets"] }) {
   );
 }
 
-/** A party that hasn't happened yet: the reason most people open this page. */
+// A cancelled or refunded ticket stays on the account, and must not say they can come.
+function standing(group: EventGroup): string {
+  if (group.waiting) return "Waiting for a yes";
+  const [only] = group.tickets;
+  return only && !group.tickets.some((ticket) => ticket.status === "valid")
+    ? `Ticket ${only.status}`
+    : "You're in";
+}
+
+/** The next party: the reason most people open this page. */
 export function NextEvent({ group }: { group: EventGroup }) {
   const [only, another] = group.tickets;
-  // A cancelled or refunded ticket stays on the account, and must not say they can come.
-  const standing = group.waiting
-    ? "Waiting for a yes"
-    : only && !group.tickets.some((ticket) => ticket.status === "valid")
-      ? `Ticket ${only.status}`
-      : "You're in";
   return (
     <section className="mt-6 border theme-border-strong p-5">
       <h2 className="font-serif text-2xl">{group.title}</h2>
       <p className="mt-1 font-mono text-xs theme-muted">
         {group.startsAt ? `${formatAccountDate(group.startsAt)}. ` : ""}
-        {standing}.
+        {standing(group)}.
       </p>
+      {another ? (
+        <div className="mt-3">
+          <TicketLinks tickets={group.tickets} />
+        </div>
+      ) : null}
       {group.href ? (
         <a
           href={group.href}
@@ -163,29 +170,50 @@ export function NextEvent({ group }: { group: EventGroup }) {
           show my ticket
         </Link>
       ) : null}
-      {another ? (
-        <div className="mt-4 border-t theme-border">
-          <TicketLinks tickets={group.tickets} />
-        </div>
-      ) : null}
     </section>
   );
 }
 
-export function PastEvents({ groups }: { groups: EventGroup[] }) {
+/** Every other party, before or after. One ticket is one line; more are listed under the name. */
+export function EventList({ groups }: { groups: EventGroup[] }) {
   return (
-    <ul className="mt-6 space-y-6">
-      {groups.map((group) => (
-        <li key={group.key}>
-          <h2 className="font-serif text-xl">{group.title}</h2>
-          {group.startsAt ? (
-            <p className={`mt-1 ${NOTE}`}>{formatAccountDate(group.startsAt)}</p>
-          ) : null}
-          <div className="mt-2 border-y theme-border">
-            <TicketLinks tickets={group.tickets} />
-          </div>
-        </li>
-      ))}
+    <ul className="mt-6 space-y-5">
+      {groups.map((group) => {
+        const [only, another] = group.tickets;
+        const inside = (
+          <>
+            <span className="block font-serif text-xl">{group.title}</span>
+            <span className={`mt-1 block ${NOTE}`}>
+              {group.startsAt ? formatAccountDate(group.startsAt) : standing(group)}
+              {only && !another && only.status !== "valid" ? `, ${only.status}` : ""}
+            </span>
+          </>
+        );
+        const single = "flex min-h-11 items-center justify-between gap-4 hover:opacity-70";
+        const action = <span className="shrink-0 font-mono text-xs font-bold">Open</span>;
+        return (
+          <li key={group.key}>
+            {group.href ? (
+              <a href={group.href} className={single}>
+                <span>{inside}</span>
+                {action}
+              </a>
+            ) : only && !another ? (
+              <Link to="/ticket/$id" params={{ id: only.publicId }} className={single}>
+                <span>{inside}</span>
+                {action}
+              </Link>
+            ) : (
+              inside
+            )}
+            {another ? (
+              <div className="mt-1">
+                <TicketLinks tickets={group.tickets} />
+              </div>
+            ) : null}
+          </li>
+        );
+      })}
     </ul>
   );
 }

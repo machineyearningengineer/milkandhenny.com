@@ -9,7 +9,7 @@ import {
   type PasskeySetup,
 } from "./passkey-device";
 
-/** Asked once, straight after a code: the only moment somebody knows why they'd want this. */
+/** Asked straight after a code: the only moment somebody knows why they'd want this. */
 export function PasskeyOffer({
   setup,
   onDone,
@@ -20,10 +20,13 @@ export function PasskeyOffer({
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState("");
   const method = passkeyMethod(navigator.userAgent);
+  const device = deviceName(navigator.userAgent);
+  // "Passkey" means nothing to most people. The thing in front of them does.
+  const thing = device === "This device" ? "this device" : `this ${device}`;
 
   async function leave() {
     setBusy(true);
-    setStored("passkeyOffered", "1");
+    setStored("passkeyOffered", String(Date.now()));
     await onDone();
   }
 
@@ -45,8 +48,8 @@ export function PasskeyOffer({
       <h1 className="font-serif text-5xl leading-tight">Skip the code next time?</h1>
       <p className="mt-3 font-serif text-lg leading-relaxed theme-muted">
         {method
-          ? `Use ${method} to get back in. It takes a second.`
-          : "Use this device to get back in. It takes a second."}
+          ? `Get in with ${method}, the way you unlock your phone. It never leaves your phone.`
+          : `Get in the way you unlock ${thing}. No code, no email.`}
       </p>
       <button
         type="button"
@@ -55,7 +58,7 @@ export function PasskeyOffer({
         onClick={() => void add()}
         className="mh-action mh-action--primary mt-8 w-full disabled:opacity-45"
       >
-        {busy ? "One sec…" : method ? `Set up ${method}` : "Set up a passkey"}
+        {busy ? "One sec…" : method ? `Set up ${method}` : `Set up ${thing}`}
       </button>
       <button
         type="button"

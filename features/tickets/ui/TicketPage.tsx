@@ -52,7 +52,7 @@ export function TicketPage({
   previewIdentityControls,
   embedded = false,
   attendeeIdentity,
-  invitationHref,
+  invitation,
 }: {
   ticket: TicketPageTicket;
   event: TicketHolderEvent;
@@ -73,8 +73,8 @@ export function TicketPage({
   previewIdentityControls?: ReactNode;
   embedded?: boolean;
   attendeeIdentity?: AttendeeTicketIdentity;
-  /** Back into the invitation this guest answered, for their +1 and their clip. */
-  invitationHref?: string;
+  /** For somebody who RSVP'd: their own page, and the form for a +1 while they can still bring one. */
+  invitation?: { href: string; plusOneHref?: string };
 }) {
   const { dataUrl: qr, failed } = useQrCode(qrPayload, 512);
   const eventCancelled = event.status === "cancelled";
@@ -108,13 +108,22 @@ export function TicketPage({
             </span>
           </aside>
         )}
-        <Link
-          to="/events/$slug"
-          params={{ slug: event.slug }}
-          className="inline-flex min-h-11 items-center font-mono text-micro theme-muted tracking-wide hover:text-foreground transition-colors"
-        >
-          ← {event.title}
-        </Link>
+        {invitation ? (
+          <a
+            href={invitation.href}
+            className="inline-flex min-h-11 items-center font-mono text-micro theme-muted tracking-wide hover:text-foreground transition-colors"
+          >
+            ← my RSVP
+          </a>
+        ) : (
+          <Link
+            to="/events/$slug"
+            params={{ slug: event.slug }}
+            className="inline-flex min-h-11 items-center font-mono text-micro theme-muted tracking-wide hover:text-foreground transition-colors"
+          >
+            ← {event.title}
+          </Link>
+        )}
 
         {orderSize > 1 && canManageOrder && (
           <nav aria-label="Tickets in this order" className="mt-6 border-y theme-border py-3">
@@ -390,15 +399,15 @@ export function TicketPage({
             >
               add to calendar
             </a>
-            {invitationHref && !invalid && (
+            {invitation?.plusOneHref && !invalid && (
               <a
-                href={invitationHref}
+                href={invitation.plusOneHref}
                 className="inline-flex min-h-11 items-center font-mono text-xs theme-muted hover:text-foreground transition-colors underline"
               >
-                bring a +1, or make a clip
+                add my +1
               </a>
             )}
-            {!preview && !isManagerTicket && (
+            {!preview && !isManagerTicket && !invitation && (
               <ShareTicketButton
                 ticketId={ticketReference}
                 holderName={ticket.holderName}
@@ -412,7 +421,8 @@ export function TicketPage({
 
         {preview ? (
           previewIdentityControls
-        ) : eventCancelled ? null : (
+        ) : eventCancelled || invitation ? null : (
+          // An RSVP is for the person Abel said yes to, so there is nothing to pass on.
           <TicketIdentityControls
             ticketId={ticketReference}
             canManageOrder={canManageOrder}

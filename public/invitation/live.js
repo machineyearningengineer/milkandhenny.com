@@ -110,6 +110,7 @@ const live = (() => {
     managed && !managed.entry.ticket ? { waiting: true, whatsapp: config.guest.whatsapp } : null;
   if (answer) document.documentElement.classList.add("on-hold");
   let bringing = new URLSearchParams(location.search).get("bring") === "1";
+  const clipping = new URLSearchParams(location.search).has("clip");
   let group = null,
     links = null;
   const next = document.createElement("span");
@@ -427,6 +428,14 @@ const live = (() => {
         // The clip and the present wait until they come back from their email.
         const later = document.querySelector(".after,.lk");
         if (later) links.append(later);
+        // "Make a clip" in the email came for that, so it's the one big button. It needs their tap for the sound.
+        const film = clipping && later?.querySelector("button");
+        if (film && !film.hidden) {
+          film.className = `wa ${look}`;
+          group?.remove();
+          group = null;
+          links.before(film);
+        }
       }
       if (group) {
         group.href = url;

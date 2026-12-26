@@ -36,6 +36,7 @@ import { INVITATION_EVENT_SLUG as SLUG, shinyInvitation } from "@/features/invit
 import { rememberPhone } from "@/features/invitation/you.server";
 import { query } from "@/lib/platform/postgres.server";
 import { detailsStages } from "@/features/invitation/you-stages.server";
+import { requestTicketTransfer } from "@/features/attendee-operations/ticket-operations.server";
 
 const context = { origin: "http://localhost", signal: new AbortController().signal };
 const HOUR = 3_600_000;
@@ -154,7 +155,7 @@ describeWithDatabase("a guest's own page (postgres)", () => {
     await setTakeover(SLUG, true);
     await signInAs("ada@example.com");
     let html = await (await homepageTakeover(request("/")))!.text();
-    expect(html).toContain(`href="/ticket/${ticket}"`);
+    expect(html).toContain(`<small>${ticket}</small>`);
     expect(html).toContain('href="#plus-one"');
     expect(html).toContain('data-send="plus-one"');
     await invitePlusOne({ ticketId: ticket, name: "Kemi Ade", email: "kemi@example.com" }, context);
@@ -223,6 +224,26 @@ describeWithDatabase("a guest's own page (postgres)", () => {
     expect(html).toContain("@example.com, and that one hasn&#39;t RSVP&#39;d.");
     expect(html).not.toContain("wrong@example.com");
     expect(html).toContain("Try another email");
+  });
+
+  it("keeps a ticket with the person who RSVP'd", async () => {
+    await seed();
+    const ticketId = await ticketFor();
+    await signInAs("ada@example.com");
+    const [row] = await query<{ id: string }>(
+      `update event_participants set person_id = $1
+        where ticket_id = (select id from tickets where id = $2 or access_reference = $2)
+        returning ticket_id as id`,
+      [session.personId, ticketId],
+    );
+    expect(
+      await requestTicketTransfer({
+        ticketId: row!.id,
+        senderPersonId: session.personId!,
+        recipientEmail: "bea@example.com",
+        origin: "https://example.com",
+      }),
+    ).toMatchObject({ ok: false, status: 409, error: "This ticket is for the person who RSVP'd" });
   });
 
   it("offers a choice of email only to somebody with more than one, and can't be broken out of", () => {

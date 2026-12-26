@@ -165,6 +165,9 @@
     });
     picture.append(frame);
   }
+  // Scrolled up over the dancer, the words need it quieter.
+  const reading = () => document.body.classList.toggle("reading", scrollY > 90);
+  addEventListener("scroll", reading, { passive: true });
   if (document.readyState === "complete") dance();
   else addEventListener("load", dance, { once: true });
 
