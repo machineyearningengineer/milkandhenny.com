@@ -2560,6 +2560,10 @@
   .theme-border-strong {
     border-color: var(--stone-300);
   }
+  /* The lines between the children of a divide-y list. theme-border only reaches the list's own edges. */
+  .theme-divide > * {
+    border-color: var(--stone-200);
+  }
   .theme-border-faint {
     border-color: var(--stone-100);
   }
@@ -4806,6 +4810,17 @@
   to {
     opacity: 1;
     transform: translateY(0);
+  }
+}
+@media (prefers-reduced-motion: no-preference) {
+  .account-step {
+    animation: account-step 0.24s cubic-bezier(0.2, 0.8, 0.2, 1);
+  }
+}
+@keyframes account-step {
+  from {
+    opacity: 0;
+    transform: translateX(20px);
   }
 }
 /* Between whole documents, such as a guest's own page and their ticket, one fades into the other. */

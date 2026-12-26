@@ -30,16 +30,17 @@ already explains the route.
 
 ## What belongs where
 
-| Surface                       | URL owns              | Browser Back                                          | Local or durable state                                                                  |
-| ----------------------------- | --------------------- | ----------------------------------------------------- | --------------------------------------------------------------------------------------- |
-| Public editorial content      | The resource path     | The previous page                                     | Server-rendered content and route data                                                  |
-| Album and photo journeys      | Album/photo path      | The previous resource or page                         | Photo selection and viewer controls are local to the resource                           |
-| Things index and setup        | The tool path         | Leave the tool when the user chooses Back             | Search, preferences, and setup choices are local unless they need a shareable URL       |
-| Local game round              | The tool path         | Return to setup; a second Back leaves the tool        | Timers, scores, drawings, and motion state stay in React or tab-scoped recovery storage |
-| Daily puzzle and archive      | The numbered day path | Return to the archive or previous page                | Per-browser progress is local; completed community summaries are durable                |
-| Multiplayer room              | The room path         | Return to the previous route; keep a recoverable seat | Server room state and short-lived browser credentials                                   |
-| Pitch studio and presentation | The deck or room path | Follow the studio or presentation control             | IndexedDB/browser working copy plus server versions where the feature supports them     |
-| Dialogs and menus             | No URL by default     | Close with their own control or Escape                | Component state; use a route only when the surface must be linkable or restorable       |
+| Surface                       | URL owns                          | Browser Back                                          | Local or durable state                                                                  |
+| ----------------------------- | --------------------------------- | ----------------------------------------------------- | --------------------------------------------------------------------------------------- |
+| Public editorial content      | The resource path                 | The previous page                                     | Server-rendered content and route data                                                  |
+| Album and photo journeys      | Album/photo path                  | The previous resource or page                         | Photo selection and viewer controls are local to the resource                           |
+| Things index and setup        | The tool path                     | Leave the tool when the user chooses Back             | Search, preferences, and setup choices are local unless they need a shareable URL       |
+| Local game round              | The tool path                     | Return to setup; a second Back leaves the tool        | Timers, scores, drawings, and motion state stay in React or tab-scoped recovery storage |
+| Daily puzzle and archive      | The numbered day path             | Return to the archive or previous page                | Per-browser progress is local; completed community summaries are durable                |
+| Multiplayer room              | The room path                     | Return to the previous route; keep a recoverable seat | Server room state and short-lived browser credentials                                   |
+| Pitch studio and presentation | The deck or room path             | Follow the studio or presentation control             | IndexedDB/browser working copy plus server versions where the feature supports them     |
+| Account page                  | `/my`, with `?show=` for the step | The list, then the previous page                      | One loaded account; moving between steps never asks the server again                    |
+| Dialogs and menus             | No URL by default                 | Close with their own control or Escape                | Component state; use a route only when the surface must be linkable or restorable       |
 
 ## URL rules
 
