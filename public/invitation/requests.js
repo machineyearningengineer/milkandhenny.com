@@ -635,6 +635,7 @@
         status.textContent = data.error || "Please try again.";
         return;
       }
+      tag = null;
       tracks = data.songs;
       form.reset();
       show(false);
@@ -673,7 +674,9 @@
     }
     save({ title: title.value.trim(), artist: artist.value.trim() });
   };
-  let controller, timer;
+  let controller, timer, tag;
+  // Spread refreshes out even when everyone opens the same announcement.
+  const scheduleRefresh = () => setTimeout(refresh, 13000 + Math.random() * 4000);
   async function refresh() {
     const seen = revision;
     let again = true;
@@ -688,7 +691,11 @@
       )
         return;
       controller = new AbortController();
-      const response = await fetch("/songs?tracks=1", { signal: controller.signal });
+      const response = await fetch("/songs?tracks=1", {
+        signal: controller.signal,
+        headers: tag ? { "If-None-Match": tag } : {},
+      });
+      if (response.status === 304) return;
       if (!response.ok) {
         again = response.status >= 500;
         return;
@@ -700,15 +707,18 @@
         stroke ||
         picked ||
         busy ||
-        JSON.stringify(data.songs) === JSON.stringify(tracks)
+        form.contains(document.activeElement)
       )
         return;
+      const first = !tag;
+      tag = response.headers.get("ETag");
+      if (first && JSON.stringify(data.songs) === JSON.stringify(tracks)) return;
       tracks = data.songs;
       if (listing) songList();
       draw();
     } catch {
     } finally {
-      if (again) timer = setTimeout(refresh, 15000);
+      if (again) timer = scheduleRefresh();
     }
   }
   window.addEventListener("pagehide", () => {
@@ -718,10 +728,10 @@
   window.addEventListener("pageshow", (e) => {
     if (e.persisted) {
       clearTimeout(timer);
-      timer = setTimeout(refresh, 15000);
+      timer = scheduleRefresh();
     }
   });
-  timer = setTimeout(refresh, 15000);
+  timer = scheduleRefresh();
   // Measure after the variable font loads, with a fallback for slow connections.
   Promise.race([
     document.fonts.load("750 22px Geist"),

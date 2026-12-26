@@ -254,3 +254,14 @@ test("the two feet take turns and respect reduced motion", async ({ page }) => {
   await page.emulateMedia({ reducedMotion: "reduce" });
   await expect(page.locator("#mark")).toHaveCSS("animation-name", "none");
 });
+
+test("unchanged cloud refreshes have no response body", async ({ request }) => {
+  const initial = await request.get("/songs?tracks=1");
+  expect(initial.status()).toBe(200);
+  expect(initial.headers()["cache-control"]).toContain("private");
+  const again = await request.get("/songs?tracks=1", {
+    headers: { "If-None-Match": initial.headers().etag! },
+  });
+  expect(again.status()).toBe(304);
+  expect(await again.body()).toHaveLength(0);
+});

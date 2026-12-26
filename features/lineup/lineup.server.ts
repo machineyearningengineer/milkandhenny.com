@@ -1,7 +1,7 @@
 import { createHash, randomBytes } from "node:crypto";
 import type { PoolClient } from "pg";
 
-import { transaction } from "@/lib/platform/postgres.server";
+import { query, transaction } from "@/lib/platform/postgres.server";
 import {
   BAR_KINDS,
   LINEUP_BOARD,
@@ -74,13 +74,12 @@ type BarRow = {
 };
 
 /**
- * Every write takes the board's row lock first. Claims, moves and running orders each touch
- * several rows, and one night's edits are few, so taking turns is simpler than reasoning about
- * which of them can overlap.
+ * Votes for existing songs can share the board lock. Edits, new songs and
+ * removals need exclusivity because they can change the board or delete songs.
  */
-async function lockBoard(client: PoolClient): Promise<{ locked: boolean }> {
+async function lockBoard(client: PoolClient, shared = false): Promise<{ locked: boolean }> {
   const { rows } = await client.query<{ locked: boolean }>(
-    "select locked from lineup_boards where slug = $1 for update",
+    `select locked from lineup_boards where slug = $1 for ${shared ? "share" : "update"}`,
     [LINEUP_BOARD],
   );
   if (!rows[0]) throw new LineupError("The line-up is not available right now.");
@@ -641,12 +640,14 @@ async function applyAction(client: PoolClient, viewer: LineupViewer, action: Lin
 }
 
 export async function editLineup(viewer: LineupViewer, action: LineupAction): Promise<LineupBoard> {
-  return transaction(async (client) => {
+  const updated = await transaction(async (client) => {
     const board = await lockBoard(client);
     if (board.locked && !viewer.owner) throw new LineupError(LOCKED);
     await applyAction(client, viewer, action);
     return readBoard(client, viewer);
   });
+  snapshot = undefined;
+  return updated;
 }
 
 /** Gives an open slot to the first person to ask. The key is returned once and never stored. */
@@ -704,25 +705,41 @@ export async function issueLineupLink(
   });
 }
 
-// Public requests expose song credits and totals only. A vote never allocates a DJ slot.
-async function publicSongs(client: PoolClient, voter: string | null) {
-  const result = await client.query<{ id: string; t: string; a: string; n: number; mine: boolean }>(
+// Share only public counts and credits. One in-flight query serves a burst of
+// readers on this process. Other replicas catch up within one second.
+type Track = { id: string; t: string; a: string; n: number };
+let snapshot: { expires: number; rows: Promise<Track[]> } | undefined;
+function totals() {
+  if (snapshot && snapshot.expires > Date.now()) return snapshot.rows;
+  const rows = query<Track>(
     `
- select s.id,s.title as t,s.artist as a,count(r.voter)::int as n,
- coalesce(bool_or(r.voter=$2),false) as mine
- from lineup_songs s left join lineup_requests r on s.id=r.song_id
- where s.board_slug=$1 group by s.id order by n desc,s.list_order`,
-    [LINEUP_BOARD, voter],
+    select s.id, s.title as t, s.artist as a, count(r.voter)::int as n
+    from lineup_songs s left join lineup_requests r on r.song_id=s.id
+    where s.board_slug=$1 group by s.id order by n desc, s.list_order
+  `,
+    [LINEUP_BOARD],
   );
-  return result.rows;
-}
-export function songCloud(voter: string | null) {
-  return transaction((client) => publicSongs(client, voter));
+  snapshot = { expires: Date.now() + 1000, rows };
+  rows.catch(() => {
+    if (snapshot?.rows === rows) snapshot = undefined;
+  });
+  return rows;
 }
 
-export function requestSong(voter: string, body: Record<string, unknown>) {
-  return transaction(async (client) => {
-    const board = await lockBoard(client);
+export async function songCloud(voter: string | null) {
+  const [songs, picks] = await Promise.all([
+    totals(),
+    voter
+      ? query<{ song_id: string }>("select song_id from lineup_requests where voter=$1", [voter])
+      : [],
+  ]);
+  const mine = new Set(picks.map((p) => p.song_id));
+  return songs.map((song) => ({ ...song, mine: mine.has(song.id) }));
+}
+
+export async function requestSong(voter: string, body: Record<string, unknown>) {
+  const id = await transaction(async (client) => {
+    const board = await lockBoard(client, body.id !== undefined && body.remove !== true);
     if (board.locked) throw new LineupError("Requests are closed. You can still browse the songs.");
     let song: SongRow | undefined;
     if (body.id !== undefined) song = await findSong(client, body.id);
@@ -766,6 +783,8 @@ export function requestSong(voter: string, body: Record<string, unknown>) {
         "insert into lineup_requests(song_id,voter) values($1,$2) on conflict do nothing",
         [song.id, voter],
       );
-    return { id: song.id, songs: await publicSongs(client, voter) };
+    return song.id;
   });
+  snapshot = undefined;
+  return { id, songs: await songCloud(voter) };
 }

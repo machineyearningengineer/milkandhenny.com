@@ -570,4 +570,28 @@ describeWithDatabase("line-up board (postgres)", () => {
     await requestSong(b.id, { id: first.id, remove: true });
     expect((await songCloud(null)).find((t) => t.id === first.id)).toBeUndefined();
   });
+
+  it("counts concurrent votes once per person and isolates picks across a shared snapshot", async () => {
+    const people = await query<{ id: string }>(
+      "insert into event_people(canonical_name) select 'Guest '||i from generate_series(1,32) i returning id",
+    );
+    const track = (await getLineupBoard(guest)).songs[0]!;
+    const voters = people.slice(0, 30);
+    await Promise.all(
+      [...voters, ...voters].map((person) => requestSong(person.id, { id: track.id })),
+    );
+    const views = await Promise.all([
+      songCloud(null),
+      songCloud(voters[0]!.id),
+      songCloud(people[31]!.id),
+    ]);
+    expect(views.map((view) => view.find((t) => t.id === track.id))).toMatchObject([
+      { n: 30, mine: false },
+      { n: 30, mine: true },
+      { n: 30, mine: false },
+    ]);
+    await editLineup(abel, { type: "set-locked", locked: true });
+    await expect(requestSong(people[31]!.id, { id: track.id })).rejects.toThrow("closed");
+    await query("delete from event_people where id=any($1::uuid[])", [people.map((p) => p.id)]);
+  });
 });

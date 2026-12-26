@@ -5366,6 +5366,10 @@ const MIGRATIONS: Migration[] = [
  primary key(song_id,voter)
  );`,
   },
+  {
+    id: "0128_lineup_requests_by_voter",
+    sql: "create index lineup_requests_by_voter on lineup_requests(voter, song_id);",
+  },
 ];
 
 interface PitchDocumentSchemaRow extends QueryResultRow {
