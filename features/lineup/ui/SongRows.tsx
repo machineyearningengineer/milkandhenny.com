@@ -77,17 +77,24 @@ function SongName({
   const mark = song.mustPlay ? "Must play" : song.favourite ? "Abel’s pick" : "";
   return (
     <div className="min-w-0 flex-1 [overflow-wrap:anywhere]">
-      <p className="font-serif text-base font-semibold leading-tight">{song.title}</p>
+      <p className="font-serif text-base font-semibold leading-tight">
+        {song.title}
+        {song.requests ? (
+          <span
+            className="ml-2 inline-flex items-center gap-1 whitespace-nowrap font-mono text-xs font-medium"
+            title="Guest votes"
+          >
+            <span aria-hidden="true">♥</span>
+            {song.requests}
+            <span className="sr-only">{song.requests === 1 ? " guest vote" : " guest votes"}</span>
+          </span>
+        ) : null}
+      </p>
       <p className="mt-0.5 font-serif text-sm leading-snug theme-muted">
         {[song.artist, genre].filter(Boolean).join(" · ")}
       </p>
-      {song.requests ? (
-        <p className="lineup-mark">
-          {song.requests} {song.requests === 1 ? "request" : "requests"}
-        </p>
-      ) : null}
       {song.requestedBy?.length ? (
-        <details>
+        <details className="relative z-10 w-fit max-w-full">
           <summary className="cursor-pointer font-mono text-xs">Requested by</summary>
           <p className="lineup-note">{song.requestedBy.join(", ")}</p>
         </details>
@@ -292,16 +299,18 @@ const rank = (song: LineupSong) => (song.mustPlay ? 0 : song.favourite ? 1 : 2);
 export function SongBank({ onAddSongs, onNew, ...row }: ListProps) {
   const { songs } = row.board;
   const [text, setText] = useState("");
+  const [byVotes, setByVotes] = useState(false);
   const query = text.trim().toLocaleLowerCase();
   const ordered = useMemo(
     () =>
       [...songs].sort(
         (a, b) =>
-          rank(a) - rank(b) ||
+          (byVotes ? 0 : rank(a) - rank(b)) ||
           (b.requests ?? 0) - (a.requests ?? 0) ||
+          rank(a) - rank(b) ||
           a.title.localeCompare(b.title, "en"),
       ),
-    [songs],
+    [songs, byVotes],
   );
   const lines = readSongLines(text);
   const pasted = lines.length > 1;
@@ -327,6 +336,17 @@ export function SongBank({ onAddSongs, onNew, ...row }: ListProps) {
           {row.target ? "tap to add" : `${songs.length} songs`}
         </p>
       </div>
+      {(byVotes || songs.some((song) => song.requests)) && (
+        <button
+          type="button"
+          className="lineup-link my-1 lg:mx-3"
+          aria-pressed={byVotes}
+          onClick={() => setByVotes(!byVotes)}
+        >
+          <span aria-hidden="true">♥ </span>Most requested
+          {byVotes && <span aria-hidden="true"> ✓</span>}
+        </button>
+      )}
       <div className="py-2 lg:px-3">
         <textarea
           rows={1}

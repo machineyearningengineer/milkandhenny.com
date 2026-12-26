@@ -1,6 +1,7 @@
 import { createHash, randomUUID } from "node:crypto";
 import { expect, test } from "@playwright/test";
 import { Pool } from "pg";
+import { waitForAppHydration } from "./support/hydration";
 test("browse publicly, verify before posting, recover draft and remove request", async ({
   page,
 }) => {
@@ -40,6 +41,20 @@ test("browse publicly, verify before posting, recover draft and remove request",
     await expect(page.locator("#title")).toHaveValue(name, { timeout: 15000 });
     await page.locator("#submit").click();
     await expect(page.locator("#status")).toContainText("You requested");
+    const plan = await page.context().newPage();
+    await plan.goto("/lineup");
+    await waitForAppHydration(plan);
+    const sort = plan.getByRole("button", { name: "Most requested" });
+    await sort.click();
+    await expect(sort).toHaveAttribute("aria-pressed", "true");
+    const first = plan.locator("#songs [data-list-song]").first();
+    await expect(first).toContainText(name);
+    await expect(first).toContainText("♥1");
+    await expect(plan.locator("#songs")).not.toContainText(email);
+    await expect(plan.getByText("Requested by")).toHaveCount(0);
+    await plan.getByRole("button", { name: "by genre" }).click();
+    await expect(plan.locator("[data-list-song]").filter({ hasText: name })).toContainText("♥1");
+    await plan.close();
     await page.reload();
     await expect(page.locator("#status")).not.toContainText("Sign in");
     await expect(page.locator("header")).toBeHidden();

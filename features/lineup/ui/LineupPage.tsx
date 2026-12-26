@@ -438,12 +438,14 @@ export function LineupPage() {
                 onClick={() =>
                   void edit(
                     { type: "set-locked", locked: !board.locked },
-                    board.locked ? "DJs can edit again." : "Locked. Only you can edit now.",
+                    board.locked
+                      ? "DJs can edit and guests can request songs again."
+                      : "Locked. Guest requests are closed. Only you can edit now.",
                   )
                 }
                 className="mh-action"
               >
-                {board.locked ? "unlock" : "lock line-up"}
+                {board.locked ? "unlock and reopen requests" : "lock line-up and close requests"}
               </button>
             </>
           )}

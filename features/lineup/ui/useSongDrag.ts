@@ -84,7 +84,8 @@ export function useSongDrag(
       const handle = element?.closest("[data-drag-handle]");
       if (
         !handle &&
-        (event.pointerType !== "mouse" || element?.closest("a, button:not(.lineup-pick), input"))
+        (event.pointerType !== "mouse" ||
+          element?.closest("a, button:not(.lineup-pick), input, details"))
       )
         return;
       start.current = {

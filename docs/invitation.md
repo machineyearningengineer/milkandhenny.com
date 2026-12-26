@@ -169,7 +169,7 @@ Share https://milkandhenny.com/songs once the page is live. The same link works 
 
 Anyone can browse. Adding or voting uses the existing attendee session, including MFA. A visitor without a session can use a passkey or request a one-time email. Entering the code in the original browser keeps the draft even if the email app opens links elsewhere. Drafts expire after 20 minutes. Signing in does not submit the request or change an RSVP.
 
-The organiser can expand **Requested by** in the song bank to see who asked. DJs see totals and make their own picks. Locking the board closes requests. The public list includes the song bank, so keep private notes out of song and artist names.
+Open **Song bank** on `/lineup` and select **Most requested** to rank the whole bank by votes, including songs already on the board. A heart is the vote count from `/songs`. It does not assign a song or mark it as Abel’s pick. Select **Most requested** again to restore the priority order. The organiser can expand **Requested by** in the song bank to see who asked. DJs see totals and make their own picks. Locking the board closes requests. The public list includes the song bank, so keep private notes out of song and artist names.
 
 ### Manual plan for Friday 22 January 2027
 
