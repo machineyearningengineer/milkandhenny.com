@@ -51,6 +51,22 @@ for (const design of ["letter", "film", "player", "ring", "cloth"]) {
   });
 }
 
+test("the envelope's song starts even when the first tap lands on Abel's head", async ({
+  page,
+}) => {
+  await page.addInitScript(() => {
+    const start = AudioBufferSourceNode.prototype.start;
+    AudioBufferSourceNode.prototype.start = function (...args) {
+      if ((this.buffer?.duration ?? 0) > 5) document.documentElement.dataset.song = "on";
+      return start.apply(this, args);
+    };
+  });
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.goto("/shiny-shokoto?design=letter");
+  await page.locator(".stamp").click();
+  await expect(page.locator("html")).toHaveAttribute("data-song", "on");
+});
+
 async function answer(page: Page, name: string, email: string) {
   await page.emulateMedia({ reducedMotion: "reduce" });
   await page.setViewportSize({ width: 390, height: 844 });

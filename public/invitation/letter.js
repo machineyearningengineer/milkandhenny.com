@@ -1056,7 +1056,6 @@ function invite(el, mode) {
     if (st === "back" && !busy && e.target.closest(".pocket, .flap")) go("front");
   });
   $(".stamp").onclick = (e) => {
-    e.stopPropagation();
     hush();
     game.start();
   };
