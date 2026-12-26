@@ -960,6 +960,7 @@
     gl.uniform1f(U.GR, still ? 1 : frame % 97);
     gl.drawArrays(gl.TRIANGLES, 0, 3);
     clipFrame();
+    live.drawn();
     if (frame < 3) {
       if (gl.isContextLost() || gl.getError()) return flat();
       cv.classList.remove("wait");
@@ -986,6 +987,10 @@
   } // some viewers never deliver a frame
   function tick(now) {
     next();
+    if (live.stage && (!frame || live.holding())) {
+      S.yesAt = now / 1000 - STAGE_FROM;
+      if (frame) return void (last = now);
+    }
     const raw = Math.max(0, (now - last) / 1000);
     last = now;
     const dt = Math.min(raw, 0.15);
@@ -1449,7 +1454,16 @@
     wake();
     play(delay);
     show("done");
+    if (live.stage) settle();
     setTimeout(() => h.focus({ preventScroll: true }), still ? 50 : 1700);
+  }
+  /* On a guest's own page they answered long ago: no drop, no flash, already dancing. */
+  const STAGE_FROM = 2.5;
+  function settle() {
+    S.yesAt = performance.now() / 1000 - STAGE_FROM;
+    S.w1 = S.alive = S.open = 1;
+    S.sv = 0.85;
+    rect = want.slice();
   }
   $(".sent").onclick = async () => {
     if (!typed.trim() && strokes.reduce((a, q) => a + q.length, 0) < 8) {

@@ -487,6 +487,12 @@ export function MyAccountPage({
         >
           {title}
         </h1>
+        {/* Two emails can mean two accounts, and an empty list reads as something lost unless it says whose it is. */}
+        {(!show || show === "signing-in") && account.emails[0] ? (
+          <p className="mt-2 break-all font-mono text-xs theme-muted">
+            Signed in as {account.emails[0].masked}
+          </p>
+        ) : null}
         {show && (show === "signing-in" || INSIDE_SECURITY.includes(show)) ? null : show ? (
           steps[show]
         ) : (

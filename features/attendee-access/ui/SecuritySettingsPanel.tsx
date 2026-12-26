@@ -1,5 +1,5 @@
 import { type FormEvent, useEffect, useState } from "react";
-import { useNavigate, useRouter } from "@tanstack/react-router";
+import { Link, useNavigate, useRouter } from "@tanstack/react-router";
 import { useQueryClient } from "@tanstack/react-query";
 
 import { useActionDialog } from "@/hooks/useActionDialog";
@@ -69,10 +69,13 @@ export function SecuritySettingsPanel({
   const [recoveryCodes, setRecoveryCodes] = useState<string[]>([]);
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState("");
+  // The server wants a recent sign-in first. Saying so is no use without the way to do it.
+  const [stale, setStale] = useState(false);
   const [tested, setTested] = useState<{ id: string; words: string } | null>(null);
   // What was said about one step means nothing on the next.
   useEffect(() => {
     setMessage("");
+    setStale(false);
     setTested(null);
   }, [step]);
 
@@ -100,7 +103,10 @@ export function SecuritySettingsPanel({
     setMessage("");
     try {
       const begun = await beginPasskeyRegistrationFn();
-      if (!begun.ok) throw new Error(begun.error);
+      if (!begun.ok) {
+        setStale(begun.code === "FRESH_SIGN_IN_REQUIRED");
+        throw new Error(begun.error);
+      }
       const passkey = await registerPasskey(begun.value, deviceName(navigator.userAgent));
       setPasskeys((current) => [passkey, ...current]);
       setMessage("Done. Next time, no code on this device.");
@@ -191,7 +197,10 @@ export function SecuritySettingsPanel({
     try {
       const result = await beginTotpEnrollmentFn();
       if (result.ok) setEnrollment(result.value);
-      else setMessage(result.error);
+      else {
+        setStale(result.code === "FRESH_SIGN_IN_REQUIRED");
+        setMessage(result.error);
+      }
     } catch {
       setMessage("Authenticator setup could not start. Check your connection and try again.");
     } finally {
@@ -368,14 +377,16 @@ export function SecuritySettingsPanel({
               </button>
             </li>
           </ul>
-          <button
-            type="button"
-            disabled={busy}
-            onClick={() => void addPasskey()}
-            className="mh-action mh-action--primary mt-6 w-full"
-          >
-            set up this device
-          </button>
+          {stale ? null : (
+            <button
+              type="button"
+              disabled={busy}
+              onClick={() => void addPasskey()}
+              className="mh-action mh-action--primary mt-6 w-full"
+            >
+              set up this device
+            </button>
+          )}
         </>
       ) : step === "passkey" && chosen ? (
         <PasskeyForm
@@ -473,7 +484,7 @@ export function SecuritySettingsPanel({
                 </button>
               </div>
             </form>
-          ) : (
+          ) : stale ? null : (
             <button
               type="button"
               disabled={busy}
@@ -489,6 +500,15 @@ export function SecuritySettingsPanel({
         <p role="status" aria-live="polite" className="mt-5 font-mono text-xs">
           {message}
         </p>
+      ) : null}
+      {stale ? (
+        <Link
+          to="/access"
+          search={{ returnTo: `/my?show=${step}` }}
+          className="mh-action mh-action--primary mt-5 w-full"
+        >
+          sign in again
+        </Link>
       ) : null}
       {dialog}
     </div>

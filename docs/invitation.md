@@ -102,8 +102,9 @@ screen each, with one **Back** and an address (`#ticket`) so the phone's own but
 a box or a drawer over this page. Saving swaps the words only, so the dancing never stops.
 
 Behind it all, filling the page, is the dancing from their own invitation: `/shiny-shokoto/dance?design=…` in a frame, with
-`live.stage` set, no song and nothing to tap. It holds nobody's details. The still underneath shows
-first, and stays for reduced motion, data saving or no graphics chip.
+`live.stage` set, no song and nothing to tap. It holds nobody's details. The still underneath is
+the dancing's own first frame, so one fades into the other without a jump (`scripts/dance-stills.mjs` takes them
+again after a design changes). It shows first, and stays for reduced motion, data saving or no graphics chip.
 
 ## Where things are
 
@@ -229,7 +230,7 @@ Share https://milkandhenny.com/songs once the page is live. The same link works 
 
 Anyone can browse. Adding or voting uses the existing attendee session, including MFA. A visitor without a session can use a passkey or request a one-time email. Entering the code in the original browser keeps the draft even if the email app opens links elsewhere. Drafts expire after 20 minutes. Signing in does not submit the request or change an RSVP.
 
-Open **Song bank** on `/lineup` and select **Most requested** to rank the whole bank by votes, including songs already on the board. A heart is the vote count from `/songs`. It does not assign a song or mark it as Abel’s pick. Select **Most requested** again to restore the priority order. The organiser can expand **Requested by** in the song bank to see who asked. DJs see totals and make their own picks. Locking the board closes requests. The public list includes the song bank, so keep private notes out of song and artist names.
+Open **Song bank** on `/lineup` and select **Most requested** to rank the whole bank by votes, including songs already on the board. A heart is the vote count from `/songs`. It does not assign a song or mark it as Abel’s pick. Select **Most requested** again to restore the priority order. The organiser can expand **Requested by** in the song bank to see who asked. DJs see totals and make their own picks. Locking the board closes requests. A request joins the song already there when the title and one of the artists agree, give or take case, accents, "feat." and a slip or two of the thumb (`features/lineup/same-song.ts`). A remix or a different number stays its own song. The public list includes the song bank, so keep private notes out of song and artist names.
 
 ### Manual plan for Friday 22 January 2027
 

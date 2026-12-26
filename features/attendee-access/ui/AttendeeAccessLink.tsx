@@ -2,7 +2,7 @@ import { Link, useNavigate, useRouterState } from "@tanstack/react-router";
 import { useEffect, useRef, useState } from "react";
 
 /** Nowhere near it already, playing something, or holding up a ticket: nobody there is looking for their account. */
-const HIDDEN = /^\/(admin|my|access|ticket)(\/|$)|^\/things\//;
+const HIDDEN = /^\/(admin|my|access|ticket|present)(\/|$)|^\/things\//;
 
 /** The second cord: a way into their account from the pages people browse. The logo is the way back out. */
 export function AttendeeAccessLink() {

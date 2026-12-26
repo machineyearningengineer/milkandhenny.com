@@ -2,6 +2,7 @@ import { createHash } from "node:crypto";
 import { reserveRateLimit } from "@/lib/platform/rate-limit.server";
 import { getAttendeeSessionForRequest } from "@/features/attendee-access/session.server";
 import { getBaseUrlForRequest } from "@/lib/shared/config";
+import { INVITATION_PATH, MANAGE_PATH } from "@/features/invitation/types";
 import { failed, readRecord } from "@/features/invitation/request.server";
 import { songCloud, requestSong, LineupError } from "./lineup.server";
 import page from "./songs.html?raw";
@@ -52,6 +53,9 @@ export async function requestsPage(request: Request) {
   return new Response(
     page
       .replace("{{prompt}}", voter ? "" : "Sign in to request. ")
+      // Signed in, they have an RSVP to go back to. Anybody else came for the party.
+      .replace("{{back}}", voter ? MANAGE_PATH : INVITATION_PATH)
+      .replace("{{backTo}}", voter ? "my RSVP" : "Shiny Shokoto")
       .replace("{{signedIn}}", String(Boolean(voter)))
       .replaceAll("{{version}}", encodeURIComponent(__BUILD_ID__))
       .replace("{{songs}}", () => JSON.stringify(songs).replaceAll("<", "\\u003c")),

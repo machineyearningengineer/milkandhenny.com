@@ -203,6 +203,12 @@ type Parts = {
 };
 
 /** Fetches the next page as a finger lands on its link, in browsers that can. They only read. */
+/** The dancing's own first frame, so it starts without a jump. scripts/dance-stills.mjs takes them. */
+function still(design: InvitationDesign): string {
+  const src = (shape: string) => `/invitation/dance-${design}-${shape}-v1.webp`;
+  return `<picture><source media="(max-aspect-ratio: 3/5)" srcset="${src("tall")}"><img src="${src("wide")}" alt=""></picture>`;
+}
+
 const AHEAD = `<script type="speculationrules">${JSON.stringify({
   prefetch: [
     {
@@ -229,7 +235,7 @@ function draw(design: InvitationDesign, parts: Parts): string {
     action: parts.action,
     lines: parts.lines.join(""),
     picture: parts.picture
-      ? `<div class="picture" data-dance="${DANCE_PATH}?design=${design}&amp;v=${encodeURIComponent(__BUILD_ID__)}"><img src="/media/email/shiny-shokoto/${design}.jpg" alt="" width="1000" height="600"></div>`
+      ? `<div class="picture" data-dance="${DANCE_PATH}?design=${design}&amp;v=${encodeURIComponent(__BUILD_ID__)}">${still(design)}</div>`
       : "",
     stages: parts.stages ?? "",
     ahead: AHEAD,
@@ -245,8 +251,8 @@ export async function noRsvpDocument(request: Request, personId: string): Promis
     draw(isInvitationDesign(dealt) ? dealt : "cloth", {
       title: "I can't find your RSVP.",
       words: mine
-        ? `You're signed in with ${maskEmailRecipient(mine)}, and that one hasn't RSVP'd.`
-        : "The email you're signed in with hasn't RSVP'd.",
+        ? `There's no RSVP under ${maskEmailRecipient(mine)}. Did you use another email?`
+        : "There's no RSVP under the email you signed in with. Did you use another one?",
       action: main("Try another email", attendeeSignInHref(MANAGE_PATH)),
       lines: [line("Haven't RSVP'd yet?", "Do it now", INVITATION_PATH)],
       picture: true,

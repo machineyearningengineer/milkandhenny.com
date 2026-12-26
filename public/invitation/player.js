@@ -467,6 +467,10 @@ const Snd = (() => {
       scr8.f.frequency.setTargetAtTime(1300 + 3300 * v, t, 0.02);
       scr8.g.gain.setTargetAtTime(Math.min(0.5, v * 0.62), t, 0.018);
     },
+    /* back to where it was set going, for as long as this is called */
+    hold() {
+      pt0 = performance.now() / 1000 - sp;
+    },
     reset() {
       pos = 0;
       pt0 = performance.now() / 1000;
@@ -997,6 +1001,16 @@ void main(){
   float dl=.55+.6*max(0.,dot(n,normalize(vec3(-.3,.8,.6))));col=b*dl*(uM==2?1.+uPress*.8+uSun*.35:1.);col=mix(col,uM==2?vec3(.006):vec3(.93),g);col+=min(e,vec3(2.))*mix(.05,.9,fr);}
  col=col/(1.+max(vec3(0),col-.75)*.55);
  o=vec4(pow(clamp(col,0.,1.),vec3(1./2.)),1);}`;
+/* The room it reflects never changes and takes most of a second to paint, so scripts/dance-stills.mjs has saved one.
+   makeEnv() is what it's saved from, and what stands in if it hasn't arrived. */
+const ROOM = new Image();
+ROOM.src = "/invitation/player-room-v1.webp";
+const roomReady = ROOM.decode().then(
+  () => true,
+  () => false,
+);
+let room = false;
+void roomReady.then((ok) => (room = ok));
 function makeEnv() {
   // an empty photo studio by day; heads and shoulders along the horizon by night
   const c = document.createElement("canvas");
@@ -1192,7 +1206,7 @@ function makeGL(cv, scr, gly, eng, sig) {
     g.texParameteri(g.TEXTURE_2D, g.TEXTURE_WRAP_T, g.CLAMP_TO_EDGE);
     return up;
   };
-  tex(0, makeEnv(), 1);
+  tex(0, room ? ROOM : makeEnv(), 1);
   const T = { scr: tex(1, scr, 1), gly: tex(2, gly, 1), eng: tex(3, eng, 1), sig: tex(4, sig, 1) };
   g.uniform1i(U.uSig, 4);
   g.uniform1i(U.uEnv, 0);
@@ -2629,6 +2643,10 @@ function makeGL(cv, scr, gly, eng, sig) {
   });
   function run() {
     queue();
+    if (live.stage && (!last || live.holding())) {
+      Snd.hold();
+      if (last) return void (last = performance.now());
+    }
     document.querySelector(".after").classList.toggle("gone", mode !== "done" || !G);
     try {
       frame(performance.now());
@@ -2888,7 +2906,10 @@ function makeGL(cv, scr, gly, eng, sig) {
       st8.c = mode === "sign" ? -1 : c;
     }
     place(c);
-    if (G) G.draw(st8);
+    if (G) {
+      G.draw(st8);
+      live.drawn();
+    }
     else flat(st8);
     root.classList.remove("bare");
     if (mode === "sign") placePad();
@@ -3217,6 +3238,7 @@ function makeGL(cv, scr, gly, eng, sig) {
         Promise.all([
           document.fonts.load("800 40px GeistMonoX"),
           document.fonts.load("500 40px GeistMonoX"),
+          roomReady,
         ]),
         new Promise((r) => setTimeout(r, 900)),
       ])

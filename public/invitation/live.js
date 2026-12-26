@@ -7,12 +7,10 @@ const live = (() => {
   if (config.stage) {
     const root = document.documentElement;
     root.classList.add("stage", config.design);
-    addEventListener("load", () =>
-      // A few frames in, so the picture it fades over is never swapped for a blank.
-      setTimeout(() => parent.postMessage("dancing", location.origin), 500),
-    );
   }
 
+  const HOLD = 400;
+  let heldUntil = 0;
   const managePath = config.path + "?manage=1";
   /* A small box over any of the five. The page underneath listens for taps and keys anywhere, and none of these are for it. */
   function box(label, html) {
@@ -274,6 +272,16 @@ const live = (() => {
   return {
     guest: config.guest || null,
     stage: !!config.stage,
+    /* The picture waiting on the page is this first frame (scripts/dance-stills.mjs takes it), so the dancing is held
+       on it until the one has faded into the other. Two frames after it's drawn, it's really on the screen. */
+    drawn() {
+      if (!config.stage || heldUntil) return;
+      heldUntil = performance.now() + HOLD;
+      requestAnimationFrame(() =>
+        requestAnimationFrame(() => parent.postMessage("dancing", location.origin)),
+      );
+    },
+    holding: () => performance.now() < heldUntil,
     presents: false, // the ticket email asks, at /present
     site: !!config.site,
     song: () => bytes.then((buffer) => buffer.slice(0)),

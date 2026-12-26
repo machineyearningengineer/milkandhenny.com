@@ -51,23 +51,25 @@ export function PasskeyOffer({
           ? `Get in with ${method}, the way you unlock your phone. It never leaves your phone.`
           : `Get in the way you unlock ${thing}. No code, no email.`}
       </p>
-      <button
-        type="button"
-        disabled={busy}
-        aria-busy={busy}
-        onClick={() => void add()}
-        className="mh-action mh-action--primary mt-8 w-full disabled:opacity-45"
-      >
-        {busy ? "One sec…" : method ? `Set up ${method}` : `Set up ${thing}`}
-      </button>
-      <button
-        type="button"
-        disabled={busy}
-        onClick={() => void leave()}
-        className="mh-action mh-action--quiet mt-3"
-      >
-        Not now
-      </button>
+      <div className="mt-8 grid grid-cols-[4fr_minmax(4.5rem,1fr)] gap-2">
+        <button
+          type="button"
+          disabled={busy}
+          aria-busy={busy}
+          onClick={() => void add()}
+          className="mh-action mh-action--primary disabled:opacity-45"
+        >
+          {busy ? "One sec…" : method ? `Set up ${method}` : `Set up ${thing}`}
+        </button>
+        <button
+          type="button"
+          disabled={busy}
+          onClick={() => void leave()}
+          className="mh-action mh-action--secondary whitespace-nowrap px-1 disabled:opacity-45"
+        >
+          Not now
+        </button>
+      </div>
       {message ? (
         <p role="alert" className="mt-5 font-mono text-xs theme-muted">
           {message}

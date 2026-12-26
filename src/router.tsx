@@ -3,6 +3,13 @@ import { setupRouterSsrQueryIntegration } from "@tanstack/react-router-ssr-query
 import { routeTree } from "./routeTree.gen";
 import { createAppQueryClient } from "./query-client";
 
+function fades(pathname: string): boolean {
+  return (
+    !/^\/(admin|scan|play|pitch-night)(\/|$)|^\/things\//.test(pathname) &&
+    !window.matchMedia("(prefers-reduced-motion: reduce)").matches
+  );
+}
+
 export function getRouter() {
   // Pitch Night prepares full-document restoration before hydration. Skipping the
   // router's first reset prevents it from seizing the first user scroll later.
@@ -19,6 +26,14 @@ export function getRouter() {
       return shouldRestore;
     },
     scrollRestorationBehavior: "instant",
+    // One page fades into the next, the same as between whole documents. Not inside a game or the admin, where
+    // the screen is a tool and anything over it is in the way.
+    defaultViewTransition: {
+      types: ({ fromLocation, toLocation, pathChanged }) =>
+        fromLocation && pathChanged && fades(fromLocation.pathname) && fades(toLocation.pathname)
+          ? ["page"]
+          : false,
+    },
     defaultPreload: "intent",
     // Router-owned loaders still use their settled preloads during migration.
     // Query-backed routes opt into preloadStaleTime: 0 so Query owns freshness.
