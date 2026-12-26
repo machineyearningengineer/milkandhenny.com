@@ -63,7 +63,11 @@ test("the envelope's song starts even when the first tap lands on Abel's head", 
   });
   await page.setViewportSize({ width: 390, height: 844 });
   await page.goto("/shiny-shokoto?design=letter");
-  await page.locator(".stamp").click();
+  // He never keeps still, so tap where he is rather than wait for him to stop.
+  const stamp = page.locator(".stamp");
+  await expect(stamp).toBeVisible();
+  const box = (await stamp.boundingBox())!;
+  await page.mouse.click(box.x + box.width / 2, box.y + box.height / 2);
   await expect(page.locator("html")).toHaveAttribute("data-song", "on");
 });
 
