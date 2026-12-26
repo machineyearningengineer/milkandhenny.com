@@ -47,6 +47,45 @@
     },
     placeAt = (b) => lerpIn(b, 0, 1),
     beatAt = (p) => lerpIn(p, 1, 0);
+  /* outside, before the take: the trousers try to sneak in and your tap is the bouncer's torch.
+     it lasts three bars of the song through the door, counted in beats from the tap */
+  const GATE = 12,
+    GATE_FROM = 24,
+    DOOR = 1.78,
+    TALK = [
+      [0, ""],
+      [0.7, "Oi."],
+      [2.9, "You on the list?"],
+      [5.1, ""],
+      [8.8, "Go on then."],
+    ],
+    // until then it goes round: [second, trousers x] and [second, torch x, y]. it keeps just missing them
+    CREEP = [
+      [0, -0.95],
+      [0.8, -0.95],
+      [2.2, -0.5],
+      [3.6, -0.5],
+      [5, -0.05],
+      [6.1, -0.05],
+      [6.9, -0.95],
+      [9, -0.95],
+    ],
+    SEARCH = [
+      [0, 0.9, 1.2],
+      [1.2, 1.2, 1.7],
+      [2.6, 0.35, 1],
+      [3.5, 1.1, 1.5],
+      [4.9, 1.3, 0.8],
+      [5.8, 0.75, 1.1],
+      [7.1, -0.1, 0.95],
+      [8.1, 0.5, 1.7],
+      [9, 0.9, 1.2],
+    ],
+    along = (K, t) => {
+      let i = 1;
+      while (i < K.length - 1 && t > K[i][0]) i++;
+      return K[i].slice(1).map((v, n) => mix(K[i - 1][n + 1], v, ss(K[i - 1][0], K[i][0], t)));
+    };
   const CUTS = [0, 0.12, 0.29, 0.46, 0.64, 0.79, 0.93, 1];
 
   /* camera: one move */
@@ -119,6 +158,22 @@
     pw: 1,
     flare: 0,
     t0: 0,
+    /* c: beats since the tap, or -1. x, z: the trousers. drop: how far above the wire they are */
+    gate: {
+      on: !still,
+      c: -1,
+      t: 0,
+      x: -0.95,
+      z: -0.85,
+      yaw: Math.PI / 2,
+      step: 0,
+      lx: 0.9,
+      ly: 1.2,
+      lit: 0,
+      door: 0,
+      drop: 0,
+      past: false,
+    },
   };
   let rect = null,
     want = null,
@@ -159,7 +214,7 @@
     const a = gl.getAttribLocation(g, "a");
     gl.enableVertexAttribArray(a);
     gl.vertexAttribPointer(a, 2, gl.FLOAT, false, 0, 0);
-    for (const k of "R T F O SP YW RL AL AIM PW FL GR PIT YAW C W Z SG BT WR PT KB TP J FT".split(
+    for (const k of "R T F O SP YW RL AL AIM PW FL GR PIT YAW C W Z SG BT WR PT KB TP J FT MT MO DR".split(
       " ",
     ))
       U[k] = gl.getUniformLocation(g, k);
@@ -222,6 +277,7 @@
   }
   function flat() {
     app.classList.add("flat");
+    S.gate.on = false;
     gl = null;
     setTimeout(() => {
       brush = null;
@@ -473,7 +529,7 @@
             A.b = x;
             A.drop != null
               ? play(Math.max(0, A.drop - performance.now() / 1000))
-              : film_() && play(0, 1);
+              : film_() && start();
           },
           () => {},
         );
@@ -482,10 +538,11 @@
     $(".mute").hidden = false;
   }
   /* the whole track, then round again from the first "oh baby". the reveal comes in just before the shake */
-  function play(wait, film) {
+  function play(wait, from = REVEAL, over = false) {
     if (!A.b) return;
+    const at = A.c.currentTime + wait;
     try {
-      A.s && A.s.stop();
+      A.s && A.s.stop(over ? at : 0); // `over`: the old one plays right up to the new one
     } catch (e) {}
     const s = (A.s = A.c.createBufferSource()),
       q = 60 / BPM;
@@ -494,11 +551,17 @@
     s.loopStart = B0 + LOOP[0] * q;
     s.loopEnd = B0 + LOOP[1] * q;
     s.connect(A.f);
-    const at = A.c.currentTime + wait;
-    A.from = film ? 0 : REVEAL;
+    A.from = from;
     s.start(at, B0 + A.from * q);
     A.t0 = at;
     A.live = true;
+  }
+  /* outside, the song is already going. it goes back to the top when they're let in */
+  function start() {
+    const g = S.gate,
+      out = waiting();
+    play(0, out ? GATE_FROM + g.c : 0);
+    g.song = out ? A.t0 - (g.c * 60) / BPM : null;
   }
   /* beat of the song, not of the clock: it goes round with the loop */
   const beat = () => {
@@ -533,6 +596,7 @@
     if (st == "film") {
       v = S.hold || S.auto != null ? mix(0.95, 0.8, ss(0.1, 0.6, S.p)) : 0;
       cut = open;
+      if (S.gate.door) cut = Math.max(cut, mix(230, 480, S.gate.door / DOOR));
       v *= mix(0.76, 1, ss(300, 5000, A.cut)); // the underwater filter boosts the bass: leave it room
     } else if (st == "ask") {
       v = 0.5;
@@ -586,7 +650,119 @@
     kR: [0.325, 0.78, 0],
     aR: [0.45, 0, 0],
   });
+  /* one frame outside the door */
+  function sneak(dt) {
+    const g = S.gate;
+    if (S.p > 0.27) g.door = 0; // the film's own door is open by now
+    if (!g.on) return;
+    if (S.state != "film") return shoo();
+    const x0 = g.x,
+      z0 = g.z;
+    let yaw = g.yaw;
+    if (g.bolt) {
+      // somebody scrolled or skipped: they leg it and the torch goes out
+      g.bolt += dt;
+      g.x -= dt * 5;
+      yaw = -Math.PI / 2;
+      g.lit = Math.max(0, g.lit - dt * 5);
+      if (g.bolt > 0.5) return shoo();
+    } else if (g.c < 0) {
+      g.t = (g.t + dt) % 9;
+      [g.x] = along(CREEP, g.t);
+      const [x, y] = along(SEARCH, g.t);
+      g.lx = x;
+      g.ly = y + 0.05 * Math.sin(S.t0 * 2.3);
+      g.lit += (1 - g.lit) * (1 - Math.exp(-dt * 4));
+      if (Math.abs(g.x - x0) > 1e-4) yaw = g.x > x0 ? Math.PI / 2 : -Math.PI / 2;
+    } else {
+      if (S.hold) {
+        g.c += (dt * BPM) / 60;
+        if (g.song != null && A.c.state == "running") {
+          const real = ((A.c.currentTime - (A.c.outputLatency || 0) - g.song) * BPM) / 60;
+          g.c += clamp(real - g.c, -0.5, 0.5) * (1 - Math.exp(-dt * 6));
+          const left = GATE - ((A.c.currentTime - g.song) * BPM) / 60;
+          if (left < 0.6) {
+            play(Math.max(0, (left * 60) / BPM), 0, true);
+            g.song = null;
+          }
+        }
+      }
+      const c = g.c,
+        k = ss(0, 0.55, c);
+      if (g.x0 == null) [g.x0, g.lx0, g.ly0] = [g.x, g.lx, g.ly];
+      g.x =
+        mix(mix(g.x0, Math.max(g.x0, -0.5), ss(3.2, 4.8, c)), 0.12, ss(9.1, 10.4, c)) + 3 * ss(13, 14.4, c);
+      g.z = -0.85 + 11.6 * clamp((c - 10.6) / 3.6) ** 1.25;
+      g.lx = mix(g.lx0, c < 1 ? g.x0 : g.x, k);
+      g.ly = mix(g.ly0, 0.78, k) + 0.7 * ss(10.6, 12, c);
+      g.lit = 1 - ss(10.8, 12.6, c);
+      g.door = Math.max(g.door, DOOR * ss(10, 11.4, c));
+      yaw =
+        c < 3.4
+          ? g.yaw
+          : c < 9
+            ? 0
+            : c < 10.2
+              ? Math.PI / 2
+              : c < 13
+                ? Math.PI
+                : Math.PI / 2;
+      // in, and back up on the wire as if nothing happened
+      g.drop = 4 * (1 - ss(14.6, 16.2, c)) + 0.22 * Math.sin(clamp((c - 16.2) / 1.2) * Math.PI);
+      if (c > 17.4) return shoo();
+    }
+    g.yaw += (yaw - g.yaw) * (1 - Math.exp(-dt * 11));
+    g.step += Math.hypot(g.x - x0, g.z - z0) * (g.c > 9 || g.bolt ? 5.2 : 12);
+  }
+  /* they're gone, and the film is on its own */
+  function shoo() {
+    const g = S.gate;
+    g.on = false;
+    g.drop = 0;
+    dirty = true;
+  }
+  const outside = () => S.gate.on && S.gate.c < 14.5;
+  function sneakPose() {
+    const g = S.gate,
+      q = REST(),
+      run = g.c > 9 || g.bolt,
+      dance = ss(4.8, 5.2, g.c) * (1 - ss(8.8, 9.1, g.c)),
+      walk = g.c < 0 || g.bolt ? 1 : Math.max(1 - ss(3.4, 4.2, g.c), ss(9.1, 9.4, g.c));
+    if (dance > 0) {
+      const d = shokotoDance(g.c + 4),
+        m = (v, x = 0) => [v[0] * 1.28 + x, (v[1] + 0.88) * 1.28, -v[2] * 1.28],
+        o = {
+          hip: m(d.hip),
+          kL: m(d.kL, -0.05),
+          aL: m(d.aL, -0.1),
+          kR: m(d.kR, 0.05),
+          aR: m(d.aR, 0.1),
+        };
+      for (const k in o) q[k] = L3(q[k], o[k], dance);
+      q.roll = d.roll * dance;
+      q.pitch = d.pitch * dance;
+    }
+    if (walk > 0) {
+      const wide = run ? 0.75 : 0.42,
+        high = run ? 0.75 : 0.5;
+      for (const [k, s, o] of [
+        ["L", -1, 0],
+        ["R", 1, Math.PI],
+      ]) {
+        const z = -wide * Math.sin(g.step + o),
+          y = high * Math.max(0, Math.cos(g.step + o)),
+          a = q["a" + k],
+          n = q["k" + k];
+        q["a" + k] = L3(a, [s * 0.24, y, z], walk);
+        q["k" + k] = L3(n, [s * 0.23, 0.78 + y * 0.55, z * 0.5 - 0.3 - 0.35 * y], walk);
+      }
+      q.hip[1] -= 0.1 * walk;
+      q.pitch += 0.12 * walk;
+    }
+    return joints(q, g.yaw, 0.04);
+  }
   function pose() {
+    if (outside()) return sneakPose();
     let q = REST();
     const b = beat();
     if (S.w1 > 0.001) {
@@ -636,10 +812,12 @@
         (1 - 0.8 * S.w1) *
           (still
             ? -0.25 + 0.15 * Math.sin(S.t0 * 0.42)
-            : -0.12 + 0.5 * Math.sin(S.t0 * 0.42 - 0.6)),
-      c = Math.cos(yaw),
+            : -0.12 + 0.5 * Math.sin(S.t0 * 0.42 - 0.6));
+    return joints(q, yaw, mix(0.24, 0.05, S.w1) + S.gate.drop);
+  }
+  function joints(q, yaw, lift) {
+    const c = Math.cos(yaw),
       n = Math.sin(yaw),
-      lift = mix(0.24, 0.05, S.w1),
       cr = Math.cos(q.roll),
       sr = Math.sin(q.roll);
     const sock = (s) => [
@@ -707,7 +885,8 @@
       gl.activeTexture(gl.TEXTURE1);
       gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGB, gl.RGB, gl.UNSIGNED_BYTE, ink);
     }
-    const doorA = ss(0.045, 0.27, S.p) * 1.78;
+    const doorA = Math.max(ss(0.045, 0.27, S.p) * DOOR, S.gate.door),
+      g = S.gate;
     const [x, y, w, h] = rect.map((v) => v * scale),
       yb = cv.height - y - h;
     gl.viewport(0, 0, cv.width, cv.height);
@@ -747,6 +926,9 @@
     const fit = S.state == "done" && (still || S.alive > 0) ? S.fit : null;
     fit ? gl.uniform4f(U.FT, ...fit, 1) : gl.uniform4f(U.FT, 0, 0, 1, 0);
     gl.uniform3f(U.TP, S.tx, S.ty, S.torch);
+    gl.uniform4f(U.MT, g.lx, g.ly, g.lit, outside() ? 1 : 0);
+    gl.uniform3f(U.MO, g.x, 0, g.z);
+    gl.uniform1f(U.DR, outside() ? 0 : g.drop);
     gl.uniform3fv(U.J, J.j);
     gl.uniform1f(U.RL, J.roll);
     gl.uniform1f(U.PT, J.pitch);
@@ -784,7 +966,7 @@
     acc = 0,
     slow = 0,
     seen = 0,
-    line = -2;
+    line = null;
   let raf = 0,
     tmr = 0;
   function next() {
@@ -812,7 +994,7 @@
       }
       if (S.hold) {
         S.vel += (1 - S.vel) * (1 - Math.exp(-dt * 3.5));
-        S.at += ((dt * BPM) / 60) * S.vel;
+        if (!waiting()) S.at += ((dt * BPM) / 60) * S.vel;
         S.tp = placeAt(S.at);
       } else {
         S.vel = 0;
@@ -822,11 +1004,12 @@
       const d = S.auto - S.tp;
       S.tp += Math.sign(d) * Math.min(Math.abs(d), dt * S.rate);
     }
+    sneak(dt);
     const op = S.p;
     S.p = still ? S.tp : S.p + (S.tp - S.p) * (1 - Math.exp(-dt * 6));
     if (Math.abs(S.tp - S.p) < 2e-4) S.p = S.tp;
     const moving = op != S.p;
-    if (moving) words();
+    if (moving || S.gate.on) words();
     // frame
     let reframing = false;
     for (let i = 0; i < 4; i++) {
@@ -886,6 +1069,7 @@
     const busy =
       moving ||
       reframing ||
+      (S.gate.on && (S.hold || S.gate.bolt)) ||
       (S.w1 > 0 && S.state != "sign" && (S.hold || S.state == "ask")) ||
       S.state == "done" ||
       S.w2 > 0 ||
@@ -909,8 +1093,11 @@
       draw();
     }
   }
+  /* the film holds at the door until they're let in */
+  const waiting = () => S.gate.on && S.gate.c >= 0 && S.gate.c < GATE && !S.gate.bolt;
   function words() {
-    const at = S.p < 0.045 ? "start" : "move";
+    if (S.p >= 0.045) S.gate.past = false;
+    const at = S.p < 0.045 && !S.gate.past ? "start" : "move";
     if (film.dataset.at != at && S.state == "film") {
       film.dataset.at = at;
       skip.hidden = at == "start";
@@ -920,9 +1107,11 @@
     LINES.forEach((l, j) => {
       if (S.p >= l[0]) i = j;
     });
-    if (i != line) {
-      line = i;
-      const s = i < 0 ? "" : LINES[i][1];
+    let s = i < 0 ? "" : LINES[i][1];
+    if (i < 0 && S.gate.past && S.gate.on && !S.gate.bolt)
+      for (const l of TALK) if (S.gate.c >= l[0]) s = l[1];
+    if (s != line) {
+      line = s;
       sub.style.opacity = 0;
       clearTimeout(words.t);
       words.t = setTimeout(
@@ -959,15 +1148,34 @@
     }
   }
   function roll() {
+    const g = S.gate,
+      resume = waiting(); // paused while they were outside
+    if (g.on && g.c < 0 && !g.bolt) {
+      if (S.p < 0.02) {
+        g.c = 0;
+        g.past = true;
+      } else shoo();
+    }
     wake();
-    if (S.p < 0.02 && A.b) {
+    if (resume && A.live) {
+      // carry on from where it stopped
+    } else if (S.p < 0.02 && A.b) {
       S.bt = 0;
-      play(0, 1);
-    } else if (A.b && (!A.live || (A.s && !A.s.loop))) play(0, 1);
+      start();
+    } else if (A.b && (!A.live || (A.s && !A.s.loop))) play(0, 0);
     S.auto = null;
     S.at = beatAt(S.tp);
     S.hold = true;
     label();
+  }
+  /* moved on by hand: they scatter, unless they're already in */
+  function scatter() {
+    const g = S.gate;
+    if (!g.on) return;
+    g.past = false;
+    if (g.c >= 0 && g.song != null && A.b) play(0, 0);
+    g.song = null;
+    g.c > 10 ? shoo() : (g.bolt = g.bolt || 0.001);
   }
   function pause() {
     S.hold = false;
@@ -978,7 +1186,7 @@
   function show(s, focus) {
     S.state = s;
     document.querySelectorAll(".panel").forEach((e) => e.classList.toggle("on", e.id == s));
-    skip.hidden = s != "film" || S.p < 0.045;
+    skip.hidden = s != "film" || (S.p < 0.045 && !S.gate.past);
     S.hold = false;
     S.vel = 0;
     seen = slow = 0;
@@ -1001,6 +1209,7 @@
       d > 0 ? CUTS.find((c) => c > S.tp + 0.02) : [...CUTS].reverse().find((c) => c < S.tp - 0.02);
     if (n == null) return;
     S.rate = 0.16;
+    scatter();
     if (still) S.tp = n;
     else S.auto = n;
   }
@@ -1018,6 +1227,7 @@
     ptr.y = e.clientY;
     ptr.m = Math.max(ptr.m, Math.abs(e.clientY - ptr.y0));
     if (still || ptr.m <= 8) return;
+    scatter();
     S.auto = null;
     S.tp = clamp(S.tp + d / (H * 1.5));
     S.at = beatAt(S.tp);
@@ -1051,6 +1261,7 @@
         }
         return;
       }
+      scatter();
       S.auto = null;
       S.tp = clamp(S.tp + (e.deltaY * (e.deltaMode ? 16 : 1)) / 4200);
       S.at = beatAt(S.tp);
@@ -1077,8 +1288,9 @@
     if (e.detail === 0) still ? step() : S.hold ? pause() : roll();
   }); // screen readers
   skip.onclick = () => {
+    scatter();
     wake();
-    if (A.b && !A.live) play(0, 1);
+    if (A.b && !A.live) play(0, 0);
     S.hold = false;
     S.rate = 0.62;
     if (still) S.tp = 1;

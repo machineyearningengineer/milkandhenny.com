@@ -71,6 +71,19 @@ test("the envelope's song starts even when the first tap lands on Abel's head", 
   await expect(page.locator("html")).toHaveAttribute("data-song", "on");
 });
 
+test("the film's first tap is the torch, and Skip still gets past it", async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 660 });
+  await page.goto("/shiny-shokoto?design=film");
+  const flat = await page.locator("#app").evaluate((app) => app.classList.contains("flat"));
+  await page.getByRole("button", { name: "Tap to play" }).click();
+  // Without a graphics card there's no torch: the door just opens.
+  await expect(page.locator("#sub")).toHaveText(flat ? "Come in. You're early." : "Oi.");
+  await page.getByRole("button", { name: "Skip" }).click();
+  await expect(page.getByRole("heading", { name: "So, are you coming?" })).toBeVisible({
+    timeout: 20_000,
+  });
+});
+
 async function answer(page: Page, name: string, email: string) {
   await page.emulateMedia({ reducedMotion: "reduce" });
   await page.setViewportSize({ width: 390, height: 844 });
