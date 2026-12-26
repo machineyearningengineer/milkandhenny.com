@@ -109,6 +109,7 @@ export function safeReturnTo(value: unknown): string {
   }
   const allowed =
     rsvpEvents.some((event) => decodedPathname === event.path) ||
+    decodedPathname === "/songs" ||
     decodedPathname === "/" ||
     [
       "/my",
@@ -133,3 +134,5 @@ export function safeReturnTo(value: unknown): string {
 export function attendeeSignInHref(returnTo: unknown): string {
   return `/access?returnTo=${encodeURIComponent(safeReturnTo(returnTo))}`;
 }
+
+export const SONG_RETURN = "/songs?resume=1";

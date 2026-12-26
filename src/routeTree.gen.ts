@@ -27,6 +27,7 @@ import { Route as PrivacyRouteImport } from './routes/privacy'
 import { Route as RobotsDottxtRouteImport } from './routes/robots[.]txt'
 import { Route as ShinyShokotoRouteImport } from './routes/shiny-shokoto'
 import { Route as SitemapDotxmlRouteImport } from './routes/sitemap[.]xml'
+import { Route as SongsRouteImport } from './routes/songs'
 import { Route as SubscribeRouteImport } from './routes/subscribe'
 import { Route as ThingsRouteImport } from './routes/things'
 import { Route as UploadRouteImport } from './routes/upload'
@@ -344,6 +345,11 @@ const ShinyShokotoRoute = ShinyShokotoRouteImport.update({
 const SitemapDotxmlRoute = SitemapDotxmlRouteImport.update({
   id: '/sitemap.xml',
   path: '/sitemap.xml',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const SongsRoute = SongsRouteImport.update({
+  id: '/songs',
+  path: '/songs',
   getParentRoute: () => rootRouteImport,
 } as any)
 const SubscribeRoute = SubscribeRouteImport.update({
@@ -1616,6 +1622,7 @@ export interface FileRoutesByFullPath {
   '/robots.txt': typeof RobotsDottxtRoute
   '/shiny-shokoto': typeof ShinyShokotoRoute
   '/sitemap.xml': typeof SitemapDotxmlRoute
+  '/songs': typeof SongsRoute
   '/subscribe': typeof SubscribeRoute
   '/things': typeof ThingsRouteWithChildren
   '/upload': typeof UploadRoute
@@ -1864,6 +1871,7 @@ export interface FileRoutesByTo {
   '/robots.txt': typeof RobotsDottxtRoute
   '/shiny-shokoto': typeof ShinyShokotoRoute
   '/sitemap.xml': typeof SitemapDotxmlRoute
+  '/songs': typeof SongsRoute
   '/subscribe': typeof SubscribeRoute
   '/things': typeof ThingsRouteWithChildren
   '/upload': typeof UploadRoute
@@ -2113,6 +2121,7 @@ export interface FileRoutesById {
   '/robots.txt': typeof RobotsDottxtRoute
   '/shiny-shokoto': typeof ShinyShokotoRoute
   '/sitemap.xml': typeof SitemapDotxmlRoute
+  '/songs': typeof SongsRoute
   '/subscribe': typeof SubscribeRoute
   '/things': typeof ThingsRouteWithChildren
   '/upload': typeof UploadRoute
@@ -2363,6 +2372,7 @@ export interface FileRouteTypes {
     | '/robots.txt'
     | '/shiny-shokoto'
     | '/sitemap.xml'
+    | '/songs'
     | '/subscribe'
     | '/things'
     | '/upload'
@@ -2611,6 +2621,7 @@ export interface FileRouteTypes {
     | '/robots.txt'
     | '/shiny-shokoto'
     | '/sitemap.xml'
+    | '/songs'
     | '/subscribe'
     | '/things'
     | '/upload'
@@ -2859,6 +2870,7 @@ export interface FileRouteTypes {
     | '/robots.txt'
     | '/shiny-shokoto'
     | '/sitemap.xml'
+    | '/songs'
     | '/subscribe'
     | '/things'
     | '/upload'
@@ -3108,6 +3120,7 @@ export interface RootRouteChildren {
   RobotsDottxtRoute: typeof RobotsDottxtRoute
   ShinyShokotoRoute: typeof ShinyShokotoRoute
   SitemapDotxmlRoute: typeof SitemapDotxmlRoute
+  SongsRoute: typeof SongsRoute
   SubscribeRoute: typeof SubscribeRoute
   ThingsRoute: typeof ThingsRouteWithChildren
   UploadRoute: typeof UploadRoute
@@ -3367,6 +3380,13 @@ declare module '@tanstack/react-router' {
       path: '/sitemap.xml'
       fullPath: '/sitemap.xml'
       preLoaderRoute: typeof SitemapDotxmlRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/songs': {
+      id: '/songs'
+      path: '/songs'
+      fullPath: '/songs'
+      preLoaderRoute: typeof SongsRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/subscribe': {
@@ -5448,6 +5468,7 @@ const rootRouteChildren: RootRouteChildren = {
   RobotsDottxtRoute: RobotsDottxtRoute,
   ShinyShokotoRoute: ShinyShokotoRoute,
   SitemapDotxmlRoute: SitemapDotxmlRoute,
+  SongsRoute: SongsRoute,
   SubscribeRoute: SubscribeRoute,
   ThingsRoute: ThingsRouteWithChildren,
   UploadRoute: UploadRoute,

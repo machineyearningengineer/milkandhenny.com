@@ -1,0 +1,355 @@
+(() => {
+  const $ = (s) => document.querySelector(s);
+  let tracks = JSON.parse($("#initial").textContent),
+    visible = [],
+    picked,
+    listing = false,
+    busy = false,
+    revision = 0;
+  const norm = (s) =>
+    s
+      .trim()
+      .toLowerCase()
+      .normalize("NFD")
+      .replace(/[^\p{L}\p{N}]/gu, "");
+  const slots = [
+    [7, 42, 146, 39],
+    [169, 42, 117, 38],
+    [303, 39, 109, 26],
+    [12, 87, 103, 27],
+    [131, 88, 156, 30],
+    [300, 87, 113, 29],
+    [6, 124, 122, 32],
+    [144, 124, 127, 28],
+    [284, 125, 126, 26],
+    [14, 162, 119, 31],
+    [287, 165, 122, 36],
+    [3, 206, 133, 40],
+    [288, 206, 126, 29],
+    [9, 242, 130, 24],
+    [280, 249, 129, 33],
+    [3, 283, 117, 33],
+    [131, 291, 144, 27],
+    [288, 285, 125, 25],
+    [14, 334, 161, 37],
+    [195, 330, 89, 32],
+    [299, 332, 108, 36],
+    [9, 382, 129, 33],
+    [152, 382, 142, 36],
+    [310, 379, 94, 26],
+  ];
+  function draw(fresh) {
+    // Break ties by an editorial order, without counting the original list as votes.
+    const opening = [
+      "Azonto",
+      "Loketo",
+      "Skelewu",
+      "Gasolina",
+      "Amapiano",
+      "uValo",
+      "Jogodo",
+      "Mopepe",
+      "4 Kampé",
+      "Ojuelegba",
+      "Oliver Twist",
+      "iPlan",
+      "Charger",
+      "Awe Mah",
+      "WORSHIP",
+      "ONOME",
+      "FOMO",
+      "Foreplay",
+      "Gratitude",
+      "BELE",
+      "Pilé",
+      "Free Me",
+      "Chanel",
+      "Yo Voy",
+    ];
+    const rank = (t) => (opening.includes(t.t) ? opening.indexOf(t.t) : opening.length);
+    const sorted = [...tracks].sort((a, b) => b.n - a.n || rank(a) - rank(b));
+    visible = sorted.slice(0, slots.length);
+    const mine = $("#mine");
+    const picks = tracks.filter((t) => t.mine);
+    mine.hidden = !picks.length;
+    mine.replaceChildren();
+    const label = document.createElement("b");
+    label.textContent = "Your picks";
+    mine.append(label);
+    for (const t of picks) {
+      const b = document.createElement("button");
+      b.textContent = "♥ " + t.t;
+      b.onclick = () => select(t);
+      mine.append(b);
+    }
+    const newest = sorted.find((t) => t.id === fresh);
+    if (newest && !visible.includes(newest)) {
+      visible = visible.filter((t) => t !== newest);
+      visible.splice(Math.min(12, visible.length), 0, newest);
+    }
+
+    $("#words").replaceChildren();
+
+    slots.forEach(([x, y, w, z], i) => {
+      let t = visible[i];
+      if (!t) return;
+      const g = document.createElementNS("http://www.w3.org/2000/svg", "g");
+      g.style.setProperty("--lag", i * 14 + "ms");
+      g.style.setProperty("--dx", (210 - x - w / 2) * 0.18 + "px");
+      g.style.setProperty("--dy", (169 - y) * 0.25 + "px");
+      g.style.setProperty("--period", 1.5 + (i % 5) * 0.17 + "s");
+
+      if (t.id === fresh) g.classList.add("fresh");
+      z *= 0.97 + 0.08 * Math.min(1, t.n / Math.max(sorted[0].n, 1));
+      let el = document.createElementNS("http://www.w3.org/2000/svg", "text");
+      const serif = [1, 3, 6, 9, 12, 15, 17, 18, 20, 22].includes(i);
+      let label = t.t.replace(/ *\(.+\)$/, "") || t.t;
+      if (label.length > 14) label = label.slice(0, 12) + "…";
+      el.textContent = serif ? label : label.toUpperCase();
+      if (t.mine) z *= 1.02;
+      el.style.font = serif ? "italic " + z + "px Georgia" : "900 " + z + "px Geist";
+      el.style.letterSpacing = "-.05em";
+      el.setAttribute("x", x);
+      el.setAttribute("y", y);
+      el.setAttribute("textLength", w);
+      el.setAttribute("lengthAdjust", "spacingAndGlyphs");
+      el.setAttribute("transform", "rotate(" + [-2, 1, -2, 2][i % 4] + " " + x + " " + y + ")");
+      if (t.mine) el.classList.add("hot");
+      if (t.n && i < 3) {
+        const pill = document.createElementNS("http://www.w3.org/2000/svg", "rect");
+        for (const [k, v] of Object.entries({
+          x: x - 4,
+          y: 4,
+          width: w + 8,
+          height: 46,
+          rx: 8,
+          fill: "#3a0610",
+        }))
+          pill.setAttribute(k, v);
+        g.append(pill);
+        el.setAttribute("x", x + 4);
+        el.setAttribute("textLength", w - 8);
+        el.setAttribute("y", 36);
+        el.removeAttribute("transform");
+        el.style.font = "800 22px Geist";
+        el.textContent = label + "  ♥ " + t.n;
+        el.classList.add("hot");
+      }
+      g.setAttribute("role", "button");
+      g.setAttribute("aria-label", t.t + " · " + credit(t) + (t.mine ? " · Your pick" : ""));
+      g.setAttribute("tabindex", "0");
+      g.onkeydown = (e) => {
+        if (e.key === "Enter" || e.key === " ") {
+          e.preventDefault();
+          select(t);
+        }
+      };
+
+      g.style.cursor = "pointer";
+      g.onclick = () => select(t);
+      g.append(el);
+      $("#words").append(g);
+    });
+  }
+  const form = $("form"),
+    title = $("#title"),
+    artist = $("#artist"),
+    status = $("#status"),
+    submit = $("#submit");
+  const credit = (t) =>
+    [t.a, t.n + " request" + (t.n === 1 ? "" : "s")].filter(Boolean).join(" · ");
+  function select(t) {
+    picked = t;
+    $("#matches").hidden = true;
+    $("#detail").hidden = false;
+    $("#detail strong").textContent = t.t;
+    $("#detail p").textContent = credit(t);
+    $(".pick").textContent = t.mine ? "Remove my request" : "♥  Vote for this song";
+    $(".pick").focus({ preventScroll: true });
+  }
+  function close() {
+    picked = null;
+    $("#detail").hidden = true;
+  }
+  $("#close").onclick = close;
+  document.addEventListener("keydown", (e) => {
+    if (e.key === "Escape") {
+      close();
+      $("#matches").hidden = true;
+    }
+  });
+  function rows(node, items) {
+    node.replaceChildren();
+    for (const t of items) {
+      const b = document.createElement("button");
+      b.type = "button";
+      b.className = "song";
+      b.innerHTML = "<span><strong></strong></span><b></b>";
+      b.querySelector("strong").textContent = t.t;
+      b.firstChild.append(t.a);
+      b.lastChild.textContent = (t.mine ? "♥ Yours · " : "♡ ") + t.n;
+      b.onclick = () => select(t);
+      node.append(b);
+    }
+  }
+  function show(l) {
+    listing = l;
+    close();
+    $("#matches").hidden = true;
+    $("#list").hidden = !l;
+    $("#art").style.visibility = l ? "hidden" : "visible";
+    $("#all").textContent = l ? "Back to cloud ↖" : "All songs ↗";
+    if (l) rows($("#list"), tracks);
+  }
+  $("#all").onclick = () => show(!listing);
+  const music = $("#music");
+  $("#sound").onclick = $("#badge").onclick = async () => {
+    if (!music.paused) {
+      music.pause();
+      $("#art").classList.remove("playing");
+      $("#sound").textContent = "♫ Sound off";
+      return;
+    }
+    try {
+      await music.play();
+      $("#art").classList.add("playing");
+      $("#sound").textContent = "♫ Sound on";
+    } catch {
+      status.textContent = "Sound unavailable. Try again later.";
+    }
+  };
+  function ready() {
+    const ok = Boolean(title.value.trim() && artist.value.trim());
+    $("#reveal").classList.toggle("ready", ok);
+    submit.disabled = busy || !ok;
+    $(".pick").disabled = busy;
+  }
+  form.oninput = () => {
+    close();
+    ready();
+    const q = norm(title.value),
+      a = norm(artist.value);
+    const matches =
+      q || a
+        ? tracks.filter((t) => norm(t.t).includes(q) && norm(t.a).includes(a)).slice(0, 2)
+        : [];
+    rows($("#matches"), matches);
+    $("#matches").hidden = !matches.length;
+  };
+  async function save(body) {
+    if (busy) return;
+    busy = true;
+    revision++;
+    ready();
+    status.textContent = "Saving…";
+    try {
+      const res = await fetch("/songs", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(body),
+      });
+      if (res.status === 401) {
+        try {
+          localStorage.setItem(
+            "shokoto-song",
+            JSON.stringify({ body, until: Date.now() + 1200000 }),
+          );
+        } catch {}
+        location.assign("/access?returnTo=%2Fsongs%3Fresume%3D1");
+        return;
+      }
+      const data = await res.json();
+      if (!res.ok) {
+        close();
+        status.textContent = data.error || "Please try again.";
+        return;
+      }
+      tracks = data.songs;
+      form.reset();
+      show(false);
+      draw(body.remove ? null : data.id);
+      status.textContent = body.remove
+        ? "Request removed."
+        : "You requested " + tracks.find((t) => t.id === data.id).t + " ✓";
+    } catch {
+      close();
+      status.textContent = "Couldn’t confirm that. Check the list or try again.";
+    } finally {
+      busy = false;
+      ready();
+    }
+  }
+  $(".pick").onclick = () => {
+    if (picked) save({ id: picked.id, remove: picked.mine });
+  };
+  form.onsubmit = (e) => {
+    e.preventDefault();
+    if (submit.disabled) return;
+    const existing = tracks.find(
+      (t) => norm(t.t) === norm(title.value) && norm(t.a) === norm(artist.value),
+    );
+    if (existing) {
+      select(existing);
+      return;
+    }
+    save({ title: title.value.trim(), artist: artist.value.trim() });
+  };
+  let controller, timer;
+  async function refresh() {
+    const seen = revision;
+    let again = true;
+    try {
+      if (document.hidden || picked || busy || form.contains(document.activeElement)) return;
+      controller = new AbortController();
+      const response = await fetch("/songs?tracks=1", { signal: controller.signal });
+      if (!response.ok) {
+        again = response.status >= 500;
+        return;
+      }
+      const data = await response.json();
+      if (
+        seen !== revision ||
+        picked ||
+        busy ||
+        JSON.stringify(data.songs) === JSON.stringify(tracks)
+      )
+        return;
+      tracks = data.songs;
+      if (listing) rows($("#list"), tracks);
+      draw();
+    } catch {
+    } finally {
+      if (again) timer = setTimeout(refresh, 15000);
+    }
+  }
+  window.addEventListener("pagehide", () => {
+    controller?.abort();
+    clearTimeout(timer);
+  });
+  window.addEventListener("pageshow", (e) => {
+    if (e.persisted) {
+      clearTimeout(timer);
+      timer = setTimeout(refresh, 15000);
+    }
+  });
+  timer = setTimeout(refresh, 15000);
+  draw();
+  ready();
+  if (location.search === "?resume=1" && $("main").dataset.signedIn === "true") {
+    history.replaceState(null, "", "/songs");
+    try {
+      const draft = JSON.parse(localStorage.getItem("shokoto-song") || "null");
+      localStorage.removeItem("shokoto-song");
+      if (draft?.until > Date.now()) {
+        const t = tracks.find((song) => song.id === draft.body.id);
+        if (t) select(t);
+        else if (draft.body.title) {
+          title.value = draft.body.title;
+          artist.value = draft.body.artist;
+          ready();
+        }
+        status.textContent = "You’re signed in. Confirm your request.";
+      }
+    } catch {}
+  }
+})();

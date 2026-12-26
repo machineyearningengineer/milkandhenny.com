@@ -1,0 +1,557 @@
+<!doctype html>
+<html lang="en">
+  <meta charset="utf-8" /><meta name="viewport" content="width=device-width,initial-scale=1" /><meta
+    name="theme-color"
+    content="#c5c121"
+  /><meta name="robots" content="noindex,nofollow" /><meta
+    property="og:title"
+    content="Shiny Shokoto · What gets you moving?"
+  /><meta
+    property="og:description"
+    content="Request a song for the DJs, or vote for a track already in the mix."
+  /><title>Shiny Shokoto — Requests</title>
+  <style>
+    @font-face {
+      font-family: Geist;
+      src: url(/fonts/geist-latin-v5.woff2);
+    }
+    @font-face {
+      font-family: Mono;
+      src: url(/fonts/geist-mono-latin-v6.woff2);
+    }
+    * {
+      box-sizing: border-box;
+    }
+    body {
+      margin: 0;
+      color: var(--foreground);
+      font:
+        14px Geist,
+        Arial;
+    }
+    main {
+      container-type: inline-size;
+      max-width: 466px;
+      margin: auto;
+      --g: #c5c121;
+      --b: #3a0610;
+      --p: #fff4da;
+    }
+    section {
+      background: var(--g);
+      color: var(--b);
+      padding: 16px;
+      border-radius: var(--radius, 14px);
+      overflow: hidden;
+    }
+    header,
+    .line,
+    form,
+    .split {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+    }
+    header {
+      font: 800 12px Mono;
+      letter-spacing: -0.6px;
+      border-bottom: 1.5px solid;
+      padding: 0 0 12px;
+    }
+    button,
+    input {
+      font: inherit;
+      color: inherit;
+      border: 0;
+      background: none;
+      cursor: pointer;
+      padding: 0;
+    }
+    button:focus-visible,
+    input:focus-visible {
+      outline: 3px solid #e85328;
+      outline-offset: 2px;
+    }
+    h1 {
+      font: 930 8.05cqi/1 Geist;
+      margin: 20px 0 8px;
+      letter-spacing: -0.063em;
+    }
+    h1 i {
+      font: italic 1.11em Georgia;
+      letter-spacing: -0.06em;
+    }
+    p {
+      margin: 0;
+      letter-spacing: -0.03em;
+    }
+    #submit,
+    .pick {
+      background: var(--b);
+      color: var(--p);
+    }
+    #scene {
+      position: relative;
+      aspect-ratio: 420/400;
+      margin: 14px -6px 0;
+      overflow: hidden;
+    }
+    svg {
+      display: block;
+      width: 100%;
+      height: 100%;
+    }
+    text {
+      fill: currentColor;
+      cursor: pointer;
+      user-select: none;
+    }
+    #words g:focus-visible text,
+    text:hover {
+      fill: var(--p);
+    }
+    .hot {
+      fill: var(--p);
+    }
+    #mark {
+      transform-origin: 210px 169px;
+      animation: rock 1.04s ease-in-out 4 alternate;
+    }
+    .leg {
+      transform-origin: 215px 161px;
+      animation: kick 0.52s ease-in-out 4 alternate;
+    }
+    .orbit {
+      transform-origin: 210px 169px;
+      animation: spin 4.8s ease-out -3.2s forwards;
+    }
+    .playing #mark,
+    .playing .leg {
+      animation-iteration-count: infinite;
+    }
+    .playing .orbit {
+      animation: spin 30s linear infinite;
+    }
+    @keyframes rock {
+      from {
+        transform: scale(0.89);
+      }
+      to {
+        transform: rotate(-7deg) translateY(-4px) scale(0.89);
+      }
+    }
+    @keyframes kick {
+      from {
+        transform: rotate(-12deg);
+      }
+      to {
+        transform: rotate(-45deg);
+      }
+    }
+    @keyframes spin {
+      to {
+        transform: rotate(360deg);
+      }
+    }
+    @media (prefers-reduced-motion: reduce) {
+      * {
+        animation: none !important;
+      }
+    }
+    #list {
+      position: absolute;
+      inset: 0 6px;
+      overflow: auto;
+      scrollbar-width: thin;
+      padding-bottom: 8px;
+    }
+    .song {
+      width: 100%;
+      border-bottom: 1px solid #3a061042;
+      padding: 10px 4px;
+      text-align: left;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+    }
+    .song span {
+      overflow-wrap: anywhere;
+    }
+    .song strong {
+      font: 800 17px Geist;
+      display: block;
+    }
+    .song b {
+      white-space: nowrap;
+      font: 700 13px Mono;
+    }
+    #mine {
+      display: flex;
+      gap: 12px;
+      align-items: center;
+      overflow: auto;
+      padding: 2px 0 12px;
+      white-space: nowrap;
+      scrollbar-width: thin;
+    }
+    #mine b {
+      font: 700 11px Mono;
+      text-transform: uppercase;
+    }
+    #mine button {
+      font-weight: 650;
+      font-size: 13px;
+    }
+    .line {
+      font: 600 13px Geist;
+      padding: 0 0 10px;
+    }
+    .line button {
+      padding: 4px 0;
+      text-decoration: underline;
+      text-underline-offset: 3px;
+    }
+    #sound {
+      text-decoration: none;
+    }
+    form {
+      border-top: 1.5px solid;
+      padding-top: 14px;
+      align-items: stretch;
+      flex-direction: column;
+    }
+    .split label {
+      flex: 1;
+      min-width: 0;
+      font: 700 11px Mono;
+      text-transform: uppercase;
+    }
+    input {
+      cursor: text;
+      width: 100%;
+      display: block;
+      border: 1px solid var(--b);
+      font: 500 16px Geist;
+      border-radius: 5px;
+      padding: 11px 10px;
+      margin-top: 6px;
+    }
+    input::placeholder {
+      color: #3a061098;
+    }
+    #submit,
+    .pick {
+      font-weight: 750;
+      padding: 13px 16px;
+      border-radius: 5px;
+      font-size: 16px;
+      letter-spacing: -0.03em;
+    }
+    #submit {
+      display: flex;
+      justify-content: space-between;
+    }
+    #status {
+      font-size: 12px;
+      text-align: center;
+      min-height: 17px;
+    }
+    #detail {
+      position: absolute;
+      bottom: 10px;
+      left: 9px;
+      right: 9px;
+      background: var(--p);
+      padding: 16px;
+      box-shadow: 0 5px 0 var(--b);
+      border: 2px solid;
+      border-radius: 8px;
+      overflow-wrap: anywhere;
+    }
+    #detail strong {
+      font-size: 22px;
+      display: block;
+      line-height: 1.1;
+      max-width: 90%;
+    }
+    #detail p {
+      margin: 4px 0 14px;
+    }
+    .pick {
+      width: 100%;
+    }
+    #close {
+      position: absolute;
+      right: 12px;
+      top: 8px;
+      font-size: 24px;
+    }
+    footer {
+      font:
+        11px/1.45 Mono,
+        monospace;
+      color: var(--muted-foreground);
+      text-align: center;
+      margin-top: 9px;
+    }
+    [hidden] {
+      display: none !important;
+    }
+
+    body {
+      background: #c5c121;
+      color: #3a0610;
+      min-height: 100dvh;
+      display: grid;
+      align-items: center;
+    }
+    main {
+      width: 100%;
+      min-width: 0;
+      margin: auto;
+    }
+    section {
+      padding: 18px 20px 24px;
+    }
+    #reveal {
+      display: grid;
+      grid-template-rows: 0fr;
+      opacity: 0;
+      transition:
+        grid-template-rows 0.34s cubic-bezier(0.2, 0.8, 0.25, 1),
+        opacity 0.2s;
+    }
+    #reveal > div {
+      overflow: hidden;
+    }
+    #submit {
+      width: 100%;
+      transform: translateY(105%);
+      transition: transform 0.36s cubic-bezier(0.17, 0.84, 0.24, 1);
+      margin-top: 9px;
+    }
+    #reveal.ready {
+      grid-template-rows: 1fr;
+      opacity: 1;
+    }
+    .ready #submit {
+      transform: none;
+    }
+    #submit:focus-visible {
+      outline-offset: -4px;
+    }
+    #submit:active,
+    .pick:active {
+      transform: scale(0.97);
+    }
+    #submit:disabled {
+      cursor: default;
+    }
+    form {
+      gap: 0;
+      position: relative;
+    }
+    #status {
+      margin-top: 9px;
+      overflow-wrap: anywhere;
+    }
+    #matches {
+      position: absolute;
+      bottom: 100%;
+      background: var(--p);
+      width: 100%;
+      padding: 0 10px;
+      border: 2px solid;
+      border-radius: 8px;
+      box-shadow: 0 4px var(--b);
+      margin-bottom: 6px;
+      z-index: 3;
+      max-height: 140px;
+      overflow: auto;
+    }
+    #matches .song:last-child {
+      border: 0;
+    }
+    #scene {
+      isolation: isolate;
+    }
+    #list {
+      scrollbar-color: var(--b) transparent;
+    }
+    #words g {
+      transform-box: fill-box;
+      transform-origin: center;
+      animation: arrive 0.58s cubic-bezier(0.2, 0.95, 0.24, 1.2) both;
+      animation-delay: var(--lag);
+    }
+    #words rect + text {
+      animation: none;
+    }
+    #words text {
+      animation: float var(--period) ease-in-out 2 alternate;
+      animation-delay: var(--lag);
+      transition: fill 0.15s;
+    }
+    @keyframes float {
+      from {
+        translate: 0 -2px;
+      }
+      to {
+        translate: 0 2px;
+      }
+    }
+    @keyframes arrive {
+      from {
+        opacity: 0;
+        transform: translate(var(--dx), var(--dy)) rotate(-11deg) scale(0.52);
+      }
+      to {
+        opacity: 1;
+        transform: none;
+      }
+    }
+    #words g.fresh {
+      animation: pop 0.8s cubic-bezier(0.15, 0.75, 0.18, 1.1) both;
+    }
+    @keyframes pop {
+      0% {
+        transform: translateY(70px) scale(0.2);
+        opacity: 0;
+      }
+      56% {
+        transform: scale(1.23) rotate(-5deg);
+        opacity: 1;
+      }
+      100% {
+        transform: none;
+      }
+    }
+    #detail {
+      max-height: 95%;
+      overflow: auto;
+      animation: rise 0.25s ease-out;
+    }
+    @keyframes rise {
+      from {
+        translate: 0 16px;
+        opacity: 0;
+      }
+      to {
+        translate: 0;
+        opacity: 1;
+      }
+    }
+    @media (prefers-reduced-motion: reduce) {
+      * {
+        transition: none !important;
+      }
+    }
+    @media (max-width: 360px) {
+      section {
+        padding-inline: 14px;
+      }
+      .line {
+        font-size: 10px;
+      }
+    }
+  </style>
+  <body>
+    <main data-signed-in="{{signedIn}}">
+      <section>
+        <header><span>milk &amp; henny ✳</span><span>SHINY SHOKOTO</span></header>
+        <h1>What gets you <i>moving?</i></h1>
+        <p>Tap a song to vote, or add your own below.</p>
+        <div id="scene">
+          <svg viewBox="0 0 420 400" id="art" aria-label="Song request cloud">
+            <defs><path id="path" d="M210 100a69 69 0 1 1-.1 0" /></defs>
+            <g id="words"></g>
+            <g
+              id="badge"
+              transform="translate(50 66) scale(.76)"
+              aria-label="Toggle sound"
+              style="cursor: pointer"
+            >
+              <circle cx="210" cy="169" r="84" fill="#3a0610" />
+              <circle cx="210" cy="169" r="61" stroke="#c5c121" stroke-width="1.3" fill="none" />
+              <g class="orbit">
+                <text font-family="Mono" font-size="13" font-weight="800" class="hot">
+                  <textPath href="#path" textLength="432">
+                    SHAKE YOUR BODY ✳ SHAKE YOUR BODY ✳ SHAKE YOUR BODY ✳
+                  </textPath>
+                </text>
+              </g>
+              <g
+                id="mark"
+                fill="#c5c121"
+                stroke="#3a0610"
+                stroke-width="2.5"
+                stroke-linejoin="round"
+              >
+                <path d="M184 130l49 -5 1 34 -13 8 -15 -2 -8 31 -35 -8 16 -34z" />
+                <path fill="#fff4da" d="M168 190l25 6 -2 15 -46 -10q5 -12 23 -11" />
+                <g class="leg">
+                  <path d="M207 157l26 -7 1 15 12 36 -32 1z" />
+                  <path fill="#fff4da" d="M217 202h25q20 1 20 13h-45z" />
+                </g>
+                <path
+                  d="M184 138l48 -5m-25 4 2 14m-14 -12q0 11 -14 14m41 -17q1 9 12 10"
+                  fill="none"
+                />
+                <path
+                  d="M181 188l10 -29m36 38 -3 -24"
+                  stroke="#fff4da"
+                  fill="none"
+                  stroke-width="3"
+                />
+              </g>
+            </g>
+          </svg>
+          <div id="list" hidden></div>
+          <div id="detail" hidden>
+            <button id="close" aria-label="Close">×</button><strong></strong>
+            <p></p>
+            <button class="pick"></button>
+          </div>
+        </div>
+        <div class="line">
+          <button id="all">All songs ↗</button
+          ><button id="sound" aria-label="Toggle sound">♫ Sound off</button>
+        </div>
+        <div id="mine" hidden></div>
+        <form>
+          <div id="matches" hidden></div>
+          <div class="split">
+            <label
+              >Song title<input
+                id="title"
+                placeholder="Song name"
+                autocomplete="off"
+                maxlength="100"
+                required /></label
+            ><label
+              >Artist<input
+                id="artist"
+                placeholder="Artist name"
+                autocomplete="off"
+                maxlength="120"
+                required
+            /></label>
+          </div>
+          <div id="reveal">
+            <div>
+              <button disabled id="submit">Add to the cloud <span>↗</span></button>
+            </div>
+          </div>
+          <p role="status" id="status">{{prompt}}Only the organiser sees who asked.</p>
+        </form>
+      </section>
+    </main>
+    <audio id="music" loop preload="none" src="/audio/shiny-shokoto-v1.mp3"></audio>
+    <script type="application/json" id="initial">
+      {{songs}}
+    </script>
+    <script src="/invitation/requests.js?v={{version}}"></script>
+  </body>
+</html>

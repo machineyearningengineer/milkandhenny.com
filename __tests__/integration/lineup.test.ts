@@ -4,6 +4,8 @@ import {
   claimLineupSlot,
   editLineup,
   getLineupBoard,
+  requestSong,
+  songCloud,
   issueLineupLink,
   type LineupViewer,
 } from "@/features/lineup/lineup.server";
@@ -536,5 +538,36 @@ describeWithDatabase("line-up board (postgres)", () => {
     expect(song(board, "Jersey")).toMatchObject({ mustPlay: true, group: "jersey-club" });
     board = await edit({ type: "delete-song", songId: song(board, "Jersey").id });
     expect(board.songs).toEqual(songs);
+  });
+  it("shares demand with DJs and keeps requesters private to the owner", async () => {
+    const people = await query<{ id: string }>(
+      "insert into event_people(canonical_name) values ('Ada'),('Grace') returning id",
+    );
+    const [a, b] = people;
+    const info = { title: "New sound", artist: "The Test" };
+    const first = await requestSong(a.id, info);
+    const again = await requestSong(a.id, { title: "new SOUND", artist: "The Test" });
+    expect(again.id).toBe(first.id);
+    expect(again.songs.find((track) => track.id === first.id)).toMatchObject({ mine: true, n: 1 });
+    await requestSong(b.id, { id: first.id });
+    const publicView = await songCloud(null);
+    expect(publicView.find((track) => track.id === first.id)).toEqual({
+      id: first.id,
+      t: info.title,
+      a: info.artist,
+      mine: false,
+      n: 2,
+    });
+    const dj = song(await getLineupBoard(guest), info.title);
+    expect(dj.requests).toBe(2);
+    expect(dj.requestedBy).toBeUndefined();
+    expect(song(await getLineupBoard(abel), info.title).requestedBy).toEqual(["Ada", "Grace"]);
+    await requestSong(a.id, { id: first.id, remove: true });
+    expect((await songCloud(a.id)).find((t) => t.id === first.id)).toMatchObject({
+      mine: false,
+      n: 1,
+    });
+    await requestSong(b.id, { id: first.id, remove: true });
+    expect((await songCloud(null)).find((t) => t.id === first.id)).toBeUndefined();
   });
 });

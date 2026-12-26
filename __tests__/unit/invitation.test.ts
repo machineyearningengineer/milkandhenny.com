@@ -58,6 +58,8 @@ describe("the party's emails", () => {
 
   it("says when, where, and links the ticket", () => {
     const email = draw(0, { venueName: "The Hall", address: "1 Example Road, London E1 1AA" });
+    expect(email.html).toContain('href="https://example.com/songs"');
+    expect(email.html).toContain('href="https://example.com/shiny-shokoto?manage=1"');
     expect(email.subject).toBe("It's next Friday, Ada.");
     expect(email.html).toContain("Friday 22 January, 10pm to 3am<br>");
     expect(email.html).toContain("<strong>The Hall</strong>");

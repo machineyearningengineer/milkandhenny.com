@@ -348,7 +348,13 @@ export const GUEST_EMAILS = [
     body: `{{event.when}}
 {{event.place}}
 
-If you can't come any more, reply and tell me, so I can give your place to someone else.
+If you can’t make it, let me know so I can give your place to someone else.
+
+[Manage my RSVP]({{links.manage}})
+
+Last call for the DJs. What gets you moving?
+
+[Request a song]({{links.songs}})
 
 Don't send the address around. If your friend isn't on the list, they're not getting in.
 
@@ -411,6 +417,8 @@ export function renderGuestEmail(input: {
   const own: Record<string, string> = {
     "{{recipient.first}}": firstName(input.recipientName) || "you",
     "{{links.ticket}}": input.ticketUrl,
+    "{{links.manage}}": buildAppUrl(origin, MANAGE_PATH),
+    "{{links.songs}}": buildAppUrl(origin, "/songs"),
     "{{event.when}}": invitationDateLine(event),
     "{{event.place}}": [
       event.venueName ? `**${event.venueName}**` : "",

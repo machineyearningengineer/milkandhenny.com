@@ -1,3 +1,4 @@
+import { SONG_RETURN } from "@/features/attendee-access/types";
 import { managedEvent } from "@/features/invitation/types";
 import { Disclosure, DisclosureSummary } from "@/components/Disclosure";
 import { type FormEvent, type RefObject, useCallback, useRef, useState } from "react";
@@ -11,6 +12,7 @@ import { PasskeySignIn } from "./PasskeySignIn";
 type AccessPageProps = { returnTo: string; initialMessage?: string };
 
 export function AccessPage({ returnTo, initialMessage = "" }: AccessPageProps) {
+  const requestingSong = returnTo === SONG_RETURN;
   const managing = managedEvent(returnTo);
   const navigate = useNavigate();
   const router = useRouter();
@@ -26,7 +28,8 @@ export function AccessPage({ returnTo, initialMessage = "" }: AccessPageProps) {
     async (destination: string) => {
       window.history.replaceState(null, "", window.location.pathname);
       await resetAuthenticatedData(router);
-      if (managedEvent(destination)) return window.location.replace(destination);
+      if (managedEvent(destination) || destination === SONG_RETURN)
+        return window.location.replace(destination);
       await navigate({ to: destination, replace: true });
     },
     [navigate, router],
@@ -86,12 +89,14 @@ export function AccessPage({ returnTo, initialMessage = "" }: AccessPageProps) {
       <div className="my-auto py-14">
         <header>
           <h1 className="font-serif text-5xl leading-tight">
-            {managing ? "Manage my RSVP" : "sign in"}
+            {requestingSong ? "Request a song" : managing ? "Manage my RSVP" : "sign in"}
           </h1>
           <p className="mt-3 font-serif text-lg leading-relaxed theme-muted">
-            {managing
-              ? `Use the email you gave for ${managing.title}. We’ll send a private link to your invitation.`
-              : "Continue with a passkey, or use your email."}
+            {requestingSong
+              ? "Sign in to finish your request. Use your RSVP email if you have one. Only the organiser can see who asked."
+              : managing
+                ? `Use the email you gave for ${managing.title}. We’ll send a private link to your invitation.`
+                : "Continue with a passkey, or use your email."}
           </p>
         </header>
 

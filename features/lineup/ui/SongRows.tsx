@@ -81,6 +81,17 @@ function SongName({
       <p className="mt-0.5 font-serif text-sm leading-snug theme-muted">
         {[song.artist, genre].filter(Boolean).join(" · ")}
       </p>
+      {song.requests ? (
+        <p className="lineup-mark">
+          {song.requests} {song.requests === 1 ? "request" : "requests"}
+        </p>
+      ) : null}
+      {song.requestedBy?.length ? (
+        <details>
+          <summary className="cursor-pointer font-mono text-xs">Requested by</summary>
+          <p className="lineup-note">{song.requestedBy.join(", ")}</p>
+        </details>
+      ) : null}
       {mark && <p className="lineup-mark">{mark}</p>}
       {playing && <p className={clash ? "lineup-clash" : "lineup-note"}>{playing}</p>}
     </div>
@@ -283,7 +294,13 @@ export function SongBank({ onAddSongs, onNew, ...row }: ListProps) {
   const [text, setText] = useState("");
   const query = text.trim().toLocaleLowerCase();
   const ordered = useMemo(
-    () => [...songs].sort((a, b) => rank(a) - rank(b) || a.title.localeCompare(b.title, "en")),
+    () =>
+      [...songs].sort(
+        (a, b) =>
+          rank(a) - rank(b) ||
+          (b.requests ?? 0) - (a.requests ?? 0) ||
+          a.title.localeCompare(b.title, "en"),
+      ),
     [songs],
   );
   const lines = readSongLines(text);

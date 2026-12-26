@@ -1,3 +1,4 @@
+import { SONG_RETURN } from "@/features/attendee-access/types";
 import { managedEvent } from "@/features/invitation/types";
 import { Disclosure, DisclosureSummary } from "@/components/Disclosure";
 import { type FormEvent, useState } from "react";
@@ -18,7 +19,8 @@ export function MfaChallengePage({ returnTo }: { returnTo: string }) {
   async function complete(destination: string) {
     window.history.replaceState(null, "", "/access/mfa");
     await resetAuthenticatedData(router);
-    if (managedEvent(destination)) return window.location.replace(destination);
+    if (managedEvent(destination) || destination === SONG_RETURN)
+      return window.location.replace(destination);
     await navigate({ to: destination, replace: true });
   }
 

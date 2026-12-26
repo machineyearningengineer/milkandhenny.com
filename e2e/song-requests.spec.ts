@@ -1,0 +1,63 @@
+import { createHash, randomUUID } from "node:crypto";
+import { expect, test } from "@playwright/test";
+import { Pool } from "pg";
+test("browse publicly, verify before posting, recover draft and remove request", async ({
+  page,
+}) => {
+  test.setTimeout(90000);
+  const pool = new Pool({ connectionString: process.env.TEST_DATABASE_URL });
+  const challenge = randomUUID(),
+    token = randomUUID(),
+    email = challenge + "@example.com";
+  const hash = (s: string) => createHash("sha256").update(s).digest("hex");
+  const name = "Test track " + challenge.slice(0, 6);
+  try {
+    await page.setViewportSize({ width: 390, height: 844 });
+    await page.goto("/songs");
+    await expect(page.locator("#words text")).toHaveCount(24);
+    await expect(page.locator("#submit")).toBeDisabled();
+    await expect(page.locator("#reveal")).toHaveCSS("opacity", "0");
+    await page.locator("#title").fill(name);
+    await expect(page.locator("#submit")).toBeDisabled();
+    await page.locator("#artist").fill("  ");
+    await expect(page.locator("#submit")).toBeDisabled();
+    await page.locator("#artist").fill("Sample Artist");
+    await expect(page.locator("#reveal")).toHaveCSS("opacity", "1");
+    await page.locator("#submit").click();
+    await expect(page.getByRole("heading", { name: "Request a song" })).toBeVisible({
+      timeout: 15000,
+    });
+    expect((await pool.query("select id from lineup_songs where title=$1", [name])).rowCount).toBe(
+      0,
+    );
+    await pool.query(
+      `insert into event_person_login_challenges(id,email,email_hash,token_hash,code_hash,purpose,return_to,expires_at)
+ values ($1,$2,$3,$4,$5,'sign-in','/songs?resume=1',now()+interval '15 minutes')`,
+      [challenge, email, hash(email), hash(token), hash("unused")],
+    );
+    await page.goto(`/access/verify#challenge=${challenge}&token=${token}`);
+    await page.getByRole("button", { name: "continue securely" }).click();
+    await expect(page.locator("#title")).toHaveValue(name, { timeout: 15000 });
+    await page.locator("#submit").click();
+    await expect(page.locator("#status")).toContainText("You requested");
+    await page.reload();
+    await expect(page.locator("#status")).not.toContainText("Sign in");
+    await expect(page.locator("#mine")).toContainText(name);
+    await page
+      .locator("#words")
+      .getByRole("button", { name: new RegExp(name) })
+      .click({ timeout: 10000 });
+    await expect(page.getByRole("button", { name: "Remove my request" })).toBeVisible();
+    await page.locator("#close").click();
+    await page.locator("#all").click();
+    await page
+      .locator("#list")
+      .getByRole("button", { name: new RegExp(name) })
+      .click();
+    await page.getByRole("button", { name: "Remove my request" }).click();
+    await expect(page.locator("#status")).toContainText("Request removed");
+  } finally {
+    await pool.query("delete from lineup_songs where title=$1", [name]);
+    await pool.end();
+  }
+});

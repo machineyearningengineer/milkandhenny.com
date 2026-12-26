@@ -162,3 +162,35 @@ For a service update to existing guests use the admin event email endpoint with
 subject and body. Preview with `preview: true` first. Send with the same cutoff and a stable
 request ID. This includes pending requests and valid unused free invitation tickets,
 excludes suppressed addresses and deduplicates by address. It does not subscribe anyone.
+
+## Song requests and guest messages
+
+Share https://milkandhenny.com/songs once the page is live. The same link works in a Story, WhatsApp and email. Never paste a sign-in or ticket link into a broadcast.
+
+Anyone can browse. Adding or voting uses the existing attendee session, including MFA. A visitor without a session can use a passkey or request a one-time email. Entering the code in the original browser keeps the draft even if the email app opens links elsewhere. Drafts expire after 20 minutes. Signing in does not submit the request or change an RSVP.
+
+The organiser can expand **Requested by** in the song bank to see who asked. DJs see totals and make their own picks. Locking the board closes requests. The public list includes the song bank, so keep private notes out of song and artist names.
+
+### Manual plan for Friday 22 January 2027
+
+Confirm the date before sending. These are drafts. Use the event announcement tool for the saved invitation design and check the audience preview. A ticket-holder announcement misses pending RSVPs. Check for an existing saved plan before using the updated week-before template.
+
+- **Once live** — Story and WhatsApp, then a manual announcement. “What’s the one song that'll get you on the floor? Add it here or back someone else's pick. The DJs are watching 👀 https://milkandhenny.com/songs”
+- **Friday 15 January, noon London time** — include requests in the ticket reminder. No separate chase.
+- **Thursday 21 January** — share the three most requested titles and artists on Stories or WhatsApp. Use counts from All songs, include ties and leave names out. “You lot have spoken. These are the three to beat. Which one’s getting the biggest reaction tomorrow?”
+- **Friday 22 January, 2 pm** — ticket and arrival details. Keep the address private.
+- **Sunday 24 January, noon** — thank checked-in guests and share photos if ready.
+
+### Manual launch email
+
+**Subject** What gets you moving?
+
+What’s the one song that’ll drag you onto the dance floor at Shiny Shokoto?
+
+[Request a song](https://milkandhenny.com/songs)
+
+Already there? Give it your vote. You can browse straight away. Use your RSVP email when you make a request so I know who to thank.
+
+The DJs get the final say. I’m making no promises.
+
+Abel
