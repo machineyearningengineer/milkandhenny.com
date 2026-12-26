@@ -4,6 +4,8 @@ import { query, queryOne, transaction } from "@/lib/platform/postgres.server";
 import {
   firstName,
   WALL_WORDS,
+  INVITATION_EVENT_SLUG,
+  savedDesign,
   type InvitationAdminView,
   type InvitationRequestView,
   type InvitationDesign,
@@ -331,7 +333,7 @@ export async function designsByTicket(eventSlug: string): Promise<Map<string, In
     "select ticket_id, design from invitation_replies where event_slug = $1",
     [eventSlug],
   );
-  return new Map(rows.map((row) => [row.ticket_id, row.design]));
+  return new Map(rows.map((row) => [row.ticket_id, savedDesign(row.design)]));
 }
 
 /** Only live tickets reach the wall. A cancelled guest's signature goes with their ticket. */
@@ -512,4 +514,23 @@ export async function readAdminView(eventSlug: string): Promise<InvitationAdminV
       plusOne: row.guest_name ?? undefined,
     })),
   };
+}
+
+/** Only the saved artwork follows the address. No ticket links or guest data leave this lookup. */
+export async function invitationDesigns(slug: string | undefined, emails: string[]) {
+  const designs = new Map<string, InvitationDesign>();
+  if (slug !== INVITATION_EVENT_SLUG || !emails.length) return designs;
+  const rows = await query<{ email: string; design: InvitationDesign }>(
+    `
+ select distinct on (email) email,design from (
+ select lower(t.email) as email,r.design,0 as priority,r.created_at
+ from invitation_replies r join tickets t on t.id=r.ticket_id and t.event_slug=r.event_slug
+ where r.event_slug=$1 and t.status='valid'
+ union all
+ select email,design,1,created_at from invitation_requests where event_slug=$1 and status='waiting'
+ ) guest where email=any($2::text[]) order by email,priority,created_at desc,design`,
+    [slug, emails.map((email) => email.trim().toLowerCase())],
+  );
+  for (const row of rows) designs.set(row.email, savedDesign(row.design));
+  return designs;
 }

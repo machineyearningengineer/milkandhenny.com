@@ -1,3 +1,5 @@
+import { readFileSync } from "node:fs";
+import { INVITATION_DESIGNS } from "@/features/invitation/types";
 import { describe, expect, it } from "vitest";
 
 import type { EventRecord } from "@/features/events/types";
@@ -140,5 +142,42 @@ describe("communication email rendering", () => {
     expect(rendered.text).toMatch(/^Hi Owen,/);
     expect(rendered.text).not.toContain("Hi Test contact,");
     expect(rendered.html.match(/Hi Owen,/g)).toHaveLength(1);
+  });
+});
+
+describe("invitation correspondence", () => {
+  it.each(INVITATION_DESIGNS)(
+    "keeps %s artwork, links, media and exactly one sign-off",
+    (design) => {
+      const message = renderCommunicationMessage({
+        kind: "event_update",
+        design,
+        subject: "Quick update",
+        body: "[Manage](https://milkandhenny.com/shiny-shokoto?manage=1)\n\nOwen x",
+        origin: "https://milkandhenny.com",
+        context: { event: { ...event, slug: "shiny-shokoto" } },
+        media: [{ kind: "image", url: "https://milkandhenny.com/photo.jpg", alt: "Photo" }],
+      });
+      const artwork = readFileSync(`public/media/email/shiny-shokoto/${design}.jpg`);
+      expect(artwork.readUInt16BE(0)).toBe(0xffd8);
+      expect(message.html).toContain(`/shiny-shokoto/${design}.jpg`);
+      expect(message.html).toContain("photo.jpg");
+      expect(message.html).toContain('href="https://milkandhenny.com/shiny-shokoto?manage=1"');
+      for (const part of [message.html, message.text]) {
+        expect(part.match(/Abel/g)).toHaveLength(1);
+        expect(part).not.toContain("Owen");
+      }
+    },
+  );
+  it("keeps other events separate", () => {
+    const message = renderCommunicationMessage({
+      kind: "event_update",
+      design: "film",
+      subject: "Venue",
+      body: "Details\n\nAbel",
+      context: { event },
+    });
+    expect(message.html).not.toContain("/shiny-shokoto/");
+    expect(message.html.match(/Abel/g)).toHaveLength(1);
   });
 });

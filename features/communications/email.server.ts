@@ -1,4 +1,6 @@
-import { escapeEmailHtml, renderBrandedEmail } from "@/lib/shared/email-design";
+import { LOOKS, button, renderEventFrame } from "@/features/invitation/email-frame.server";
+import { INVITATION_EVENT_SLUG, type InvitationDesign } from "@/features/invitation/types";
+import { escapeEmailHtml, withoutSignoff } from "@/lib/shared/email-design";
 import { BASE_URL } from "@/lib/shared/config";
 import { buildAppUrl } from "@/lib/shared/app-url";
 import { isValidEmail } from "@/lib/shared/email-address";
@@ -262,7 +264,12 @@ export function inlineHtml(
     .replace(/(?<!\w)_([^_\n]+)_(?!\w)/g, "<em>$1</em>");
 }
 
-function richBodyHtml(value: string, trackingLinks?: ReadonlyMap<string, string>): string {
+function richBodyHtml(
+  value: string,
+  trackingLinks?: ReadonlyMap<string, string>,
+  design?: InvitationDesign,
+): string {
+  const colour = design ? LOOKS[design].text : undefined;
   const lines = value.replaceAll("\r\n", "\n").replaceAll("\r", "\n").trim().split("\n");
   const blocks: string[] = [];
   let paragraph: string[] = [];
@@ -270,15 +277,31 @@ function richBodyHtml(value: string, trackingLinks?: ReadonlyMap<string, string>
 
   const flushParagraph = () => {
     if (paragraph.length === 0) return;
+    if (design && paragraph.length === 1) {
+      const line = paragraph[0].trim();
+      const [link] = extractCommunicationLinks(line);
+      if (link && line === `[${link.label}](${link.url})`) {
+        const safe = safeLinkUrl(link.url);
+        if (safe) {
+          const key = communicationLinkKey(safe);
+          const url = (key && trackingLinks?.get(key)) || safe;
+          blocks.push(
+            `<div style="padding-bottom:18px">${button(LOOKS[design], escapeEmailHtml(link.label), url)}</div>`,
+          );
+          paragraph = [];
+          return;
+        }
+      }
+    }
     blocks.push(
-      `<p style="margin:0 0 18px;line-height:1.7">${paragraph.map((line) => inlineHtml(line, trackingLinks)).join("<br>")}</p>`,
+      `<p style="margin:0 0 18px;line-height:1.7">${paragraph.map((line) => inlineHtml(line, trackingLinks, colour)).join("<br>")}</p>`,
     );
     paragraph = [];
   };
   const flushList = () => {
     if (list.length === 0) return;
     blocks.push(
-      `<ul style="margin:0 0 20px;padding-left:22px">${list.map((item) => `<li style="margin:0 0 8px;padding-left:4px">${inlineHtml(item, trackingLinks)}</li>`).join("")}</ul>`,
+      `<ul style="margin:0 0 20px;padding-left:22px">${list.map((item) => `<li style="margin:0 0 8px;padding-left:4px">${inlineHtml(item, trackingLinks, colour)}</li>`).join("")}</ul>`,
     );
     list = [];
   };
@@ -300,7 +323,7 @@ function richBodyHtml(value: string, trackingLinks?: ReadonlyMap<string, string>
       flushParagraph();
       flushList();
       blocks.push(
-        `<h2 style="margin:24px 0 10px;font:600 20px/1.25 Georgia,serif">${inlineHtml(heading[1].trim())}</h2>`,
+        `<h2 style="margin:24px 0 10px;font:600 20px/1.25 Georgia,serif">${inlineHtml(heading[1].trim(), trackingLinks, colour)}</h2>`,
       );
       continue;
     }
@@ -349,6 +372,7 @@ function mediaHtml(
 }
 
 export function renderCommunicationMessage(input: {
+  design?: InvitationDesign;
   kind: CommunicationKind;
   subject: string;
   body: string;
@@ -366,11 +390,13 @@ export function renderCommunicationMessage(input: {
     recipientName: input.recipientName ?? input.context?.recipientName,
   };
   const subject = replaceTokens(input.subject, context, origin);
-  const body = replaceTokens(input.body, context, origin);
+  const body = withoutSignoff(replaceTokens(input.body, context, origin));
+  const design =
+    context.event?.slug === INVITATION_EVENT_SLUG ? (input.design ?? "letter") : undefined;
   const bodyStartsWithGreeting = /^hi\b[^\n,]*,\s*(?:\n|$)/i.test(body.trimStart());
   const greeting =
     input.recipientName && !bodyStartsWithGreeting ? `Hi ${input.recipientName},` : "";
-  const paragraphs = richBodyHtml(body, input.trackingLinks);
+  const paragraphs = richBodyHtml(body, input.trackingLinks, design);
   const contentHtml = [
     greeting ? `<p style="margin:0 0 14px;line-height:1.6">${escapeEmailHtml(greeting)}</p>` : "",
     paragraphs,
@@ -389,20 +415,24 @@ export function renderCommunicationMessage(input: {
   const footerLink = input.unsubscribeUrl
     ? { label: "stop marketing emails", url: input.unsubscribeUrl }
     : undefined;
-  const rendered = renderBrandedEmail({
-    origin,
-    label,
-    title: subject,
-    meta: input.kind === "event_service" || input.kind === "feedback" ? undefined : input.meta,
-    contentHtml,
-    footerLink,
-    afterFooterHtml: media,
-  });
+  const rendered = renderEventFrame(
+    {
+      origin,
+      label: design ? (context.event?.title ?? subject) : label,
+      title: subject,
+      meta: input.kind === "event_service" || input.kind === "feedback" ? undefined : input.meta,
+      contentHtml,
+      footerLink,
+      afterFooterHtml: media,
+    },
+    design,
+  );
   return {
     subject,
     text: [
       greeting,
       plainTextBody(body, input.trackingLinks),
+      "\nAbel",
       ...(input.media?.length ? ["", "Media is included in the HTML version."] : []),
       ...(input.unsubscribeUrl ? ["", `Stop marketing emails: ${input.unsubscribeUrl}`] : []),
       "",

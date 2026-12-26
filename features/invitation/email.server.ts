@@ -2,7 +2,7 @@ import type { EmailAttachment } from "@/lib/platform/email.server";
 import { log } from "@/lib/platform/logger.server";
 import { isPaymentsConfigured } from "@/lib/platform/stripe.server";
 import { buildAppUrl } from "@/lib/shared/app-url";
-import { escapeEmailHtml as escapeHtml } from "@/lib/shared/email-design";
+import { escapeEmailHtml as escapeHtml, withoutSignoff } from "@/lib/shared/email-design";
 import {
   extractCommunicationLinks,
   inlineHtml,
@@ -15,6 +15,7 @@ import { renderSignaturePng } from "./signature-image.server";
 import type { SavedReply } from "./store.server";
 import {
   dateNote,
+  savedDesign,
   firstName,
   INVITATION_PATH,
   MANAGE_PATH,
@@ -23,39 +24,16 @@ import {
 } from "./types";
 import { whatsappGroupUrl } from "./whatsapp.server";
 
-const MONO = "ui-monospace,'SF Mono',Menlo,Consolas,'Courier New',monospace";
-const SERIF = "Georgia,'Times New Roman',serif";
-
-type Look = {
-  page: string;
-  text: string;
-  quiet: string;
-  button: string;
-  buttonText: string;
-  ink: string;
-  font: string;
-};
-
-/** Each email wears the colours of the invitation the guest actually opened. */
-const LOOKS: Record<InvitationDesign, Look> = {
-  letter: look("#150c07", "#f3e6d2", "#c9b295", "#e0a63c", "#1a0f06", "#f0b94a", SERIF),
-  film: look("#1a0505", "#ffffff", "#e2b8b4", "#ffffff", "#1a0505", "#ffffff", MONO),
-  player: look("#ff9ccb", "#17131a", "#4d2740", "#17131a", "#ff9ccb", "#17131a", MONO),
-  ring: look("#b9b41c", "#3a0610", "#4d1a14", "#3a0610", "#dcd62e", "#3a0610", MONO),
-  cloth: look("#f4f4f2", "#15130f", "#57534a", "#15130f", "#f4f4f2", "#0f7a4c", MONO),
-};
-
-function look(
-  page: string,
-  text: string,
-  quiet: string,
-  button: string,
-  buttonText: string,
-  ink: string,
-  font: string,
-): Look {
-  return { page, text, quiet, button, buttonText, ink, font };
-}
+import {
+  SERIF,
+  LOOKS,
+  type Look,
+  row,
+  button,
+  heading,
+  shell,
+  picture,
+} from "./email-frame.server";
 
 /** "10pm", or "10:30pm" when it isn't on the hour. */
 function hour(iso: string, timeZone: string): string {
@@ -92,31 +70,6 @@ export function invitationDateLine(event: EventRecord): string {
 
 const PLACE_TO_COME = "I'll tell you where once it's confirmed.";
 const WHATSAPP_LINE = "Anything you need to know, I'll say it in there.";
-
-const row = (html: string, padding = "0 28px") =>
-  `<tr><td align="center" style="padding:${padding}">${html}</td></tr>`;
-
-function button(l: Look, label: string, url: string): string {
-  return `<table role="presentation" width="100%" cellpadding="0" cellspacing="0"><tr><td align="center" bgcolor="${l.button}" style="background:${l.button}"><a href="${escapeHtml(url)}" style="display:block;padding:17px 12px;font-size:17px;font-weight:700;color:${l.buttonText};text-decoration:none">${label}</a></td></tr></table>`;
-}
-
-function heading(l: Look, text: string): string {
-  const font = l.font === SERIF ? "400 38px/1.1" : "700 32px/1.15";
-  return `<h1 style="margin:0;font:${font} ${l.font};letter-spacing:-.03em">${escapeHtml(text)}</h1>`;
-}
-
-function shell(l: Look, title: string, preheader: string, rows: string[]): string {
-  return `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width"><meta name="color-scheme" content="only light"><title>${escapeHtml(title)}</title></head>
-<body style="margin:0;background:${l.page}"><div style="display:none;max-height:0;overflow:hidden">${escapeHtml(preheader)}</div>
-<table role="presentation" width="100%" cellpadding="0" cellspacing="0" bgcolor="${l.page}" style="background:${l.page}"><tr><td align="center">
-<table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="max-width:480px;font-family:${l.font};color:${l.text}">
-<tr><td align="center" style="font:700 15px ${MONO};padding:22px 28px 16px">milk &amp; henny</td></tr>
-${rows.join("\n")}
-</table></td></tr></table></body></html>`;
-}
-
-const picture = (origin: string, design: InvitationDesign) =>
-  `<tr><td><img src="${escapeHtml(buildAppUrl(origin, `/media/email/shiny-shokoto/${design}.jpg`))}" width="480" alt="A pair of trousers, mid dance" style="display:block;width:100%;height:auto;border:0"></td></tr>`;
 
 async function signatureRow(
   l: Look,
@@ -170,7 +123,8 @@ export async function renderInvitationTicketEmail(input: {
   origin: string;
 }): Promise<{ subject: string; text: string; html: string; attachments: EmailAttachment[] }> {
   const { event, reply, origin } = input;
-  const l = LOOKS[reply.design];
+  const design = savedDesign(reply.design);
+  const l = LOOKS[design];
   const name = firstName(input.holderName);
   const subject = `You're in, ${name}.`;
   const date = invitationDateLine(event);
@@ -194,7 +148,7 @@ export async function renderInvitationTicketEmail(input: {
   ].filter((line): line is string => Boolean(line));
 
   const html = shell(l, subject, `${date}. Wear something shiny.`, [
-    picture(origin, reply.design),
+    picture(origin, design),
     row(heading(l, subject), "30px 28px 0"),
     row(
       `<p style="margin:0;font-size:17px;line-height:1.5">${[date, ...where].map(escapeHtml).join("<br>")}</p>`,
@@ -231,7 +185,7 @@ export async function renderInvitationTicketEmail(input: {
       present
         ? `<p style="margin:0;font-size:15px;line-height:1.6;color:${l.quiet}">It's free. But if you want to get me a present, ${link("get me a present", present)}.</p>`
         : "",
-      "26px 28px 44px",
+      "26px 28px 0",
     ),
   ]);
 
@@ -253,6 +207,7 @@ export async function renderInvitationTicketEmail(input: {
     `Manage my RSVP: ${manage}`,
     ...(present ? ["", `It's free. But if you want to get me a present: ${present}`] : []),
     "",
+    "Abel",
     "milk & henny",
   ].join("\n");
 
@@ -272,7 +227,8 @@ export function renderStandingEmail(input: {
   standing: "waiting" | "declined" | "removed";
   origin: string;
 }): { subject: string; text: string; html: string } {
-  const l = LOOKS[input.design];
+  const design = savedDesign(input.design);
+  const l = LOOKS[design];
   const name = firstName(input.name);
   const date = invitationDateLine(input.event);
   const { subject, lines, foot } = {
@@ -297,7 +253,7 @@ export function renderStandingEmail(input: {
   }[input.standing];
   const manage = input.standing === "waiting" ? buildAppUrl(input.origin, MANAGE_PATH) : null;
   const html = shell(l, subject, lines[0], [
-    input.standing === "waiting" ? picture(input.origin, input.design) : "",
+    input.standing === "waiting" ? picture(input.origin, design) : "",
     row(heading(l, subject), "30px 28px 0"),
     row(
       `<p style="margin:0;font-size:17px;line-height:1.5">${escapeHtml(date)}</p>`,
@@ -310,7 +266,7 @@ export function renderStandingEmail(input: {
     manage ? row(button(l, "Manage my RSVP", manage), "22px 28px 0") : "",
     row(
       `<p style="margin:0;font-size:15px;line-height:1.6;color:${l.quiet}">${escapeHtml(foot)}</p>`,
-      "18px 28px 44px",
+      "18px 28px 0",
     ),
   ]);
   return {
@@ -325,6 +281,7 @@ export function renderStandingEmail(input: {
       ...(manage ? [`Manage my RSVP: ${manage}`] : []),
       foot,
       "",
+      "Abel",
       "milk & henny",
     ].join("\n"),
   };
@@ -340,7 +297,8 @@ export function renderPlusOneEmail(input: {
   guestName: string;
   origin: string;
 }): { subject: string; text: string; html: string } {
-  const l = LOOKS[input.design];
+  const design = savedDesign(input.design);
+  const l = LOOKS[design];
   const from = firstName(input.inviterName);
   const to = firstName(input.guestName);
   const subject = `${from} wants you there`;
@@ -350,7 +308,7 @@ export function renderPlusOneEmail(input: {
     ? "The room only holds so many, RSVP quick and Abel will let you know if there's still space."
     : "You're only on the list once you've signed for it.";
   const html = shell(l, subject, `${date}. Open it with the sound on.`, [
-    picture(input.origin, input.design),
+    picture(input.origin, design),
     row(heading(l, `${from} wants you there, ${to}.`), "30px 28px 0"),
     row(
       `<p style="margin:0;font-size:17px;line-height:1.5">${escapeHtml(date)}</p>`,
@@ -359,7 +317,7 @@ export function renderPlusOneEmail(input: {
     row(button(l, "Open your invitation", url), "28px 28px 0"),
     row(
       `<p style="margin:0;font-size:15px;line-height:1.6;color:${l.quiet}">It has sound. ${rule}</p>`,
-      "18px 28px 44px",
+      "18px 28px 0",
     ),
   ]);
   const text = [
@@ -370,6 +328,7 @@ export function renderPlusOneEmail(input: {
     `Open your invitation: ${url}`,
     rule,
     "",
+    "Abel",
     "milk & henny",
   ].join("\n");
   return { subject, text, html };
@@ -446,7 +405,8 @@ export function renderGuestEmail(input: {
   origin: string;
 }): { subject: string; text: string; html: string } {
   const { event, origin } = input;
-  const l = LOOKS[input.design];
+  const design = savedDesign(input.design);
+  const l = LOOKS[design];
   const address = mapSearchQuery({ address: event.address });
   const own: Record<string, string> = {
     "{{recipient.first}}": firstName(input.recipientName) || "you",
@@ -466,12 +426,12 @@ export function renderGuestEmail(input: {
       origin,
     );
   const subject = fill(input.subject);
-  const blocks = fill(input.body.replaceAll("\r\n", "\n"))
+  const blocks = withoutSignoff(fill(input.body.replaceAll("\r\n", "\n")))
     .split(/\n\s*\n/)
     .map((block) => block.trim())
     .filter(Boolean);
   const html = shell(l, subject, plainTextBody(blocks[0] ?? "").replaceAll("\n", ". "), [
-    picture(origin, input.design),
+    picture(origin, design),
     row(heading(l, subject), "30px 28px 6px"),
     ...blocks.map((block) => {
       const [link, another] = extractCommunicationLinks(block);
@@ -485,11 +445,10 @@ export function renderGuestEmail(input: {
             "16px 28px 0",
           );
     }),
-    row("", "0 28px 44px"),
   ]);
   return {
     subject,
     html,
-    text: [subject, plainTextBody(blocks.join("\n\n")), "milk & henny"].join("\n\n"),
+    text: [subject, plainTextBody(blocks.join("\n\n")), "Abel", "milk & henny"].join("\n\n"),
   };
 }

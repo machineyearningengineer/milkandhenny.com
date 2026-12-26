@@ -1,5 +1,13 @@
 import { CONTACT_EMAIL } from "./config";
 
+/** Editable messages may already include a closing from the original template. */
+export function withoutSignoff(body: string): string {
+  return body
+    .trimEnd()
+    .replace(/(?:^|\n)[ \t]*(?:[—-]\s*)?(?:Abel|Owen)(?: +x+)?[.!]?$/i, "")
+    .trimEnd();
+}
+
 export function escapeEmailHtml(value: string): string {
   return value
     .replace(/&/g, "&amp;")
@@ -43,6 +51,7 @@ export function renderBrandedEmail(input: {
                 ${action}
                 ${input.note ? `<p style="margin:18px 0 0;color:#78716c;font:13px/1.6 ui-monospace,SFMono-Regular,Menlo,monospace">${escapeEmailHtml(input.note)}</p>` : ""}
               </div>
+              <p style="margin:22px 0 0;font:italic 22px/1.3 Georgia,serif;color:#292524">Abel</p>
               <div style="margin-top:28px;border-top:1px solid #e7e5e4;padding-top:16px;color:#a8a29e;font:12px/1.6 ui-monospace,SFMono-Regular,Menlo,monospace">
                 milk &amp; henny · <a href="mailto:${CONTACT_EMAIL}" style="color:#78716c">${CONTACT_EMAIL}</a>
                 ${input.footerLink ? ` · <a href="${escapeEmailHtml(input.footerLink.url)}" style="color:#78716c">${escapeEmailHtml(input.footerLink.label)}</a>` : ""}

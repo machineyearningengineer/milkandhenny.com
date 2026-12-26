@@ -25,6 +25,33 @@ search for "might change" in `features/invitation/pages/` and `public/invitation
 together. "I'll tell you where once it's confirmed" leaves the emails when the event has a venue or
 an address.
 
+## Email design and sign-off
+
+Use the design saved when the guest replied. An issued invitation follows the current ticket
+address. A waiting request follows its saved address. Reopening a different design does not
+change that choice. Shiny Shokoto event broadcasts and messages use the same artwork, type,
+colours and buttons as the invitation. Letter is the fallback for event updates with no match.
+RSVP access links use the matched design and retain the security instructions. Other sign-ins
+keep the standard layout. The broadcast preview shows one example and the count for each look.
+
+The templates sign off as Abel. Check previews locally. Do not send a campaign, test message
+or correction to guests without Abel’s explicit approval for that send.
+
+### Adding another design
+
+1. Register its key in `INVITATION_DESIGNS` in `features/invitation/types.ts`.
+2. Add its invitation page to `PAGES` in `document.server.ts` and its palette and font to
+   `LOOKS` in `email-frame.server.ts`. Type checking requires both entries.
+3. Save the hero as `public/media/email/shiny-shokoto/<key>.jpg`. The communications
+   email tests render every registered design and check that its artwork exists.
+4. Use a lowercase letter followed by up to 63 lowercase letters, digits, hyphens or
+   underscores. Migration 0126 allows all such keys. The app only accepts registered
+   styles from guests. Unknown stored keys display as Letter without rewriting the RSVP.
+
+Broadcasts, scheduled updates and cancellation notices use the communications sender.
+RSVP decisions, tickets and plus-one invitations use the tickets sender. Verification
+uses the access sender. These channels share the configured reply-to mailbox.
+
 ## Emails before and after the night
 
 **admin → events → messages → prepare event plan** makes three for this event, drawn like the invitation

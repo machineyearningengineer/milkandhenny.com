@@ -17,7 +17,10 @@ import { reserveRateLimit as reserveSharedRateLimit } from "@/lib/platform/rate-
 import { query, queryOne, transaction } from "@/lib/platform/postgres.server";
 import { describeEmailCapability, sendEmail } from "@/lib/platform/email.server";
 import { buildAppUrl } from "@/lib/shared/app-url";
-import { escapeEmailHtml, renderBrandedEmail } from "@/lib/shared/email-design";
+import { invitationDesigns } from "@/features/invitation/store.server";
+import { renderEventFrame } from "@/features/invitation/email-frame.server";
+import type { InvitationDesign } from "@/features/invitation/types";
+import { escapeEmailHtml } from "@/lib/shared/email-design";
 import { isValidEmail, normaliseEmail } from "@/lib/shared/email-address";
 import { generateTicketId, hashEmail as hashTicketEmail } from "@/features/tickets/qr.server";
 import { ticketOperationsForPerson } from "@/features/attendee-operations/ticket-operations.server";
@@ -136,6 +139,7 @@ async function reserveRateLimit(key: string, maximum: number): Promise<boolean> 
 
 function accessEmail(input: {
   manage: boolean;
+  design?: InvitationDesign;
   adding: boolean;
   email: string;
   origin: string;
@@ -161,16 +165,20 @@ function accessEmail(input: {
     "",
     "This expires in 15 minutes and works once. If you did not request it, ignore this email.",
     "",
+    "Abel",
     "— milk & henny",
   ].join("\n");
-  const html = renderBrandedEmail({
-    origin: input.origin,
-    label: "your sign-in",
-    title: "Pick up where you left off",
-    contentHtml: `<p style="margin:0">${intro}</p><p style="margin:18px 0 0">Or enter <strong style="font:600 20px/1.5 ui-monospace,SFMono-Regular,Menlo,monospace;letter-spacing:.12em">${escapeEmailHtml(input.code)}</strong></p>`,
-    action: { label: "continue securely", url: link },
-    note: "This expires in 15 minutes and works once. If you did not request it, you can ignore this email.",
-  });
+  const html = renderEventFrame(
+    {
+      origin: input.origin,
+      label: "your sign-in",
+      title: "Pick up where you left off",
+      contentHtml: `<p style="margin:0">${intro}</p><p style="margin:18px 0 0">Or enter <strong style="font:600 20px/1.5 ui-monospace,SFMono-Regular,Menlo,monospace;letter-spacing:.12em">${escapeEmailHtml(input.code)}</strong></p>`,
+      action: { label: "continue securely", url: link },
+      note: "This expires in 15 minutes and works once. If you did not request it, you can ignore this email.",
+    },
+    input.design,
+  );
   return { link, text, html };
 }
 
@@ -248,8 +256,11 @@ export async function requestAttendeeAccess(input: {
     );
   });
 
+  const event = managedEvent(input.returnTo);
+  const designs = await invitationDesigns(event?.slug, [email]);
   const rendered = accessEmail({
-    manage: !!managedEvent(input.returnTo),
+    design: designs.get(email),
+    manage: !!event,
     adding: purpose === "add-email",
     email,
     origin: input.origin,
@@ -264,7 +275,7 @@ export async function requestAttendeeAccess(input: {
       subject:
         purpose === "add-email"
           ? "Confirm your additional Milk & Henny sign-in address"
-          : managedEvent(input.returnTo)
+          : event
             ? "Manage your RSVP"
             : "Your milk & henny sign-in",
       text: rendered.text,
