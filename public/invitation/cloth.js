@@ -2597,7 +2597,6 @@ void main(){float cd=1.;if(cutM>.5)cd=sd(C);if(cutM>1.5&&cd<0.)discard;
           phone: form.t.value,
           instagram: form.ig.value,
           shiny: form.s.checked,
-          marketing: form.m.checked,
           signature,
         }),
       (error) => {
@@ -2816,7 +2815,7 @@ void main(){float cd=1.;if(cutM>.5)cd=sd(C);if(cutM>1.5&&cd<0.)discard;
         : form.e.value.trim()
           ? "That email won't reach you. Have another look."
           : "I need somewhere to tell you.",
-    s: () => (form.s.checked ? "" : "This is the only rule. Tick it."),
+    s: () => (form.s.checked ? "" : "No shine, no dance, no entry. Tick it."),
   };
   for (const k in chk)
     form[k].addEventListener(k === "s" ? "change" : "input", () => {
@@ -2831,6 +2830,7 @@ void main(){float cd=1.;if(cutM>.5)cd=sd(C);if(cutM>1.5&&cd<0.)discard;
       f.focus();
       return;
     }
+    if (!live.wished(form.hb, $("#reply .go"), (m) => ($("#ehb").textContent = m))) return;
     const s = form.n.value.trim().split(/\s+/)[0];
     first = s.length > 14 ? s.slice(0, 13) + "…" : s;
     startSign();

@@ -1746,10 +1746,11 @@ function makeGL(cv, scr, gly, eng, sig) {
           : 0.2,
     );
     Snd.setE(mode === "play" ? Math.min(3, tr + 1) : mode === "done" ? 4 : mode === "no" ? 1 : 3);
+    document.body.classList.toggle("bringing", mode === "card2");
     if (mode === "done") {
       const wa = live.whatsapp($("aft"), live.standing() === "waiting" ? "solo" : "aft");
       const check = live.checkEmail($("aft"), "pl");
-      if (check && wa) check.classList.add("up");
+      if (check && (wa || live.standing() !== "waiting")) check.classList.add("up");
       if (wa && live.standing() !== "waiting") document.querySelector(".after").prepend(wa);
     }
     glyph();
@@ -2004,6 +2005,11 @@ function makeGL(cv, scr, gly, eng, sig) {
       wakeUp();
       return;
     }
+    const say = (m) => {
+      $("ehb").textContent = m;
+      cardSize();
+    };
+    if (!live.wished($("hb"), $("go"), say)) return;
     document.activeElement.blur();
     first = firstOf();
     engrave();
@@ -2391,7 +2397,6 @@ function makeGL(cv, scr, gly, eng, sig) {
           phone: $("p").value,
           instagram: $("ig").value,
           shiny: $("s").checked,
-          marketing: $("x").checked,
           signature: ink.typed.trim()
             ? { typed: ink.typed }
             : { aspect: SW / SH, strokes: ink.strokes },

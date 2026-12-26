@@ -1,3 +1,4 @@
+import { createFixToken } from "@/features/invitation/fix-token.server";
 import {
   previewEventBroadcast,
   queueEventBroadcast,
@@ -35,6 +36,7 @@ import {
   correctRequestEmail,
   declineRequest,
   fixOwnEmail,
+  inviteToNext,
   invitePlusOne,
   removeGuest,
 } from "@/features/event-operations/invitation-reply.server";
@@ -620,6 +622,34 @@ describeWithDatabase("invitation (postgres)", () => {
       const [request] = (await readAdminView(SLUG)).requests;
       await approveRequest(request.id, context);
       expect(await change(fixed.fix, "x@example.com")).toMatchObject({ status: 409 });
+    });
+
+    it("saves a yes to the next one from whoever just answered, and only them", async () => {
+      const contacts = () =>
+        query(
+          "select email, marketing_opted_in as yes from communication_contacts where email like 'next-%' order by email",
+        );
+      await seed("published", 5, { approval: true });
+      const waiting = await answer("next-ada@example.com");
+      if (!("waiting" in waiting) || !waiting.check) throw new Error("expected a way back");
+      expect(await contacts()).toEqual([]);
+      const { fix } = waiting.check;
+      expect(await inviteToNext("")).toMatchObject({ status: 409 });
+      expect(await inviteToNext(`${fix.slice(0, -1)}!`)).toMatchObject({ status: 409 });
+      expect(await contacts()).toEqual([]);
+      expect(await inviteToNext(fix)).toEqual({ ok: true });
+      expect(await inviteToNext(fix)).toEqual({ ok: true });
+      expect(await contacts()).toEqual([{ email: "next-ada@example.com", yes: true }]);
+
+      await setApproval(SLUG, false);
+      const ticket = await signIn("next-tobi@example.com", "Tobi B");
+      expect(await inviteToNext(`${ticket}.nope`)).toMatchObject({ status: 409 });
+      const redo = createFixToken({ id: ticket, email: "next-tobi@example.com" });
+      expect(await inviteToNext(redo ?? "")).toEqual({ ok: true });
+      expect(await contacts()).toEqual([
+        { email: "next-ada@example.com", yes: true },
+        { email: "next-tobi@example.com", yes: true },
+      ]);
     });
 
     it("gives one ticket when they are let in twice at once", async () => {

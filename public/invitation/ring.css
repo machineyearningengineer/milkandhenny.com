@@ -291,6 +291,9 @@ section:not(.fly) .tick i {
 #reply .yes {
   margin-top: 4px;
 }
+#reply .yes[data-wish] {
+  font-size: min(28px, 7vw); /* "happy birthday, abel" on one line */
+}
 
 #hold {
   color: var(--fg);
@@ -350,6 +353,7 @@ section:not(.fly) .tick i {
 #in.plus .say,
 #in.plus #add,
 #in.plus .said,
+#in.plus .chk,
 #in.plus .after {
   display: none;
 }

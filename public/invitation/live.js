@@ -409,7 +409,45 @@ const live = (() => {
       }
     },
 
-    async rsvp({ name, email, phone, instagram, shiny, marketing, signature }) {
+    /* The last tick. Forget it and the button says it for you; press that and it ticks itself. */
+    wished(box, button, say) {
+      if (button.dataset.wish === "thanks") return false;
+      if (box.checked) return true;
+      const label = button.querySelector("span") || button;
+      const put = (text) => {
+        if (usual === usual.toUpperCase()) text = text.toUpperCase();
+        if (usual === usual.toLowerCase()) text = text.toLowerCase();
+        label.textContent = text;
+      };
+      const usual = (button.dataset.usual ??= label.textContent);
+      const settle = () => {
+        label.textContent = usual;
+        delete button.dataset.wish;
+        box.removeAttribute("aria-invalid");
+        say("");
+      };
+      if (!button.dataset.wish) {
+        button.dataset.wish = "forgot";
+        put("Happy birthday, Abel");
+        say("Wow. Not even a happy birthday?");
+        box.setAttribute("aria-invalid", "true");
+        box.onchange = () => button.dataset.wish === "forgot" && settle();
+        button.focus();
+        return false;
+      }
+      button.dataset.wish = "thanks";
+      box.checked = true;
+      box.removeAttribute("aria-invalid");
+      put("Aw, thank you");
+      say("And nobody even had to remind you.");
+      setTimeout(() => {
+        settle();
+        box.form.requestSubmit();
+      }, 1500);
+      return false;
+    },
+
+    async rsvp({ name, email, phone, instagram, shiny, signature }) {
       answer = await post("reply", {
         design: config.design,
         name,
@@ -417,7 +455,6 @@ const live = (() => {
         phone,
         instagram,
         shiny,
-        marketing,
         signature: tidy(signature),
       });
       this.guest = { ticket: answer.ticket, plusOne: null };
@@ -452,7 +489,8 @@ const live = (() => {
         answer?.check?.fix || answer?.redo ? "Redo signature" : "Edit my details";
       flatHeader();
       if (!manageLink.isConnected) document.body.append(manageLink);
-      if (!answer?.check?.fix) return null;
+      const proof = () => answer?.check?.fix || answer?.redo;
+      if (!proof()) return null;
       document.querySelector(".chk")?.remove(); // some of them draw the last screen more than once
       const note = document.createElement("p");
       note.className = `chk ${look}`;
@@ -490,8 +528,37 @@ const live = (() => {
           open.dialog.close();
         };
       };
-      show();
-      note.append(said, button);
+      // Asked once they're in, not on the form. A yes stays a yes if the screen is drawn again.
+      const next = document.createElement("span");
+      next.className = "next";
+      next.style.display = "block";
+      if (answer.check?.fix) {
+        show();
+        note.append(said, button);
+        next.style.marginTop = "10px"; // two links, so room for two thumbs
+      }
+      const yes = document.createElement("button");
+      yes.type = "button";
+      yes.textContent = "Invite me to the next one too";
+      const wanted = () => (next.textContent = "Done. You'll hear about the next one.");
+      yes.onclick = async () => {
+        const saved = await this.send(
+          yes,
+          () => post("next", { fix: proof() }),
+          (error) => {
+            next.querySelector("i")?.remove();
+            const problem = document.createElement("i");
+            problem.textContent = ` ${error.message}`;
+            next.append(problem);
+          },
+        );
+        if (!saved) return;
+        answer.next = true;
+        wanted();
+      };
+      if (answer.next) wanted();
+      else next.append(yes);
+      note.append(next);
       line.insertAdjacentElement("afterend", note);
       return note;
     },
