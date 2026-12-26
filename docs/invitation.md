@@ -169,6 +169,9 @@ first, and stays for reduced motion, data saving or no graphics chip.
   plays sound before the first touch, so until then the cloth only twitches. Reduce motion leaves them out.
 - The clip is made in the browser. Nothing is uploaded. The email's link (`&clip=1`) makes it the one big button; it
   can't start by itself because phones only allow the song after a tap.
+- **Save to my phone** draws the ticket as a picture in the browser (`public/ticket-picture.js`), on every ticket. The
+  picture can't change, so a moved date stays wrong on it. There's no Apple Wallet button: that needs a paid Apple
+  Developer account. iPhones on iOS 27 or later are told they can make a pass from a screenshot.
 - A signed-in guest has one ticket, inside their own page (`#ticket`): code, directions, venue door code and calendar.
   `/ticket/<reference>` is the same ticket without a sign-in, for the email and the door, and links back to their page.
   An RSVP ticket can't be sent to anybody else, there or through the server. They bring a +1 instead.

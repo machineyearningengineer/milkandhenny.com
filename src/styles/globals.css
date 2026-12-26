@@ -4812,6 +4812,10 @@
     transform: translateY(0);
   }
 }
+/* Only where a screenshot of a code can become a Wallet pass. See public/ticket-picture.js. */
+html:not(.makes-passes) .wallet-tip {
+  display: none;
+}
 @media (prefers-reduced-motion: no-preference) {
   .account-step {
     animation: account-step 0.24s cubic-bezier(0.2, 0.8, 0.2, 1);

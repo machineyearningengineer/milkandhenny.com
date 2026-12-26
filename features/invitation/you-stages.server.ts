@@ -39,7 +39,14 @@ export const doorCode = (ticket: string) =>
 export function ticketStage(ticket: string, name: string, event: EventRecord): string {
   const address = mapSearchQuery({ address: event.address, venueName: event.venueName });
   const chat = hostChatUrl(`Hi, it's ${name}. About my ${event.title} ticket: `);
+  const picture = {
+    title: event.title,
+    name,
+    lines: invitationDateLine(event).split(/, (?=\d)/),
+    reference: ticket,
+  };
   const lines = [
+    `<li><button type="button" data-code=".qr svg" data-ticket-picture="${attribute(picture)}"><span>Your ticket</span><em data-says>Save to my phone</em></button></li>`,
     address ? line(event.venueName || "Where", "Directions", mapSearchUrl("google", address)) : "",
     event.doorCode ? line("Venue door code", event.doorCode) : "",
     line("Calendar", "Save the date", ticketIcsPath(ticket)),
@@ -48,7 +55,7 @@ export function ticketStage(ticket: string, name: string, event: EventRecord): s
   return stage(
     "ticket",
     name,
-    `<p>${escapeHtml(invitationDateLine(event))}</p>${doorCode(ticket)}<ul>${lines}</ul>`,
+    `<p>${escapeHtml(invitationDateLine(event))}</p>${doorCode(ticket)}<p class="wallet-tip">Newer iPhone? Screenshot the code and tap Add Pass to Wallet.</p><ul>${lines}</ul>`,
   );
 }
 

@@ -310,6 +310,9 @@ test("a signed-in guest opens their ticket and adds a +1 without leaving their p
   await page.getByRole("button", { name: "Open my RSVP" }).click();
   await page.getByRole("link", { name: "Show my ticket" }).click();
   await expect(page.getByRole("img", { name: "Your code for the door" })).toBeVisible();
+  const saved = page.waitForEvent("download");
+  await page.getByRole("button", { name: "Save to my phone" }).click();
+  expect((await saved).suggestedFilename()).toBe("ticket.png");
   // It's all here: nothing sends them off to a second ticket.
   await expect(page.getByRole("link", { name: "Calendar: Save the date" })).toBeVisible();
   await expect(page.locator('a[href^="/ticket/"]')).toHaveCount(0);
