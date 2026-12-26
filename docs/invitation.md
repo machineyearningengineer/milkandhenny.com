@@ -73,8 +73,7 @@ ticket, so open the shared album before the last one goes.
 | **let everyone straight in instead** | Answers get a ticket at once, until the tickets run out |
 
 Asking first is the default. Replies to these emails reach a person. The ordinary ticket form is
-closed for this event, so the invitation is the only way on. An issued ticket can still be passed on
-with the site's normal transfer.
+closed for this event, so the invitation is the only way on. An RSVP ticket can't be passed on to somebody else either.
 
 ## A guest's own page
 
@@ -102,7 +101,7 @@ Signed in, the ticket, the +1, their details and giving up a spot open in place 
 screen each, with one **Back** and an address (`#ticket`) so the phone's own button works. Never put
 a box or a drawer over this page. Saving swaps the words only, so the dancing never stops.
 
-The picture is the dancing from their own invitation: `/shiny-shokoto/dance?design=…` in a frame, with
+Behind it all, filling the page, is the dancing from their own invitation: `/shiny-shokoto/dance?design=…` in a frame, with
 `live.stage` set, no song and nothing to tap. It holds nobody's details. The still underneath shows
 first, and stays for reduced motion, data saving or no graphics chip.
 
@@ -162,12 +161,17 @@ first, and stays for reduced motion, data saving or no graphics chip.
 - The invitation tab lists everybody once, with each +1 under the guest who named them first. "Don't know them" is
   anybody waiting with no Instagram and no word on who they are.
 - `INVITATION_HOST_WHATSAPP` is your own number, digits only with the country code. Somebody waiting who left no
-  Instagram gets a "Message me" link with the message started. Guests can see the number. Unset, the link is left out.
+  Instagram gets a "Message me" link with the message started. Every ticket, for any event, has the same link under "Something wrong?", so
+  anybody holding one can see the number. Unset, waiting guests get no link and tickets offer the email instead.
 - For a daily email of who's waiting, add yourself in admin → alerts with **daily digest** and **people waiting for a
   yes**. Nothing is sent on a day nobody is waiting.
 - The gold cloth: trousers dance behind it to a muffled song, get caught when it comes down, and run off. No browser
   plays sound before the first touch, so until then the cloth only twitches. Reduce motion leaves them out.
-- The clip is made in the browser. Nothing is uploaded.
+- The clip is made in the browser. Nothing is uploaded. The email's link (`&clip=1`) makes it the one big button; it
+  can't start by itself because phones only allow the song after a tap.
+- A signed-in guest has one ticket, inside their own page (`#ticket`): code, directions, venue door code and calendar.
+  `/ticket/<reference>` is the same ticket without a sign-in, for the email and the door, and links back to their page.
+  An RSVP ticket can't be sent to anybody else, there or through the server. They bring a +1 instead.
 - The envelope: Abel nods on the stamp, and the song starts muffled inside it from the first tap.
 - A phone set to reduce motion is asked first: let it dance, or keep it still. The answer lasts until the tab closes.
 - A fault in the invitation falls back to the ordinary homepage.

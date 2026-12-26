@@ -310,6 +310,9 @@ test("a signed-in guest opens their ticket and adds a +1 without leaving their p
   await page.getByRole("button", { name: "Open my RSVP" }).click();
   await page.getByRole("link", { name: "Show my ticket" }).click();
   await expect(page.getByRole("img", { name: "Your code for the door" })).toBeVisible();
+  // It's all here: nothing sends them off to a second ticket.
+  await expect(page.getByRole("link", { name: "Calendar: Save the date" })).toBeVisible();
+  await expect(page.locator('a[href^="/ticket/"]')).toHaveCount(0);
   await page.getByRole("link", { name: "Back" }).click();
   await page.getByRole("link", { name: "Your +1: Add them" }).click();
   await page.getByLabel("Their name").fill("Kemi Stone");
@@ -386,7 +389,7 @@ test("a code signs somebody in on its last character, and a passkey replaces it 
   await page.getByText("I already have a code").click();
   await page.getByLabel("Code from the email").pressSequentially("abcd2345");
   await expect(page.getByRole("heading", { name: "Skip the code next time?" })).toBeVisible();
-  await page.getByRole("button", { name: "Set up a passkey" }).click();
+  await page.getByRole("button", { name: /^Set up this/ }).click();
   await expect(page.getByRole("heading", { name: "I've got you down, Ife." })).toBeVisible({
     timeout: 15_000,
   });
@@ -441,6 +444,9 @@ test("a code signs somebody in on its last character, and a passkey replaces it 
 test("a guest adds their +1 from the email, and Abel sees who's bringing who", async ({ page }) => {
   test.setTimeout(90_000);
   const { ticket } = await answer(page, "Bola Reed", "bola.invitation@example.com");
+  // The email's "Make a clip" makes that the button to press.
+  await page.goto(`/shiny-shokoto?ticket=${ticket}&clip=1&nogl&design=film`);
+  await expect(page.getByRole("button", { name: "Make a clip", exact: true })).toBeVisible();
   // The email's "Add my +1" lands on the form.
   await page.goto(`/shiny-shokoto?ticket=${ticket}&bring=1&nogl&design=film`);
   await page.getByLabel("Their name").fill("Kemi Ade");

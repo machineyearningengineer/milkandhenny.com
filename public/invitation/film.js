@@ -920,8 +920,9 @@
     v.C[1] += 0.1 * hit * Math.sin((gb - 55.97) * 22);
     v.P += 0.012 * hit * Math.sin((gb - 55.97) * 27);
     if (live.stage) {
-      v.F *= 2.1;
-      v.P += 0.02;
+      // The room fills the page. They dance in the top of it, above the words.
+      v.F *= 1.22;
+      v.P += 0.29;
     }
     gl.uniform1f(U.F, v.F);
     gl.uniform3f(U.C, ...v.C);

@@ -25,6 +25,14 @@ export function passkeyMethod(userAgent: string): string | null {
   return null;
 }
 
+const ASK_AGAIN_AFTER = 14 * 24 * 60 * 60 * 1000;
+
+/** "Not now" isn't never. Typing another code weeks later is when it starts to sound useful. */
+export function mayOfferPasskey(offeredAt: string | null, now: number): boolean {
+  const asked = Number(offeredAt);
+  return !offeredAt || !Number.isFinite(asked) || now - asked > ASK_AGAIN_AFTER;
+}
+
 /** What to call a new passkey, so a list of them can be told apart. They can rename it. */
 export function deviceName(userAgent: string): string {
   const known = /iPhone|iPad|Android|Macintosh|Windows/.exec(userAgent)?.[0];
@@ -73,14 +81,15 @@ export async function testPasskey(passkeyId: string): Promise<void> {
 }
 
 /**
- * Whether to offer a passkey to somebody who has just typed a code. Once per browser, and never to
+ * Whether to offer a passkey to somebody who has just signed in by email. Not again for two weeks, and never to
  * an account that already has one: the server refuses those. Signing in must not wait on any fault.
  */
 export async function preparePasskeyOffer(destination: string): Promise<PasskeySetup | null> {
   try {
     // Still on the way in: an authenticator code comes next.
     if (destination.startsWith("/access")) return null;
-    if (getStored("passkeyHere") || getStored("passkeyOffered")) return null;
+    if (getStored("passkeyHere")) return null;
+    if (!mayOfferPasskey(getStored("passkeyOffered"), Date.now())) return null;
     if (!(await platformAuthenticatorIsAvailable())) return null;
     const begun = await beginPasskeyRegistrationFn();
     return begun.ok ? begun.value : null;

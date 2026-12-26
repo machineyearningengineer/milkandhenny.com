@@ -132,6 +132,7 @@ export async function renderInvitationTicketEmail(input: {
   const manage = buildAppUrl(origin, MANAGE_PATH);
   const again = buildAppUrl(origin, INVITATION_PATH, { search: { ticket: input.ticketId } });
   const bring = `${again}&bring=1`;
+  const clip = `${again}&clip=1`;
   const present = isPaymentsConfigured() ? buildAppUrl(origin, PRESENT_PATH) : null;
   const whatsapp = whatsappGroupUrl();
   const signature = await signatureRow(l, reply, name);
@@ -189,7 +190,7 @@ export async function renderInvitationTicketEmail(input: {
       "34px 28px 0",
     ),
     row(
-      `<p style="margin:0;font-size:15px;line-height:2.3">${link("Add to calendar", input.calendarUrl)}<br>${link("Make a clip to post", again)}<br>${link("Manage my RSVP", manage)}</p>`,
+      `<p style="margin:0;font-size:15px;line-height:2.3">${link("Add to calendar", input.calendarUrl)}<br>${link("Make a clip to post", clip)}<br>${link("Manage my RSVP", manage)}</p>`,
       "22px 28px 0",
     ),
     row(
@@ -214,7 +215,7 @@ export async function renderInvitationTicketEmail(input: {
     "One shiny piece. Trouser, shirt, boot. And be ready to dance.",
     "Or you're not getting in.",
     "",
-    `Make a clip to post: ${again}`,
+    `Make a clip to post: ${clip}`,
     `Add to calendar: ${input.calendarUrl}`,
     `Manage my RSVP: ${manage}`,
     ...(present ? ["", `It's free. But if you want to get me a present: ${present}`] : []),

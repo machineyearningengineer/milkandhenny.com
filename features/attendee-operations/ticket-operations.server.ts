@@ -279,6 +279,15 @@ async function sendReturnLifecycle(input: {
   }
 }
 
+/** Abel said yes to this person, not to whoever holds their ticket. They can bring a +1 instead. */
+async function refuseRsvpTicket(client: PoolClient, ticketId: string): Promise<void> {
+  const rsvp = await client.query("select 1 from invitation_replies where ticket_id = $1", [
+    ticketId,
+  ]);
+  if (rsvp.rowCount)
+    throw new TicketOperationError(409, "This ticket is for the person who RSVP'd");
+}
+
 export async function requestTicketAssignment(input: {
   ticketId: string;
   purchaserPersonId: string;
@@ -321,6 +330,7 @@ export async function requestTicketAssignment(input: {
       );
       if (!manager.rowCount)
         throw new TicketOperationError(403, "Only an order manager can assign this ticket");
+      await refuseRsvpTicket(client, input.ticketId);
       if (ticket.event_status === "cancelled")
         throw new TicketOperationError(409, "This event is cancelled");
       if (ticket.status !== "valid" || ticket.redeemed_at)
@@ -761,6 +771,7 @@ export async function requestTicketTransfer(input: {
       if (!ticket) throw new TicketOperationError(404, "Ticket not found");
       if (ticket.person_id !== input.senderPersonId)
         throw new TicketOperationError(403, "Only the current holder can transfer this ticket");
+      await refuseRsvpTicket(client, input.ticketId);
       if (ticket.event_status === "cancelled")
         throw new TicketOperationError(409, "This event is cancelled");
       if (ticket.status !== "valid" || ticket.redeemed_at)

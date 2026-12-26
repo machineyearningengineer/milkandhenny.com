@@ -67,14 +67,15 @@ main,
   display: none !important;
 }
 
-/* The dancing from their own invitation, faded in over a still of it. It carries on whatever opens underneath. */
+/* The dancing from their own invitation is the whole page, faded in over a still of it, and everything else sits on
+   top. It carries on whatever opens. Every scene but the film is one flat colour, so only the dancer needs a frame. */
 .picture {
-  --tall: clamp(170px, 34dvh, 320px);
-  position: relative;
-  height: var(--tall);
-  margin: 4px -24px 22px;
+  --tall: 43dvh;
+  position: fixed;
+  z-index: -1;
+  inset: 0;
   overflow: hidden;
-  transition: height 0.32s cubic-bezier(0.2, 0.8, 0.2, 1);
+  transition: opacity 0.32s;
 }
 .picture :is(img, iframe) {
   position: absolute;
@@ -82,15 +83,11 @@ main,
   width: 100%;
   height: var(--tall);
   border: 0;
-  object-fit: cover;
-  transform-origin: 50% 0;
-  transition:
-    transform 0.32s cubic-bezier(0.2, 0.8, 0.2, 1),
-    opacity 0.5s;
+  object-fit: contain;
+  transition: opacity 0.5s;
 }
 .picture iframe {
   opacity: 0;
-  pointer-events: none;
 }
 .picture.dancing iframe {
   opacity: 1;
@@ -99,20 +96,37 @@ main,
   opacity: 0;
 }
 .player img {
+  object-fit: cover;
   object-position: 50% 12%;
 }
-:is(.ring, .cloth) .picture img {
-  object-fit: contain;
+.film .picture {
+  --tall: 100lvh;
 }
-/* A form needs the room, so the dancer steps back. The film fills its frame, so that one is cropped instead. */
-.inside .picture {
-  height: calc(var(--tall) * 0.5);
+.film .picture img {
+  height: 46dvh;
+  object-fit: cover;
+  mask: linear-gradient(#000 60%, transparent);
 }
-.inside .picture :is(img, iframe) {
-  transform: scale(0.5);
+/* The words start under the dancer, over a floor dark enough to read against. */
+.picture + #stages {
+  padding-top: 35dvh;
 }
-.film.inside .picture :is(img, iframe) {
-  transform: translateY(-22%);
+.film .picture::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(
+    transparent 30%,
+    color-mix(in srgb, var(--page) 72%, transparent) 52%,
+    color-mix(in srgb, var(--page) 86%, transparent)
+  );
+}
+/* Reading or filling something in: the dancer steps back so nothing fights the words. */
+:is(.inside, .reading) .picture {
+  opacity: 0.28;
+}
+.inside .picture + #stages {
+  padding-top: 0;
 }
 
 h1 {

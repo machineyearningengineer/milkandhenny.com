@@ -103,7 +103,7 @@ export function SecuritySettingsPanel({
       if (!begun.ok) throw new Error(begun.error);
       const passkey = await registerPasskey(begun.value, deviceName(navigator.userAgent));
       setPasskeys((current) => [passkey, ...current]);
-      setMessage("Passkey added. You can use it from the sign-in screen.");
+      setMessage("Done. Next time, no code on this device.");
     } catch (error) {
       setMessage(passkeyProblem(error));
     } finally {
@@ -337,10 +337,10 @@ export function SecuritySettingsPanel({
       {step === "signing-in" ? (
         <>
           <p className="font-mono text-xs theme-muted">
-            A passkey is your face, your fingerprint or your screen lock. None of it reaches this
-            site.
+            Get in the way you unlock your phone, with a passkey instead of a code. Your face and
+            fingerprint never leave it.
           </p>
-          <ul className="mt-6 divide-y theme-divide border-y theme-border">
+          <ul className="mt-5">
             {passkeys.map((passkey) => (
               <PasskeyRow
                 key={passkey.id}
@@ -374,7 +374,7 @@ export function SecuritySettingsPanel({
             onClick={() => void addPasskey()}
             className="mh-action mh-action--primary mt-6 w-full"
           >
-            add a passkey
+            set up this device
           </button>
         </>
       ) : step === "passkey" && chosen ? (

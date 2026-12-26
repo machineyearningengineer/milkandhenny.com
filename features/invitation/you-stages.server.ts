@@ -1,8 +1,11 @@
+import { mapSearchQuery, mapSearchUrl } from "@/features/events/maps";
+import { ticketIcsPath } from "@/features/events/routes";
 import type { EventRecord } from "@/features/events/types";
 import { buildTicketQrPayload } from "@/features/tickets/qr.server";
 import { escapeEmailHtml as escapeHtml } from "@/lib/shared/email-design";
 import { qrArtSvg } from "@/lib/shared/qr-art";
 import { invitationDateLine } from "./email.server";
+import { hostChatUrl } from "./whatsapp.server";
 import { MAX_RELATION, type InvitationSignature } from "./types";
 
 /**
@@ -13,6 +16,14 @@ import { MAX_RELATION, type InvitationSignature } from "./types";
 const stage = (id: string, title: string, inside: string) =>
   `<section id="${id}" hidden><h1 tabindex="-1">${escapeHtml(title)}</h1>${inside}</section>`;
 
+/** A row under the button. The whole row is the link; without one it only says how something stands. */
+export function line(label: string, action: string, href?: string): string {
+  const inside = `<span>${escapeHtml(label)}</span><em>${escapeHtml(action)}</em>`;
+  if (!href) return `<li>${inside}</li>`;
+  const away = href.startsWith("https:") ? ' target="_blank" rel="noopener"' : "";
+  return `<li><a href="${escapeHtml(href)}"${away} aria-label="${escapeHtml(`${label}: ${action}`)}">${inside}</a></li>`;
+}
+
 const field = (label: string, attributes: string, value = "") =>
   `<label>${escapeHtml(label)}<input ${attributes} value="${escapeHtml(value)}"></label>`;
 
@@ -22,13 +33,22 @@ const SAID = `<p class="said" role="alert"></p>`;
 const attribute = (value: unknown) => escapeHtml(JSON.stringify(value));
 
 export const doorCode = (ticket: string) =>
-  `<div class="qr" role="img" aria-label="Your code for the door">${qrArtSvg(buildTicketQrPayload(ticket))}</div><p class="show">Show this at the door</p>`;
+  `<div class="qr" role="img" aria-label="Your code for the door">${qrArtSvg(buildTicketQrPayload(ticket))}</div><p class="show">Show this at the door<br><small>${escapeHtml(ticket)}</small></p>`;
 
+/** Everything they need on the way there, so there is no second ticket page to go looking for. */
 export function ticketStage(ticket: string, name: string, event: EventRecord): string {
+  const address = mapSearchQuery({ address: event.address, venueName: event.venueName });
+  const chat = hostChatUrl(`Hi, it's ${name}. About my ${event.title} ticket: `);
+  const lines = [
+    address ? line(event.venueName || "Where", "Directions", mapSearchUrl("google", address)) : "",
+    event.doorCode ? line("Venue door code", event.doorCode) : "",
+    line("Calendar", "Save the date", ticketIcsPath(ticket)),
+    chat ? line("Something wrong?", "Message me", chat) : "",
+  ].join("");
   return stage(
     "ticket",
     name,
-    `<p>${escapeHtml(invitationDateLine(event))}</p>${doorCode(ticket)}<a class="more" href="/ticket/${encodeURIComponent(ticket)}">Wallet, or pass it on</a>`,
+    `<p>${escapeHtml(invitationDateLine(event))}</p>${doorCode(ticket)}<ul>${lines}</ul>`,
   );
 }
 

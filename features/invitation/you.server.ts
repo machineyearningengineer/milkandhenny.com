@@ -1,7 +1,6 @@
 import { getAttendeeSessionForRequest } from "@/features/attendee-access/session.server";
 import { attendeeSignInHref } from "@/features/attendee-access/types";
 import { mapSearchQuery, mapSearchUrl } from "@/features/events/maps";
-import { ticketIcsPath } from "@/features/events/routes";
 import { getEvent } from "@/features/events/store.server";
 import { isPubliclyVisible, type EventRecord } from "@/features/events/types";
 import { isPaymentsConfigured } from "@/lib/platform/stripe.server";
@@ -29,7 +28,7 @@ import {
   type InvitationSignature,
 } from "./types";
 import { messageHostUrl, whatsappGroupUrl } from "./whatsapp.server";
-import { detailsStages, doorCode, plusOneStage, ticketStage } from "./you-stages.server";
+import { detailsStages, doorCode, line, plusOneStage, ticketStage } from "./you-stages.server";
 
 /** The phone somebody answered on. See createReturnToken for how little it unlocks. */
 const PHONE_COOKIE = "mh-rsvp";
@@ -143,14 +142,6 @@ async function plusOnes(ticketId: string): Promise<PlusOne[]> {
           ? "not this time"
           : "hasn't RSVP'd yet",
   }));
-}
-
-/** A row under the button. The whole row is the link; without one it only says how something stands. */
-function line(label: string, action: string, href?: string): string {
-  const inside = `<span>${escapeHtml(label)}</span><em>${escapeHtml(action)}</em>`;
-  if (!href) return `<li>${inside}</li>`;
-  const away = href.startsWith("https:") ? ' target="_blank" rel="noopener"' : "";
-  return `<li><a href="${escapeHtml(href)}"${away} aria-label="${escapeHtml(`${label}: ${action}`)}">${inside}</a></li>`;
 }
 
 const main = (label: string, href: string) => {
@@ -353,7 +344,6 @@ async function page(
         left > 0 ? line(plus.length ? "Another +1" : "Your +1", "Add them", "#plus-one") : "",
         group,
         line("Songs", "Request one", "/songs"),
-        signedIn ? line("Calendar", "Save the date", ticketIcsPath(guest.ticket)) : "",
         isPaymentsConfigured() ? line("Get me a present", "Go on then", PRESENT_PATH) : "",
         replay,
       ];
