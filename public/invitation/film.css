@@ -830,9 +830,15 @@ canvas.wait {
   text-align: left;
 }
 
-#done .pair > * {
-  flex: 1 1 0;
+#done .links {
+  justify-content: center;
+  margin-top: 4px;
 }
+#done.adding .links,
+#done.gifting .links {
+  display: none;
+}
+#done .plus.big,
 #done .wa {
   text-transform: uppercase;
 }

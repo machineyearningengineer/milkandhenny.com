@@ -1748,10 +1748,7 @@ function makeGL(cv, scr, gly, eng, sig) {
     Snd.setE(mode === "play" ? Math.min(3, tr + 1) : mode === "done" ? 4 : mode === "no" ? 1 : 3);
     document.body.classList.toggle("bringing", mode === "card2");
     if (mode === "done") {
-      const wa = live.whatsapp($("aft"), live.standing() === "waiting" ? "solo" : "aft");
-      const check = live.checkEmail($("aft"), "pl");
-      if (check && (wa || live.standing() !== "waiting")) check.classList.add("up");
-      if (wa && live.standing() !== "waiting") document.querySelector(".after").prepend(wa);
+      live.ending($("aft"), "solo");
     }
     glyph();
     layout();
@@ -2538,12 +2535,13 @@ function makeGL(cv, scr, gly, eng, sig) {
         b ? 185 : 225,
       );
       to.cy = H / 2 - 0.2 * to.S + (b ? -10 : 0);
-      const check = mode === "done" && document.querySelector(".chk");
-      if (check) {
-        // The address they gave sits under its feet, so it moves up to stand clear of it.
-        const room = check.offsetTop - 62;
-        to.S = Math.min(to.S, room / 3.5);
-        to.cy = 62 + room / 2 - 0.46 * to.S;
+      const under = mode === "done" && document.querySelector(".wa,.links");
+      if (under) {
+        // The buttons sit under its feet, so it moves up to stand clear of them.
+        const head = 84,
+          room = under.offsetTop - head;
+        to.S = Math.min(to.S, room / 3.9);
+        to.cy = head + (room - 3.75 * to.S) / 2 + TOP * to.S;
       }
     }
     if (!put) {

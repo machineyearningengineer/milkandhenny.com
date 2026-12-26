@@ -135,28 +135,29 @@ test("a guest who has to be let in is told so, with no ticket", async ({ page })
   );
 
   // Screenshots stay private before and after a correction.
-  const check = page.getByRole("button", { name: "Check address" });
-  const email = page.getByRole("textbox", { name: "Your email" });
+  const fixIt = page.getByRole("link", { name: "Something wrong? Fix it" });
+  const dialog = page.getByRole("dialog", { name: "Fix my RSVP" });
+  const email = dialog.getByLabel("Your email");
   await expect(page.locator("body")).not.toContainText("tobi.invitation@example.com");
-  await check.click();
+  await fixIt.click();
   await expect(email).toHaveValue("tobi.invitation@example.com");
-  await page.getByRole("button", { name: "Close", exact: true }).click();
-  await expect(email).toHaveCount(0);
-  await check.click();
+  await dialog.getByRole("button", { name: "Save changes" }).click();
+  await expect(dialog.getByText("Change your email or signature first.")).toBeVisible();
+  await dialog.getByRole("button", { name: "Close" }).click();
+  await expect(dialog).toHaveCount(0);
+  // One save corrects both, without an inbox round trip.
+  await fixIt.click();
   await email.fill("tobi.b@example.com");
-  await page.getByRole("button", { name: "Save and resend" }).click();
-  await expect(email).toHaveCount(0);
+  await dialog.getByLabel("Signature").pressSequentially("Tobi B");
+  await dialog.getByRole("button", { name: "Save changes" }).click();
+  await expect(dialog.getByText(/^Fixed\./)).toBeVisible();
+  await dialog.getByRole("button", { name: "Close" }).click();
+  await expect(dialog).toHaveCount(0);
   await expect(page.locator("body")).not.toContainText("tobi.b@example.com");
-  await check.click();
+  await fixIt.click();
   await expect(email).toHaveValue("tobi.b@example.com");
   await page.keyboard.press("Escape");
-  await expect(email).toHaveCount(0);
-  // The same browser can replace just its signature without an inbox round trip.
-  await page.getByRole("link", { name: "Redo signature" }).click();
-  const redo = page.getByRole("dialog", { name: "Redo signature" });
-  await redo.getByLabel("Or type your signature").fill("Tobi B");
-  await redo.getByRole("button", { name: "Save changes" }).click();
-  await expect(redo).toHaveCount(0);
+  await expect(dialog).toHaveCount(0);
   expect(
     (
       await pool.query(
@@ -199,8 +200,7 @@ test("a returning guest verifies their inbox and edits an existing RSVP", async 
   const editor = page.getByRole("dialog", { name: "Manage my RSVP" });
   await expect(editor).toBeVisible({ timeout: 15000 });
   await editor.getByLabel("Full name").fill("Alex Guest");
-  await editor.getByText("Redo signature").click();
-  await editor.getByLabel("Or type your signature").fill("Alex");
+  await editor.getByLabel("Signature").pressSequentially("Alex");
   await editor.getByRole("button", { name: "Save changes" }).click();
   await expect(page.getByRole("heading", { name: "I've got you down, Alex." })).toBeVisible({
     timeout: 15000,

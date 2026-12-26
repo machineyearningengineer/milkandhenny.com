@@ -1829,8 +1829,7 @@ void main(){float cd=1.;if(cutM>.5)cd=sd(C);if(cutM>1.5&&cd<0.)discard;
       cx = A - 0.15 - 0.42 * S;
       fl = -0.64;
     } else {
-      // Someone still waiting has at most the one button, so the trousers start under that.
-      const under = live.standing() === "waiting" ? $(".done .wa") || $(".done .chk") || $("#dt") : $(".done .after") || $("#share"),
+      const under = $(".done .links") || $("#dt"),
         t = under.getBoundingClientRect(),
         top = 1 - (t.bottom + (H < 620 ? 0 : 6)) / (H / 2);
       fl = -1 + 44 / (H / 2) + 0.075;
@@ -2565,8 +2564,7 @@ void main(){float cd=1.;if(cutM>.5)cd=sd(C);if(cutM>1.5&&cd<0.)discard;
     $("#dt").textContent =
       `${gl ? `That's your name down the leg, ${first}.` : `Nice handwriting, ${first}.`} ${live.ticketLine("Your ticket's in your email.")}`;
     $("#share").hidden = !live.canBring();
-    live.checkEmail($("#dt"));
-    live.whatsapp($("#share"), "go");
+    live.ending($("#share"), "go");
     if (gl) {
       const l = document.createElement("canvas");
       l.width = 1024;

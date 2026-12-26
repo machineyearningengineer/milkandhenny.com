@@ -675,6 +675,9 @@ button {
     font-size: 15px;
     line-height: 1.35;
   }
+  .done h2 {
+    margin-top: 42px; /* clear of the link above it */
+  }
   .done .acts {
     margin-top: 10px;
   }
@@ -701,9 +704,12 @@ button {
 }
 
 /* the address they gave, to check */
-.done .chk {
-  margin-top: 10px;
-  font-size: 15px;
+.done .acts {
+  flex-wrap: wrap;
+  row-gap: 4px;
+}
+.done .links {
+  flex: 1 0 100%;
 }
 
 /* the smallest phones: the button stays clear of the heap */
