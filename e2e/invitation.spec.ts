@@ -323,22 +323,24 @@ test("a signed-in guest opens their ticket and adds a +1 without leaving their p
   await expect(page.getByRole("link", { name: "Your +1: Add them" })).toHaveCount(0);
 });
 
-test("the dancing runs on its own in every design, and only our pages can frame it", async ({
-  page,
-}) => {
-  const faults: string[] = [];
-  page.on("pageerror", (error) => faults.push(error.message));
-  page.on("request", (request) => {
-    if (request.url().includes("/audio/")) faults.push(request.url());
-  });
-  for (const design of INVITATION_DESIGNS) {
+for (const design of INVITATION_DESIGNS) {
+  test(`the ${design} dancing runs on its own, and only our pages can frame it`, async ({
+    page,
+  }) => {
+    const faults: string[] = [];
+    page.on("pageerror", (error) => faults.push(error.message));
+    page.on("request", (request) => {
+      if (request.url().includes("/audio/")) faults.push(request.url());
+    });
+    // The size it is framed at. Without a graphics chip, a desktop's worth of it takes too long.
+    await page.setViewportSize({ width: 390, height: 280 });
     const response = await page.goto(`/shiny-shokoto/dance?design=${design}`);
     expect(response!.headers()["x-frame-options"]).toBe("SAMEORIGIN");
     await page.waitForTimeout(700);
     await expect(page.getByRole("button")).toHaveCount(0);
-  }
-  expect(faults).toEqual([]);
-});
+    expect(faults).toEqual([]);
+  });
+}
 
 test("a code signs somebody in on its last character, and a passkey replaces it next time", async ({
   page,

@@ -149,8 +149,11 @@
   function dance() {
     if (!picture || matchMedia("(prefers-reduced-motion:reduce)").matches) return;
     if (navigator.connection?.saveData) return;
-    // Every one of them is drawn by the graphics chip. Without it the still is better.
-    if (!document.createElement("canvas").getContext("webgl2")) return;
+    // Every one of them is drawn by the graphics chip. Done in software it would drag the whole page down.
+    const real = { failIfMajorPerformanceCaveat: true };
+    const chip = document.createElement("canvas").getContext("webgl2", real);
+    if (!chip) return;
+    chip.getExtension("WEBGL_lose_context")?.loseContext();
     const frame = document.createElement("iframe");
     frame.inert = true;
     frame.tabIndex = -1;
