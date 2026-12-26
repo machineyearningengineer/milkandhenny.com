@@ -1,4 +1,4 @@
-import { MANAGE_PATH } from "@/features/invitation/types";
+import { managedEvent } from "@/features/invitation/types";
 import { useEffect, useRef, useState } from "react";
 import { createFileRoute, Link, useNavigate, useRouter } from "@tanstack/react-router";
 
@@ -96,7 +96,7 @@ function AccessVerificationPage() {
       credential.current = null;
       await resetAuthenticatedData(router);
       const destination = result.value.returnTo ?? search.returnTo;
-      if (destination === MANAGE_PATH) return window.location.replace(destination);
+      if (managedEvent(destination)) return window.location.replace(destination);
       await navigate({ to: destination, replace: true });
     } catch (error) {
       setMessage(error instanceof Error ? error.message : "That link could not be verified");

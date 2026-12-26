@@ -1,4 +1,10 @@
 import {
+  previewEventBroadcast,
+  queueEventBroadcast,
+} from "@/features/communications/event-broadcast.server";
+import { accountRsvps, rsvpRecipients } from "@/features/invitation/active.server";
+import { shinyInvitation } from "@/features/invitation/types";
+import {
   editInvitation,
   managedInvitation,
   redoSignature,
@@ -149,8 +155,10 @@ describeWithDatabase("invitation (postgres)", () => {
     if (!("waiting" in first) || !first.check) throw new Error("Expected a waiting reply");
     expect(sendEmail.mock.calls[0][0].html).toContain("Manage my RSVP");
     const { fix } = first.check;
-    expect((await redoSignature({ fix: fix + "x", signature })).status).toBe(409);
-    expect((await redoSignature({ fix, signature: { typed: "Ada" } })).ok).toBe(true);
+    expect((await redoSignature({ fix: fix + "x", signature }, shinyInvitation)).status).toBe(409);
+    expect((await redoSignature({ fix, signature: { typed: "Ada" } }, shinyInvitation)).ok).toBe(
+      true,
+    );
     const [{ id: person }] = await query<{ id: string }>(
       "insert into event_people default values returning id",
     );
@@ -158,7 +166,34 @@ describeWithDatabase("invitation (postgres)", () => {
       `insert into event_person_identifiers(person_id,kind,value_hash,email_address,verified_at) values ($1,'email',repeat('a',64),'ada@example.com',now()),($1,'email',repeat('b',64),'new@example.com',now())`,
       [person],
     );
-    const waiting = await managedInvitation(person);
+    const before = new Date(Date.now() + 1000).toISOString();
+    expect(await accountRsvps(person)).toEqual([
+      { slug: SLUG, href: "/shiny-shokoto?manage=1", title: "Shiny Shokoto", waiting: true },
+    ]);
+    expect(await rsvpRecipients(SLUG, before)).toHaveLength(1);
+    expect(await rsvpRecipients(SLUG, new Date(0).toISOString())).toHaveLength(0);
+    await query(
+      "insert into email_suppressions(recipient_hash,reason,provider_message_id,first_occurred_at,last_occurred_at) values (encode(sha256('ada@example.com'::bytea),'hex'),'bounced','test',now(),now())",
+    );
+    expect(await rsvpRecipients(SLUG, before)).toEqual([]);
+    await query("delete from email_suppressions where provider_message_id='test'");
+    const broadcast = {
+      slug: SLUG,
+      subject: "Manage your RSVP",
+      body: "[Manage my RSVP](https://milkandhenny.com/shiny-shokoto?manage=1)",
+      rsvpBefore: before,
+      requestId: "manage-rsvp-test-01",
+    };
+    expect(await previewEventBroadcast(broadcast)).toMatchObject({
+      status: "ready",
+      recipients: [{ email: "ada@example.com" }],
+    });
+    expect(await queueEventBroadcast(broadcast)).toMatchObject({ status: "queued", queued: 1 });
+    expect(await queueEventBroadcast(broadcast)).toMatchObject({ status: "queued", queued: 0 });
+    const otherEvent = { ...shinyInvitation, slug: "other" };
+    expect(await managedInvitation(person, null, otherEvent)).toBeNull();
+    expect((await redoSignature({ fix, signature }, otherEvent)).status).toBe(409);
+    const waiting = await managedInvitation(person, null, shinyInvitation);
     expect(waiting?.entry.signature).toEqual({ typed: "Ada" });
     const save = {
       action: "save",
@@ -170,14 +205,20 @@ describeWithDatabase("invitation (postgres)", () => {
       instagram: "@ada",
       signature,
     };
-    expect((await editInvitation("0198e9d8-53d7-7db7-9834-8896a69f1bdb", save)).status).toBe(409);
-    expect((await editInvitation(person, { ...save, email: "other@example.com" })).status).toBe(
-      403,
-    );
-    expect((await editInvitation(person, save)).ok).toBe(true);
-    expect((await redoSignature({ fix, signature })).status).toBe(409);
+    expect(
+      (await editInvitation("0198e9d8-53d7-7db7-9834-8896a69f1bdb", save, shinyInvitation)).status,
+    ).toBe(409);
+    expect(
+      (await editInvitation(person, { ...save, email: "other@example.com" }, shinyInvitation))
+        .status,
+    ).toBe(403);
+    expect((await editInvitation(person, save, otherEvent)).status).toBe(409);
+    expect((await editInvitation(person, save, shinyInvitation)).ok).toBe(true);
+    expect((await redoSignature({ fix, signature }, shinyInvitation)).status).toBe(409);
     expect((await approveRequest(waiting!.entry.id, context)).ok).toBe(true);
-    const admitted = await managedInvitation(person);
+    expect((await accountRsvps(person))[0]?.waiting).toBe(false);
+    expect(await rsvpRecipients(SLUG, before)).toHaveLength(1);
+    const admitted = await managedInvitation(person, null, shinyInvitation);
     expect(admitted?.entry).toMatchObject({
       name: "Ada B",
       phone: "+447700900123",
@@ -186,7 +227,7 @@ describeWithDatabase("invitation (postgres)", () => {
       signature,
     });
     expect(admitted?.entry.ticket).toBeTruthy();
-    expect((await editInvitation(person, save)).status).toBe(409);
+    expect((await editInvitation(person, save, shinyInvitation)).status).toBe(409);
     const edit = {
       ...save,
       id: admitted!.entry.id,
@@ -195,8 +236,8 @@ describeWithDatabase("invitation (postgres)", () => {
       name: "Grace B",
       signature: { typed: "GB" },
     };
-    expect((await editInvitation(person, edit)).ok).toBe(true);
-    expect((await managedInvitation(person))?.entry).toMatchObject({
+    expect((await editInvitation(person, edit, shinyInvitation)).ok).toBe(true);
+    expect((await managedInvitation(person, null, shinyInvitation))?.entry).toMatchObject({
       ticket: admitted!.entry.ticket,
       signature: { typed: "GB" },
       name: "Grace B",
@@ -204,9 +245,17 @@ describeWithDatabase("invitation (postgres)", () => {
     });
     expect((await listWall(SLUG))[0].signature).toEqual({ typed: "GB" });
     expect(
-      (await editInvitation(person, { ...edit, previousEmail: edit.email, action: "withdraw" })).ok,
+      (
+        await editInvitation(
+          person,
+          { ...edit, previousEmail: edit.email, action: "withdraw" },
+          shinyInvitation,
+        )
+      ).ok,
     ).toBe(true);
-    expect(await managedInvitation(person)).toBeNull();
+    expect(await accountRsvps(person)).toEqual([]);
+    expect(await rsvpRecipients(SLUG, before)).toEqual([]);
+    expect(await managedInvitation(person, null, shinyInvitation)).toBeNull();
     expect(await listWall(SLUG)).toHaveLength(0);
   });
 

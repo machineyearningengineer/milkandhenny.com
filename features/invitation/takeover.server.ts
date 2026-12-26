@@ -12,8 +12,8 @@ export function forgetTakeover(): void {
 }
 
 /** True once the event exists, can be seen, and has not finished. */
-export async function invitationIsOpen(): Promise<boolean> {
-  const event = await getEvent(INVITATION_EVENT_SLUG);
+export async function invitationIsOpen(slug: string = INVITATION_EVENT_SLUG): Promise<boolean> {
+  const event = await getEvent(slug);
   return event !== null && isPubliclyVisible(event) && isUpcoming(event);
 }
 

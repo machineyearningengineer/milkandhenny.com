@@ -20,8 +20,8 @@ import {
 } from "@/features/invitation/request.server";
 import { isFixTokenFor, requestIdFromFixToken } from "@/features/invitation/fix-token.server";
 import {
-  INVITATION_EVENT_SLUG as slug,
-  MANAGE_PATH,
+  managePath,
+  type RsvpEvent,
   parseInstagram,
   parseSignature,
   type InvitationSignature,
@@ -54,7 +54,7 @@ async function addresses(client: PoolClient, personId: string) {
 }
 
 // The issued reply replaces the waiting request. Never use the public ticket URL as proof of ownership.
-async function entries(client: PoolClient, emails: string[]) {
+async function entries(client: PoolClient, emails: string[], slug: string) {
   const waiting = await client.query<Entry>(
     `select id,name,email,phone,instagram,design,signature,null as ticket
  from invitation_requests where event_slug=$1 and status='waiting' and email=any($2::text[]) for update`,
@@ -70,10 +70,10 @@ async function entries(client: PoolClient, emails: string[]) {
   return [...admitted.rows, ...waiting.rows];
 }
 
-export async function managedInvitation(personId: string, id?: string | null) {
+export async function managedInvitation(personId: string, id: string | null, event: RsvpEvent) {
   return transaction(async (client) => {
     const emails = await addresses(client, personId);
-    const rows = await entries(client, emails);
+    const rows = await entries(client, emails, event.slug);
     const entry = id ? rows.find((row) => row.id === id) : rows[0];
     if (!entry) return null;
     return {
@@ -84,10 +84,14 @@ export async function managedInvitation(personId: string, id?: string | null) {
   });
 }
 
-export async function editInvitation(personId: string, body: Record<string, unknown>) {
+export async function editInvitation(
+  personId: string,
+  body: Record<string, unknown>,
+  { slug }: RsvpEvent,
+) {
   return transaction(async (client) => {
     const emails = await addresses(client, personId);
-    const entry = (await entries(client, emails)).find((row) => row.id === body.id);
+    const entry = (await entries(client, emails, slug)).find((row) => row.id === body.id);
     if (!entry || entry.email !== body.previousEmail) return changed();
     const ticket = entry.ticket
       ? (
@@ -150,7 +154,7 @@ export async function editInvitation(personId: string, body: Record<string, unkn
   });
 }
 
-export async function redoSignature(body: Record<string, unknown>) {
+export async function redoSignature(body: Record<string, unknown>, { slug }: RsvpEvent) {
   const signature = parseSignature(body.signature);
   if (!signature || typeof body.fix !== "string")
     return failed(400, "Sign or type your name first.");
@@ -161,7 +165,7 @@ export async function redoSignature(body: Record<string, unknown>) {
       const ticket = (
         await client.query<{ id: string; email: string }>(
           `select t.id,lower(t.email) as email from tickets t join invitation_replies r on r.ticket_id=t.id
- where t.id=$1 and t.event_slug=$2 and t.status='valid' and t.redeemed_at is null and t.access_reference is null
+ where t.id=$1 and t.event_slug=$2 and r.event_slug=$2 and t.status='valid' and t.redeemed_at is null and t.access_reference is null
  and r.created_at>now()-interval '30 minutes' for update of t,r`,
           [id, slug],
         )
@@ -191,7 +195,7 @@ export async function redoSignature(body: Record<string, unknown>) {
   });
 }
 
-export async function manageRequest(request: Request) {
+export async function manageRequest(request: Request, event: RsvpEvent) {
   if (
     request.headers.get("origin") !== getBaseUrlForRequest(request) ||
     request.headers.get("content-type")?.split(";")[0] !== "application/json"
@@ -201,8 +205,9 @@ export async function manageRequest(request: Request) {
     const limit = await tooMany(request, "manage", 100);
     if (limit) return limit;
     const body = await readRecord(request);
-    if (!body || !(await invitationIsOpen())) return failed(400, "This invitation is closed.");
-    if (body.action === "redo") return await redoSignature(body);
+    if (!body || !(await invitationIsOpen(event.slug)))
+      return failed(400, "This invitation is closed.");
+    if (body.action === "redo") return await redoSignature(body, event);
     const session = await getAttendeeSessionForRequest(request);
     if (!session?.personId || session.pendingMfa) return failed(401, "Verify your email again.");
     if (body.action === "verify" && typeof body.email === "string") {
@@ -210,14 +215,14 @@ export async function manageRequest(request: Request) {
         email: body.email,
         origin: getBaseUrlForRequest(request),
         ipFingerprint: requestFingerprint(request),
-        returnTo: MANAGE_PATH,
+        returnTo: managePath(event),
         purpose: "add-email",
         authenticatedPersonId: session.personId,
         authenticatedAt: session.authenticatedAt,
       });
       return sent.ok ? Response.json({ sent: true }, { headers }) : failed(sent.status, sent.error);
     }
-    return await editInvitation(session.personId, body);
+    return await editInvitation(session.personId, body, event);
   } catch (error) {
     return apiErrorFromRequest(
       request,

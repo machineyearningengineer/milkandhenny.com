@@ -5,7 +5,17 @@ export type InvitationDesign = (typeof INVITATION_DESIGNS)[number];
 /** The event the invitation's words and drawings are about. */
 export const INVITATION_EVENT_SLUG = "shiny-shokoto";
 export const INVITATION_PATH = "/shiny-shokoto";
-export const MANAGE_PATH = INVITATION_PATH + "?manage=1";
+export type RsvpEvent = { slug: string; path: string; title: string };
+export const shinyInvitation: RsvpEvent = {
+  slug: INVITATION_EVENT_SLUG,
+  path: INVITATION_PATH,
+  title: "Shiny Shokoto",
+};
+export const rsvpEvents: readonly RsvpEvent[] = [shinyInvitation];
+export const managePath = (event: RsvpEvent) => event.path + "?manage=1";
+export const managedEvent = (destination: string | undefined) =>
+  rsvpEvents.find((event) => managePath(event) === destination);
+export const MANAGE_PATH = managePath(shinyInvitation);
 export const PRESENT_PATH = "/present";
 /** While the date is provisional. The invitation pages say it in their own words; see docs/invitation.md. */
 export const DATE_MIGHT_CHANGE = true;
