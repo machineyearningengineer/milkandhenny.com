@@ -3034,7 +3034,10 @@ void main(){float cd=1.;if(cutM>.5)cd=sd(C);if(cutM>1.5&&cd<0.)discard;
       // Theirs is already cut, so the uncut cloth is never hung: working out how it falls held the page up.
       measure();
       restore();
-    } else drawLabel();
+    } else {
+      setup();
+      drawLabel();
+    }
     (document.fonts?.load("800 100px GeistMonoX") || Promise.resolve())
       .then(() => live.guest || drawLabel())
       .then(() => RM && (wake = 2))
