@@ -69,4 +69,33 @@ describe("note markdown normalization", () => {
     expect(note?.markdown).toContain(`![hero](words/media/${slug}/hero.webp)`);
     expect(note?.markdown).toContain("![asset](words/assets/shared/icon.webp)");
   });
+
+  it("keeps links to other places and still resolves the word's own files", async () => {
+    const slug = uniqueSlug("md-elsewhere");
+    const kept = [
+      "[mail](mailto:hi@example.com)",
+      "[phone](tel:020.7946.0000)",
+      "[calendar](/events/party.ics)",
+      "[guide](/docs/guide.pdf)",
+      "![walk](/media/events/walking.gif)",
+      "[feed](/feed.xml)",
+      "![remote](//cdn.example.com/photo.jpg)",
+    ];
+    await createWord({
+      slug,
+      title: "Links elsewhere",
+      markdown: [...kept, "![photo](photo.jpg)", "![other](/words/media/x/y.jpg)"].join("\n\n"),
+      type: "blog",
+      visibility: "private",
+    });
+
+    const saved = (await getWord(slug))?.markdown ?? "";
+    expect(saved.split("\n\n")).toEqual([
+      ...kept,
+      `![photo](words/media/${slug}/photo.jpg)`,
+      "![other](words/media/x/y.jpg)",
+    ]);
+    await updateWord(slug, { title: "Saved again", markdown: saved });
+    expect((await getWord(slug))?.markdown).toBe(saved);
+  });
 });
