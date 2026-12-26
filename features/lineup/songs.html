@@ -140,39 +140,170 @@
     .hot {
       fill: var(--p);
     }
+    /* Each mirrored leg steps half a bar after its partner. */
+    #badge {
+      --loops: 2;
+      --bar: 2s;
+    }
+    .playing #badge {
+      --loops: infinite;
+    }
     #mark {
-      transform-origin: 210px 169px;
-      animation: rock 1.04s ease-in-out 4 alternate;
+      transform-origin: 210px 157px;
+      animation: shuffle var(--bar) ease-in-out var(--loops);
     }
     .leg {
-      transform-origin: 215px 161px;
-      animation: kick 0.52s ease-in-out 4 alternate;
+      transform-origin: 195px 153px;
+      animation: step var(--bar) ease-in-out var(--loops);
+    }
+    .cuff {
+      transform-origin: 194px 177px;
+      animation: flick var(--bar) ease-in-out var(--loops);
+    }
+    .shoe {
+      transform-origin: 190px 202px;
+      animation: toe var(--bar) ease-in-out var(--loops);
+    }
+    .right :is(.leg, .cuff, .shoe) {
+      animation-delay: -1s;
+      animation-iteration-count: 2.5;
+    }
+    .playing .right :is(.leg, .cuff, .shoe) {
+      animation-iteration-count: infinite;
+    }
+    #badge :is(#mark, .leg, .cuff, .shoe, .glint) {
+      animation-fill-mode: forwards;
+    }
+    .glint {
+      transform-box: fill-box;
+      transform-origin: center;
+      animation: twinkle 1s ease-in-out 4;
+    }
+    .glint.alt {
+      animation-delay: -0.5s;
+    }
+    .playing .glint {
+      animation-iteration-count: infinite;
     }
     .orbit {
       transform-origin: 210px 169px;
       animation: spin 4.8s ease-out -3.2s forwards;
     }
-    .playing #mark,
-    .playing .leg {
-      animation-iteration-count: infinite;
-    }
     .playing .orbit {
-      animation: spin 30s linear infinite;
+      animation: spin 24s linear infinite;
     }
-    @keyframes rock {
-      from {
-        transform: scale(0.89);
+    @keyframes twinkle {
+      0%,
+      100% {
+        transform: scale(0.7);
       }
-      to {
-        transform: rotate(-7deg) translateY(-4px) scale(0.89);
+      45% {
+        transform: scale(1.18) rotate(30deg);
       }
     }
-    @keyframes kick {
-      from {
+    @keyframes shuffle {
+      0%,
+      50%,
+      100% {
+        transform: translate(0, 0) rotate(0deg);
+      }
+      6% {
+        transform: translate(5px, 5px) rotate(5deg);
+      }
+      15% {
+        transform: translate(9px, -5px) rotate(-8deg);
+      }
+      25% {
+        transform: translate(5px, 3px) rotate(4deg);
+      }
+      35% {
+        transform: translate(2px, -8px) rotate(-4deg);
+      }
+      43% {
+        transform: translate(-2px, 3px) rotate(3deg);
+      }
+      56% {
+        transform: translate(-5px, 5px) rotate(-5deg);
+      }
+      65% {
+        transform: translate(-9px, -5px) rotate(8deg);
+      }
+      75% {
+        transform: translate(-5px, 3px) rotate(-4deg);
+      }
+      85% {
+        transform: translate(0, -12px) rotate(4deg);
+      }
+      93% {
+        transform: translate(0, 4px) rotate(-3deg);
+      }
+    }
+    @keyframes step {
+      0%,
+      25%,
+      50%,
+      75%,
+      100% {
+        transform: rotate(0);
+      }
+      6% {
         transform: rotate(-12deg);
       }
-      to {
-        transform: rotate(-45deg);
+      15% {
+        transform: rotate(46deg);
+      }
+      35% {
+        transform: rotate(25deg);
+      }
+      43% {
+        transform: rotate(-10deg);
+      }
+      65% {
+        transform: rotate(-14deg);
+      }
+      85% {
+        transform: rotate(23deg);
+      }
+    }
+    @keyframes flick {
+      0%,
+      25%,
+      50%,
+      75%,
+      100% {
+        transform: rotate(0);
+      }
+      7% {
+        transform: rotate(22deg);
+      }
+      16% {
+        transform: rotate(-8deg);
+      }
+      35% {
+        transform: rotate(-34deg);
+      }
+      65% {
+        transform: rotate(13deg);
+      }
+      85% {
+        transform: rotate(-16deg);
+      }
+    }
+    @keyframes toe {
+      0%,
+      25%,
+      50%,
+      75%,
+      100% {
+        transform: rotate(0);
+      }
+      15%,
+      35% {
+        transform: rotate(21deg);
+      }
+      65%,
+      85% {
+        transform: rotate(-14deg);
       }
     }
     @keyframes spin {
@@ -637,6 +768,14 @@
       animation: arrive 0.58s cubic-bezier(0.2, 0.95, 0.24, 1) both;
       animation-delay: var(--lag);
     }
+    #words .accent {
+      fill: var(--p);
+      paint-order: stroke;
+      stroke: var(--b);
+      stroke-width: 1.8px;
+      stroke-linejoin: round;
+      text-shadow: 1px 1px 0 var(--b);
+    }
     #words .mine {
       text-decoration: underline;
       text-decoration-color: var(--p);
@@ -757,11 +896,8 @@
                 <circle cx="210" cy="169" r="84" fill="#3a0610" />
                 <circle cx="210" cy="169" r="62" fill="#fff4da" />
                 <circle cx="210" cy="169" r="57" fill="#c5c121" stroke="#3a0610" stroke-width="2" />
-                <path
-                  fill="#3a0610"
-                  d="M169 139l3 8 8 3-8 3-3 8-3-8-8-3 8-3zM249 133l3 9 9 3-9 3-3 9-3-9-9-3 9-3zM251 174l2 5 5 2-5 2-2 5-2-5-5-2 5-2z"
-                />
-
+                <path class="glint" fill="#fff4da" d="M169 139l3 8 8 3-8 3-3 8-3-8-8-3 8-3z" />
+                <path class="glint alt" fill="#fff4da" d="M249 133l3 9 9 3-9 3-3 9-3-9-9-3 9-3z" />
                 <g class="orbit">
                   <text font-family="Mono" font-size="14" font-weight="800" class="hot">
                     <textPath href="#path" textLength="432">
@@ -769,30 +905,50 @@
                     </textPath>
                   </text>
                 </g>
-                <g
-                  id="mark"
-                  fill="#3a0610"
-                  stroke="#3a0610"
-                  stroke-width="2.5"
-                  stroke-linejoin="round"
-                >
-                  <path d="M183 123q25 5 53 -3l-1 33 -20 7 -10 1 -4 39 -42 -12 20 -36z" />
-                  <path fill="#fff4da" d="M168 190l25 6 -2 15 -46 -10q5 -12 23 -11" />
-                  <g class="leg">
-                    <path d="M206 155l29 -5 4 20 17 29 -42 4z" />
-                    <path fill="#fff4da" d="M217 202h25q20 1 20 13h-45z" />
+                <g transform="translate(210 169) scale(.8) translate(-210 -169)">
+                  <g
+                    id="mark"
+                    fill="#3a0610"
+                    stroke="#3a0610"
+                    stroke-width="2.6"
+                    stroke-linejoin="round"
+                  >
+                    <g id="step-leg">
+                      <g class="leg">
+                        <path d="M181 147L209 148 206 181 180 182Z" />
+                        <path stroke="#fff4da" d="M189 151l-2 24" />
+                        <g class="cuff">
+                          <g class="shoe">
+                            <path d="M177 199h22v16h-39q-4-11 16-11Z" fill="#fff4da" />
+                            <path d="M161 212h38" stroke-width="1.5" />
+                          </g>
+                          <path d="M181 170L206 171 205 203 166 201Z" />
+                          <path d="M187 170l-9 26" stroke="#fff4da" />
+                        </g>
+                      </g>
+                    </g>
+                    <g class="right" transform="translate(420 0) scale(-1 1)">
+                      <g class="leg">
+                        <path d="M181 147L209 148 206 181 180 182Z" />
+                        <path stroke="#fff4da" d="M189 151l-2 24" />
+                        <g class="cuff">
+                          <g class="shoe">
+                            <path d="M177 199h22v16h-39q-4-11 16-11Z" fill="#fff4da" />
+                            <path d="M161 212h38" stroke-width="1.5" />
+                          </g>
+                          <path d="M181 170L206 171 205 203 166 201Z" />
+                          <path d="M187 170l-9 26" stroke="#fff4da" />
+                        </g>
+                      </g>
+                    </g>
+                    <path d="M179 120Q208 126 241 119L239 151 211 160 180 151Z" />
+                    <path
+                      d="M181 129Q209 134 239 128M208 132v16m-12-15q-2 11-14 13m41-13q2 11 14 13"
+                      fill="none"
+                      stroke="#fff4da"
+                    />
+                    <circle cx="209" cy="127" r="2" stroke="none" fill="#fff4da" />
                   </g>
-                  <path
-                    d="M184 131q25 4 50 -3m-27 5 2 14m-14 -12q0 11 -14 14m41 -16q1 9 12 10"
-                    stroke="#fff4da"
-                    fill="none"
-                  />
-                  <path
-                    d="M174 187l15 -33m50 41 -12 -23"
-                    stroke="#fff4da"
-                    fill="none"
-                    stroke-width="3"
-                  />
                 </g>
               </g>
             </g>

@@ -292,19 +292,21 @@
       const score = Math.sqrt(t.n / Math.max(sorted[0].n, 1));
       const leader = t.n > 0 && i < 3;
       const serif = !leader && [1, 3, 6, 9, 12, 15, 17, 18, 20, 22].includes(i);
-      const weight = Math.round(560 + score * 340);
+      const weight = Math.round(leader ? 560 + score * 340 : 815 + score * 85);
       const ceiling = i < 3 ? 39 : i < 15 ? 30 : 34;
-      const size = leader ? 19 + 6 * score : Math.min(ceiling, Math.max(21, z * 0.82) + score * 8);
+      const size = leader ? 19 + 6 * score : Math.min(ceiling, Math.max(23, z * 0.94) + score * 5);
       const el = document.createElementNS(art.namespaceURI, "text");
       el.classList.add("title");
       el.style.font = serif
-        ? "italic " + (score > 0.45 ? 700 : 400) + " " + size + "px Georgia"
+        ? "italic " + (score > 0.85 ? 700 : 400) + " " + size + "px Georgia"
         : weight + " " + size + "px Geist";
-      el.style.letterSpacing = "-.035em";
+      el.style.letterSpacing = leader ? "-.035em" : "-.05em";
       const label = t.t.replace(/ *\(.+\)$/, "") || t.t;
       // Fit within this slot's own envelope, including the peak of the pulse.
       // Truncate on a grapheme boundary before letters get too thin to read.
-      const width = leader ? w - 8 : w * (0.89 + score * 0.09);
+      // Leave room for italic overhang and colour emoji side bearings.
+      const inset = /\p{Extended_Pictographic}/u.test(label) ? 24 : serif ? 7 : 0;
+      const width = leader ? w - 8 : (w - inset) * (0.94 + score * 0.045);
       let display = serif || leader ? label : label.toUpperCase();
       measure.font = el.style.font;
       if (measure.measureText(display).width > width * 1.55) {
@@ -327,17 +329,18 @@
         short += "…";
       }
       el.textContent = short;
-      const length = Math.min(width, measure.measureText(short).width * 1.28);
+      const length = Math.min(width, measure.measureText(short).width * (leader ? 1.28 : 1.6));
       const left = x + (w - length) / 2;
       const baseline = leader ? 27 : y;
       el.setAttribute("x", left);
       el.setAttribute("y", baseline);
       el.setAttribute("textLength", length);
       el.setAttribute("lengthAdjust", "spacingAndGlyphs");
+      if ([4, 11, 23].includes(i)) el.classList.add("accent");
       if (!leader)
         el.setAttribute(
           "transform",
-          "rotate(" + [-1.5, 1, -1, 1.5][i % 4] + " " + (x + w / 2) + " " + y + ")",
+          "rotate(" + [-2, 2, -2, 1.5][i % 4] + " " + (x + w / 2) + " " + y + ")",
         );
       if (leader) el.classList.add("hot");
       else if (t.mine) el.classList.add("mine");
@@ -365,7 +368,7 @@
         fitted.push({
           el,
           center: (edges[row - 1] + edges[row]) / 2,
-          room: edges[row] - edges[row - 1] - 7,
+          room: edges[row] - edges[row - 1] - 8,
         });
       }
       g.setAttribute("role", "button");
@@ -636,6 +639,14 @@
       form.reset();
       show(false);
       draw(body.remove ? null : data.id);
+      if (!body.remove && !reduced.matches && !art.classList.contains("playing")) {
+        for (const motion of $("#badge").getAnimations({ subtree: true })) {
+          if (["shuffle", "step", "toe", "flick", "twinkle"].includes(motion.animationName)) {
+            motion.currentTime = 0;
+            motion.play();
+          }
+        }
+      }
       status.textContent = body.remove
         ? "Request removed."
         : "You requested " + tracks.find((t) => t.id === data.id).t + " ✓";

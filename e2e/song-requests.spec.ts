@@ -220,3 +220,22 @@ test("weighted songs fit their slots with long titles and large vote counts", as
     expect(problems).toEqual([]);
   }
 });
+
+test("the two feet take turns and respect reduced motion", async ({ page }) => {
+  await page.goto("/songs");
+  const kicks = await page.locator("#mark .leg").evaluateAll((legs) =>
+    legs.map((leg) => {
+      const step = leg.getAnimations()[0];
+      step.pause();
+      step.currentTime = 300;
+      const first = getComputedStyle(leg).transform;
+      step.currentTime = 1300;
+      return [first, getComputedStyle(leg).transform];
+    }),
+  );
+  expect(kicks).toHaveLength(2);
+  expect(kicks[0][0]).not.toBe(kicks[0][1]);
+  expect(kicks[0]).toEqual(kicks[1].toReversed());
+  await page.emulateMedia({ reducedMotion: "reduce" });
+  await expect(page.locator("#mark")).toHaveCSS("animation-name", "none");
+});
