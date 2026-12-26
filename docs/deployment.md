@@ -144,6 +144,24 @@ to tests, browser configuration, CI, or documentation do not trigger a web
 service deployment. The previous successful deployment remains available for
 rollback; do not delete it as part of a normal release.
 
+**A rollback cannot cross a migration.** On boot, a web release refuses a database that holds a
+migration it does not know. The web service's `/api/health` then returns 503 and scheduled jobs (event
+email, reminders, cleanup) stay off, so on Railway the older deployment fails its health check.
+
+The media worker has no such guard. Rolled back past a migration, it logs the failed migration check
+but still passes its health check and keeps processing jobs, with old code on the newer database.
+Nothing stops it for you, so do not roll it back past a migration either.
+
+Before rolling back either service, check whether any release since the target changed
+`lib/platform/migrations.server.ts`:
+
+```bash
+git diff --stat <target-commit> <live-commit> -- lib/platform/migrations.server.ts
+```
+
+If it did, fix forward: revert the faulty code, keep the migration, and release that. Do not edit
+`schema_migrations` by hand to get an older release to start.
+
 ## Credentials
 
 Every secret the production web service, media worker and email-event relay Worker read is listed
@@ -210,6 +228,8 @@ The web process runs the Postgres-leased daily maintenance job after database mi
 4. Apply the exact DNS verification and routing records returned by the host.
 5. Verify TLS and canonical redirects.
 6. Keep the previous deployment untouched during the observation window.
-7. Roll back by restoring the old DNS records if a critical flow fails.
+7. Roll back by restoring the old DNS records if a critical flow fails. If both hosts use the
+   same database, first check that the old release knows
+   [every applied migration](#safe-railway-release).
 
 Do not delete the previous project or rotate shared credentials until the new deployment is stable.
