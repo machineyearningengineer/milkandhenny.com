@@ -350,6 +350,31 @@
       status.textContent = "Sound unavailable. Try again later.";
     }
   };
+  title.addEventListener("keydown", (e) => {
+    if (e.key === "Enter" && !e.isComposing) {
+      e.preventDefault();
+      artist.focus();
+    }
+  });
+  // Mobile Safari can shrink only the visual viewport while the keyboard is up.
+  // Give the page room to scroll and keep both fields and the action above it.
+  function fitForm() {
+    const view = window.visualViewport;
+    if (!form.contains(document.activeElement)) {
+      document.body.style.removeProperty("--keyboard");
+      return;
+    }
+    const height = view?.height ?? innerHeight;
+    const edge = height + (view?.offsetTop ?? 0);
+    document.body.style.setProperty("--keyboard", Math.max(0, innerHeight - height) + "px");
+    const { top, bottom } = form.getBoundingClientRect();
+    const delta = Math.min(bottom - edge + 8, top - (view?.offsetTop ?? 0) - 8);
+    if (delta > 1) window.scrollBy(0, delta);
+  }
+  form.addEventListener("focusin", fitForm);
+  form.addEventListener("focusout", () => requestAnimationFrame(fitForm));
+  window.visualViewport?.addEventListener("resize", fitForm);
+  new ResizeObserver(fitForm).observe(form);
   function ready() {
     const ok = Boolean(title.value.trim() && artist.value.trim());
     $("#reveal").classList.toggle("ready", ok);

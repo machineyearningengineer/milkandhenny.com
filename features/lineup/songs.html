@@ -264,14 +264,15 @@
       border: 1px solid var(--b);
       font: 500 16px Geist;
       border-radius: 5px;
-      padding: 17px 11px 5px;
-      height: 50px;
+      padding: 21px 11px 5px;
+      line-height: 20px;
+      height: 52px;
     }
     .split label span {
       position: absolute;
       left: 12px;
       top: 7px;
-      font: 700 10px Mono;
+      font: 650 10px/12px Geist;
       pointer-events: none;
       transition:
         transform 0.18s ease,
@@ -280,8 +281,8 @@
     }
     input:placeholder-shown:not(:focus) + span {
       color: #3a0610b8;
-      transform: translateY(7px) scale(1.6);
-      font: 500 10px Geist;
+      transform: translateY(9px) scale(1.6);
+      font-weight: 500;
       text-transform: none;
     }
     #submit,
@@ -370,12 +371,10 @@
       left: 10px;
       right: 10px;
       padding: 0 15px 14px;
-      border: 2px solid;
-      border-radius: 12px;
-      background: var(--p);
-      box-shadow:
-        0 5px var(--b),
-        0 14px 38px #39061133;
+      border: 1px solid var(--b);
+      border-radius: 16px;
+      background: linear-gradient(110deg, #fff9e9, var(--p) 62%, #ffebbf);
+      box-shadow: 0 3px 9px #3906111a;
       overflow-wrap: anywhere;
       max-height: 94%;
       overflow: auto;
@@ -393,7 +392,7 @@
       align-items: center;
       gap: 8px;
       min-height: 40px;
-      border-bottom: 1px dashed #3a061080;
+      border-bottom: 1px dashed #3a061059;
       font: 700 11px Mono;
       text-transform: uppercase;
     }
@@ -408,9 +407,11 @@
     }
     .record {
       display: flex;
-      gap: 14px;
+      gap: 16px;
       align-items: center;
-      padding: 14px 0;
+      margin-left: -15px;
+      padding: 10px 0 12px;
+      overflow: hidden;
     }
     .record div {
       min-width: 0;
@@ -419,7 +420,10 @@
       display: grid;
       place-items: center;
       flex: none;
-      width: clamp(58px, 18cqi, 86px);
+      width: clamp(82px, 26cqi, 114px);
+      margin-left: -6cqi;
+      position: relative;
+      box-shadow: 2px 2px 4px #3a061029;
       aspect-ratio: 1;
       border-radius: 50%;
       background:
@@ -432,35 +436,65 @@
           #fff4da44 59%,
           transparent 69%
         ),
-        repeating-radial-gradient(#3a0610 0 2px, #5c2027 2px 3px);
+        radial-gradient(circle, transparent 46%, #3a0610 47% 49%, transparent 50% 62%, #3a0610 63%),
+        repeating-radial-gradient(#370410 0 1.5px, #612733 1.5px 2px);
       animation: spin 1.5s cubic-bezier(0.2, 0.65, 0.12, 1);
     }
     .vinyl:before {
-      content: "✳";
+      content: "";
       display: grid;
       place-items: center;
       width: 44%;
       aspect-ratio: 1;
       border-radius: 50%;
-      background: var(--g);
-      font-size: 21px;
+      background: radial-gradient(
+        circle,
+        var(--p) 0 6%,
+        var(--b) 7% 10%,
+        var(--g) 11% 52%,
+        var(--b) 53% 55%,
+        var(--g) 56% 100%
+      );
+      box-shadow: 0 0 0 3px var(--b);
+    }
+    .vinyl:after {
+      content: "✳";
+      position: absolute;
+      top: 34%;
+      font: 800 clamp(8px, 2.45cqi, 11px)/1 Geist;
+    }
+    .record div {
+      animation: credit-in 0.34s 0.08s ease-out backwards;
+    }
+    @keyframes credit-in {
+      from {
+        opacity: 0;
+        translate: 8px 0;
+      }
+    }
+    #track {
+      text-wrap: balance;
+    }
+    #detail .pick {
+      border-radius: 9px;
+      min-height: 44px;
     }
     #detail strong {
       display: block;
-      font: 900 clamp(23px, 7.5cqi, 38px)/1.02 Geist;
+      font: 900 clamp(25px, 8.4cqi, 39px)/1.02 Geist;
       letter-spacing: -0.055em;
     }
     #detail p {
       margin-top: 4px;
-      font: italic 18px/1.08 Georgia;
+      font: italic clamp(16px, 4.8cqi, 20px)/1.16 Georgia;
     }
     .pick {
       width: 100%;
     }
     #detail.chosen .pick {
       color: var(--b);
-      background: transparent;
-      border: 1px solid;
+      background: #3a06100c;
+      border: 1px solid #3a061066;
       font-size: 14px;
       padding: 11px;
     }
@@ -472,6 +506,7 @@
       background: #c5c121;
       color: #3a0610;
       min-height: 100dvh;
+      padding-bottom: var(--keyboard, 0px);
       display: grid;
       align-items: center;
     }
@@ -700,13 +735,23 @@
           <div id="matches" hidden></div>
           <div class="split">
             <label
-              ><input id="title" placeholder=" " autocomplete="off" maxlength="100" required /><span
-                >Song title</span
-              ></label
+              ><input
+                id="title"
+                enterkeyhint="next"
+                autocapitalize="words"
+                spellcheck="false"
+                placeholder=" "
+                autocomplete="off"
+                maxlength="100"
+                required
+              /><span>Song title</span></label
             >
             <label
               ><input
                 id="artist"
+                enterkeyhint="done"
+                autocapitalize="words"
+                spellcheck="false"
                 placeholder=" "
                 autocomplete="off"
                 maxlength="120"

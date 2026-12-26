@@ -96,3 +96,34 @@ test("touch ripples settle without voting, opening the sleeve or starting sound"
   await page.keyboard.press("Escape");
   await expect(page.getByRole("dialog")).toBeHidden();
 });
+
+test("mobile labels lift clear of text and the action stays above the keyboard", async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 320, height: 640 });
+  await page.goto("/songs");
+  const title = page.getByLabel("Song title"),
+    artist = page.getByLabel("Artist", { exact: true });
+  await title.focus();
+  await page.setViewportSize({ width: 320, height: 280 });
+  await title.fill("Something to dance to");
+  await title.press("Enter");
+  await expect(artist).toBeFocused();
+  await artist.fill("Somebody");
+  await expect(page.locator("#reveal")).toHaveCSS("opacity", "1");
+  await expect(page.locator("#submit")).toBeInViewport({ ratio: 1 });
+  for (const input of [title, artist]) {
+    await expect(input).toBeInViewport({ ratio: 1 });
+    await expect
+      .poll(() =>
+        input.evaluate((el) => {
+          const field = el.getBoundingClientRect();
+          return (
+            el.nextElementSibling!.getBoundingClientRect().bottom <=
+            field.top + parseFloat(getComputedStyle(el).paddingTop)
+          );
+        }),
+      )
+      .toBe(true);
+  }
+});
