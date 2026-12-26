@@ -270,8 +270,19 @@ function PartyPlayerGame({ credentials }: { credentials: PartyPlayerCredentials 
   }, [queueKey]);
   const enqueue = useCallback(
     (action: PartyPlayerAction) => {
+      const waiting = queued();
+      if (
+        action.type === "draft.update" &&
+        waiting.some(
+          (candidate) =>
+            candidate.type === "draft.update" &&
+            candidate.roundId === action.roundId &&
+            candidate.draftRevision > action.draftRevision,
+        )
+      )
+        return;
       const next = [
-        ...queued().filter(
+        ...waiting.filter(
           (candidate) =>
             candidate.actionId !== action.actionId &&
             !(
@@ -310,7 +321,8 @@ function PartyPlayerGame({ credentials }: { credentials: PartyPlayerCredentials 
           live.setMessage(result.error ?? "That action is no longer available.");
           return false;
         }
-        const remaining = queued().filter(
+        const waiting = queued();
+        const remaining = waiting.filter(
           (candidate) =>
             candidate.actionId !== action.actionId &&
             !(
@@ -322,6 +334,12 @@ function PartyPlayerGame({ credentials }: { credentials: PartyPlayerCredentials 
         );
         if (remaining.length) writeExpiringLocalValue(queueKey, remaining, credentials.expiresAt);
         else localStorage.removeItem(queueKey);
+        // A draft goes out while someone types. It only clears the message about an earlier failed
+        // send, and nobody else sees it, so it must not make every phone read the room again.
+        if (action.type === "draft.update") {
+          if (waiting.length) live.setMessage(null);
+          return true;
+        }
         live.notify();
         live.setMessage(null);
         if (isHost) await live.refresh();
@@ -345,6 +363,12 @@ function PartyPlayerGame({ credentials }: { credentials: PartyPlayerCredentials 
       queued,
     ],
   );
+
+  // Held in a ref for the same reason as `flushRef` below.
+  const sendRef = useRef(send);
+  sendRef.current = send;
+  const sentDraft = useRef({ roundId: "", revision: 0, at: 0 });
+  const [lockFailedIn, setLockFailedIn] = useState("");
 
   const flush = useCallback(async () => {
     if (flushingActions.current) return;
@@ -461,27 +485,55 @@ function PartyPlayerGame({ credentials }: { credentials: PartyPlayerCredentials 
     }
   }, [credentials.roomId, player, round]);
 
+  const roundId = round?.roundId;
+  const answerLocksAt = round?.answerLocksAt ?? 0;
+  const savedRevision = player?.draftRevision ?? 0;
   useEffect(() => {
-    if (!round || snapshot?.phase !== "answer" || player?.locked) return;
-    const key = partyBrowserKeys.draft(credentials.roomId, round.roundId);
-    writeExpiringLocalValue(key, { draft, revision: draftRevision.current }, credentials.expiresAt);
-    const action: PartyPlayerAction = {
-      actionId: `${credentials.playerId}:${round.roundId}:draft:${draftRevision.current}`,
-      type: "draft.update",
-      roundId: round.roundId,
-      draft,
-      draftRevision: draftRevision.current,
+    if (!roundId || snapshot?.phase !== "answer" || player?.locked) return;
+    const revision = draftRevision.current;
+    const key = partyBrowserKeys.draft(credentials.roomId, roundId);
+    writeExpiringLocalValue(key, { draft, revision }, credentials.expiresAt);
+    const unsent = () =>
+      revision > savedRevision &&
+      (sentDraft.current.roundId !== roundId || revision > sentDraft.current.revision);
+    if (!unsent()) return;
+    // At most one send a second while typing, with the last letters sent before answers lock.
+    const now = Date.now();
+    const nextSend = sentDraft.current.at + DRAFT_INTERVAL_MS - now;
+    const lastChance = answerLocksAt - DRAFT_LOCK_MARGIN_MS - (now + live.clockOffset);
+    const sendDraft = () => {
+      if (!unsent()) return;
+      sentDraft.current = { roundId, revision, at: Date.now() };
+      void sendRef.current({
+        actionId: crypto.randomUUID(),
+        type: "draft.update",
+        roundId,
+        draft,
+        draftRevision: revision,
+      });
     };
-    const timer = window.setTimeout(() => void send(action), 140);
-    return () => window.clearTimeout(timer);
+    const timer = window.setTimeout(
+      sendDraft,
+      Math.max(0, Math.min(Math.max(DRAFT_DELAY_MS, nextSend), lastChance)),
+    );
+    // Phones pause timers once the page is hidden.
+    const sendIfHidden = () => {
+      if (document.hidden) sendDraft();
+    };
+    document.addEventListener("visibilitychange", sendIfHidden);
+    return () => {
+      window.clearTimeout(timer);
+      document.removeEventListener("visibilitychange", sendIfHidden);
+    };
   }, [
+    answerLocksAt,
     credentials.expiresAt,
-    credentials.playerId,
     credentials.roomId,
     draft,
+    live.clockOffset,
     player?.locked,
-    round,
-    send,
+    roundId,
+    savedRevision,
     snapshot?.phase,
   ]);
 
@@ -511,39 +563,49 @@ function PartyPlayerGame({ credentials }: { credentials: PartyPlayerCredentials 
   }, [canType, haptics]);
   const lock = useCallback(async () => {
     if (!round || !canType) return;
-    const update: PartyPlayerAction = {
-      actionId: `${credentials.playerId}:${round.roundId}:draft:${draftRevision.current}`,
-      type: "draft.update",
-      roundId: round.roundId,
-      draft,
-      draftRevision: draftRevision.current,
-    };
-    await send(update);
-    const accepted = await send({
-      actionId: crypto.randomUUID(),
-      type: "answer.lock",
-      roundId: round.roundId,
-    });
+    const revision = draftRevision.current;
+    sentDraft.current = { roundId: round.roundId, revision, at: Date.now() };
+    setLockFailedIn("");
+    // No letters are taken after a lock, so it waits for them and is never saved to send later.
+    const accepted =
+      (await send({
+        actionId: crypto.randomUUID(),
+        type: "draft.update",
+        roundId: round.roundId,
+        draft,
+        draftRevision: revision,
+      })) &&
+      (await send(
+        { actionId: crypto.randomUUID(), type: "answer.lock", roundId: round.roundId },
+        false,
+      ));
     if (accepted) void haptics.trigger("success");
-  }, [canType, credentials.playerId, draft, haptics, round, send]);
+    else setLockFailedIn(round.roundId);
+  }, [canType, draft, haptics, round, send]);
 
   useEffect(() => {
     const handleKey = (event: KeyboardEvent) => {
-      if (endConfirmationOpen || sentenceClueConfirmationOpen) return;
+      if (!canType || endConfirmationOpen || sentenceClueConfirmationOpen) return;
+      if (event.ctrlKey || event.metaKey || event.altKey) return;
+      const target = event.target instanceof HTMLElement ? event.target : null;
+      if (target?.closest("input, textarea, select, [contenteditable], [role='dialog']")) return;
+      const control = target?.closest<HTMLElement>("button, a");
       if (/^[a-z]$/i.test(event.key)) {
         event.preventDefault();
+        // Typing moves on from the last button used, so Enter locks the answer again.
+        control?.blur();
         addLetter(event.key.toLocaleUpperCase());
       } else if (event.key === "Backspace") {
         event.preventDefault();
         backspace();
-      } else if (event.key === "Enter") {
+      } else if (event.key === "Enter" && !control) {
         event.preventDefault();
         void lock();
       }
     };
     window.addEventListener("keydown", handleKey);
     return () => window.removeEventListener("keydown", handleKey);
-  }, [addLetter, backspace, endConfirmationOpen, lock, sentenceClueConfirmationOpen]);
+  }, [addLetter, backspace, canType, endConfirmationOpen, lock, sentenceClueConfirmationOpen]);
 
   const sendClueRequest = async (clue: PartyClueKind) => {
     if (!round) return;
@@ -1046,7 +1108,9 @@ function PartyPlayerGame({ credentials }: { credentials: PartyPlayerCredentials 
           aria-live="polite"
           className="party-live-message mt-3 min-h-5 font-mono text-xs text-amber-200"
         >
-          {live.message}
+          {canType && lockFailedIn === round?.roundId
+            ? "Not locked in yet. Tap “lock it in” again."
+            : live.message}
         </p>
       </main>
       {endConfirmationOpen ? (
@@ -1113,6 +1177,12 @@ function PartyPlayerGame({ credentials }: { credentials: PartyPlayerCredentials 
   );
 }
 
+/** Long enough for a restored draft to be on screen before it is sent. */
+const DRAFT_DELAY_MS = 140;
+const DRAFT_INTERVAL_MS = 1_000;
+/** The last send leaves this long before answers lock, so it arrives in time. */
+const DRAFT_LOCK_MARGIN_MS = 750;
+
 const KEY_ROWS = ["QWERTYUIOP", "ASDFGHJKL", "ZXCVBNM"];
 
 function DraftDisplay({ draft }: { draft: string }) {
@@ -1152,6 +1222,11 @@ function PartyKeyboard({
     <div
       className="party-keyboard mt-6 grid select-none gap-2 touch-manipulation"
       aria-label="Spelling keyboard"
+      // Clicking a letter leaves no button focused, so Enter still locks the answer.
+      onMouseDown={(event) => {
+        event.preventDefault();
+        if (document.activeElement instanceof HTMLElement) document.activeElement.blur();
+      }}
     >
       {KEY_ROWS.map((row, rowIndex) => (
         <div
