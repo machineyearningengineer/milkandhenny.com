@@ -4800,6 +4800,13 @@
   .account-pull[data-pulled] .lamp-cord {
     max-height: 34px;
   }
+  /* Lower than the light beside it, so it reads as pulled. */
+  .account-pull[data-open] .lamp-cord {
+    max-height: 54px;
+  }
+  .account-pull[data-open][data-pulled] .lamp-cord {
+    max-height: 64px;
+  }
   .account-pull--photo {
     right: 128px;
   }
