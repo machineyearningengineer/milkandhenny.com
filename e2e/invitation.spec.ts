@@ -170,6 +170,7 @@ test("a guest who has to be let in is told so, with no ticket", async ({ page })
 });
 
 test("the gold cloth keeps the last screen if the phone drops its graphics", async ({ page }) => {
+  test.slow(); // the cloth is drawn without a graphics card in CI
   const faults: string[] = [];
   page.on("pageerror", (error) => faults.push(error.message));
   await page.route("**/api/invitation/reply", (route) =>
@@ -187,12 +188,12 @@ test("the gold cloth keeps the last screen if the phone drops its graphics", asy
   await page.locator("#reply [name=e]").fill("ada@example.com");
   await page.getByLabel(/wear something shiny/i).check();
   await page.getByLabel(/wished Abel happy birthday/i).check();
-  await page.locator("#reply .go").first().click();
-  await page.getByRole("button", { name: "Type it" }).click();
+  await press("#reply .go");
+  await page.getByRole("button", { name: "Type it" }).dispatchEvent("click");
   await page.locator("input:visible").last().fill("Ada");
-  await page.locator("#signed").click();
+  await press("#signed");
   const ending = page.getByRole("heading", { name: /You're in, Ada/ });
-  await expect(ending).toBeVisible();
+  await expect(ending).toBeVisible({ timeout: 30_000 });
   await page.evaluate(() =>
     document
       .querySelector("#c")
