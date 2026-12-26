@@ -1961,23 +1961,12 @@ body {
   }
 }
 
-.done .pair {
-  justify-content: center;
-}
-.done .pair > .go {
-  flex: 0 1 236px;
-  min-width: 0;
-  padding: 0 14px;
+.done .wa {
+  margin: 0 auto;
 }
 
-/* the address they gave, to check */
-.done .chk {
-  margin-top: -8px;
-  font-size: 15px;
-}
-.done:has(.chk) .tr {
-  height: 48cqh;
-}
-.done:has(.chk):has(.wa) .tr {
-  height: 41cqh;
+.done .links {
+  justify-content: center;
+  font-size: 16px;
+  color: #dccfb9;
 }

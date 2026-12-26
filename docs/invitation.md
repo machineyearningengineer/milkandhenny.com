@@ -103,8 +103,11 @@ with the site's normal transfer.
   Withdrawal releases the spot and voids any issued ticket. A new RSVP needs fresh approval
   when approval is enabled.
 - A second reply from the same email sends the first ticket again. The page never shows that ticket.
-- Somebody waiting sees the address they gave on the last screen, with **Fix it** beside it. That works only in the
-  browser that just answered, and until they're let in or turned down.
+- The last screen has one big button, the WhatsApp, and small links under it. **Something wrong? Fix it** opens one
+  box: anybody can sign again, and somebody still waiting can correct their email. It works for the browser that just
+  answered. The email correction stops once they're let in or turned down.
+- **Make a clip** shows when somebody comes back from their ticket email. Presents are offered in the ticket email
+  and the week-before email, at `/present`.
 - "I have wished Abel happy birthday" is a joke rule, checked on the page only and not stored. Forget it and the
   button says it for you, then ticks it.
 - **Invite me to the next one too** is marketing consent. It's asked on the last screen, works only in the browser

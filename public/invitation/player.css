@@ -171,35 +171,11 @@ button {
   letter-spacing: -0.06em;
   pointer-events: none;
 }
-/* the WhatsApp link shares the row below; while they wait it stands there alone */
-.wa.aft {
-  color: inherit;
-  font-size: 15px;
-  min-height: 44px;
-  text-decoration: underline;
-  text-underline-offset: 4px;
-  text-decoration-thickness: 1px;
-}
-.after:has(.wa) button span,
-.after .wa i {
-  display: none;
-}
-.after .wa span {
-  display: inline;
-}
-@media (max-width: 359px) {
-  .after.pl:has(.wa) {
-    gap: 0 12px;
-  }
-  .after.pl:has(.wa) > * {
-    font-size: 13px;
-  }
-}
 .wa.solo {
   position: absolute;
   z-index: 2;
   left: 50%;
-  bottom: calc(14px + var(--sb));
+  bottom: calc(60px + var(--sb));
   transform: translateX(-50%);
   height: 52px;
   padding: 0 22px;
@@ -620,23 +596,17 @@ button {
 }
 
 /* the address they gave, to check */
-.chk.pl {
+.links {
   position: absolute;
   z-index: 2;
   left: 16px;
   right: 16px;
-  bottom: calc(16px + var(--sb));
-  margin: 0;
-  text-align: center;
-  font-size: 15px;
-  line-height: 1.45;
+  bottom: calc(10px + var(--sb));
+  justify-content: center;
   letter-spacing: -0.03em;
 }
 /* the +1 card needs the room */
-.bringing .chk.pl,
+.bringing :is(.wa, .links),
 .bringing > a[href*="manage=1"] {
   display: none !important;
-}
-.chk.pl.up {
-  bottom: calc(76px + var(--sb));
 }

@@ -114,29 +114,34 @@ const live = (() => {
   let answer =
     managed && !managed.entry.ticket ? { waiting: true, whatsapp: config.guest.whatsapp } : null;
   if (answer) document.documentElement.classList.add("on-hold");
-  let group = null;
-  /* Until Abel says yes there's no ticket to bring someone on, film or thank anyone for. */
+  let group = null,
+    links = null;
+  const next = document.createElement("span");
+  next.setAttribute("role", "status");
+  /* The clip and the present are for people coming back from their email, not for the moment they answer. */
   const style = document.createElement("style");
-  style.textContent = ".on-hold :is(.after,.clip,.give){display:none!important}";
+  style.textContent = ".links :is(.after,.lk){display:contents!important}.on-hold :is(.after,.lk){display:none!important}";
   /* Only the homepage offers a way past: anyone sent the link came for the party. */
   if (!config.site)
     style.textContent += '.skip.mono,.site,#skip,#site,[data-go="site"]{display:none!important}';
   style.textContent +=
-    ".pair{display:flex;gap:10px}.pair>*{white-space:nowrap}.pair>[hidden]{display:none}" +
-    ".wa{display:flex;align-items:center;justify-content:center;text-decoration:none;pointer-events:auto}" +
-    ".wa i{font-style:inherit}.pair>:not([hidden])+.wa i{display:none}";
-  style.textContent +=
-    ".chk{pointer-events:auto;overflow-wrap:anywhere;text-wrap:balance}#done .chk,#in .chk{font-size:15px}" +
-    ".chk button{display:inline;width:auto;height:auto;min-height:0;margin:-14px -8px;padding:14px 8px;border:0;background:none;color:inherit;font:inherit;letter-spacing:inherit;white-space:nowrap;cursor:pointer;text-decoration:underline;text-underline-offset:4px;text-decoration-thickness:1px}";
+    ".wa{display:flex;align-items:center;justify-content:center;text-decoration:none;white-space:nowrap;pointer-events:auto}" +
+    ".links{display:flex;flex-wrap:wrap;gap:0 22px;font-size:15px;pointer-events:auto}.links>*{white-space:nowrap}.links [hidden]{display:none!important}" +
+    ".links>span{min-height:44px;display:flex;align-items:center;flex-wrap:wrap;white-space:normal}" +
+    ".links button{display:block;text-transform:inherit;width:auto!important;height:auto!important;min-width:0;min-height:44px!important;margin:0!important;padding:0!important;border:0;background:none;color:inherit;font:inherit!important;letter-spacing:inherit!important;cursor:pointer;text-decoration:underline;text-underline-offset:4px;text-decoration-thickness:1px}";
   document.head.append(style);
 
   function editor() {
     const guest = managed?.entry;
+    // Someone still waiting can correct their own address without an inbox round trip.
+    const check = !guest && answer?.check?.fix ? answer.check : null;
     const open = box(
-      guest ? "Manage my RSVP" : "Redo signature",
+      guest ? "Manage my RSVP" : "Fix my RSVP",
       `
       <style>
-        h2:focus{outline:none}h2{font:600 23px/1.15 system-ui;margin:0 0 16px}label,summary,a,.help{font-size:14px}
+        h2:focus{outline:none}h2{font:inherit;font-weight:700;font-size:21px;line-height:1.15;letter-spacing:-.05em;margin:0 40px 18px 0}
+        #close{position:absolute;top:12px;right:10px;width:44px;height:44px;min-height:0;margin:0;border:0;background:none;color:inherit;font-size:28px;line-height:1}form{position:relative;margin:-26px -24px -24px;padding:26px 24px 20px}
+        #save{background:#fff;color:#120d0a;font-weight:700;margin-top:18px}.row{display:flex;justify-content:space-between;margin:18px 0 6px;font-size:14px}.hint{color:#e0d4c9}canvas{display:block;cursor:crosshair}canvas:focus-visible{outline:2px solid #e8b64c;outline-offset:3px}.foot{margin:14px 0 0;font-size:14px;color:#e0d4c9}label,summary,a,.help{font-size:14px}
         label{margin:10px 0 4px}input,select{height:44px}a{color:inherit;display:inline-flex;align-items:center;min-height:44px}
         select{display:block;width:100%;font:inherit;color:inherit;background:#120d0a}
         summary{cursor:pointer;padding:12px 0;text-decoration:underline;text-underline-offset:4px}
@@ -145,7 +150,8 @@ const live = (() => {
         .help{margin:8px 0;color:#e0d4c9}.said:empty{display:none}button:disabled{opacity:.5}
       </style>
       <form>
-      <h2 tabindex="-1" autofocus>${guest ? "My RSVP" : "Redo signature"}</h2>
+      <button type="button" id="close" aria-label="Close">×</button>
+      <h2 tabindex="-1" autofocus>${guest ? "My RSVP" : "What needs fixing?"}</h2>
       ${
         guest
           ? `<div id="links"></div><label for="name">Full name</label><input id="name" required maxlength="120" autocomplete="name">
@@ -156,15 +162,15 @@ const live = (() => {
       <p class="help">Only add your own address. It will also let you sign in to your Milk &amp; Henny account. Save other changes first.</p>
       <label for="newemail">New email</label><input id="newemail" type="text" inputmode="email" autocomplete="off">
       <button id="verify" type="button">Send verification link</button><p class="help" role="status" id="sent"></p><a href="/access?returnTo=${encodeURIComponent(managePath)}">Verify your current email again</a></details>`
-          : ""
+          : check
+            ? `<label for="address">Your email</label><input id="address" type="email" inputmode="email" autocomplete="email" autocapitalize="none" spellcheck="false">`
+            : ""
       }
-      <details id="signature" ${guest ? "" : "open"}><summary>Redo signature</summary>
-      <canvas width="840" height="336" aria-label="Draw your signature or type below"></canvas>
-      <button type="button" class="minor" id="clear">Start again</button>
-      <label for="typed">Or type your signature</label><input id="typed" maxlength="40" autocomplete="off"></details>
+      <div class="row"><span id="sign">Signature</span><span class="hint">Tap to change it</span></div>
+      <canvas width="840" height="336" tabindex="0" role="textbox" aria-labelledby="sign" aria-description="Draw your signature, or type it"></canvas>
       <p class="said" role="alert"></p>
-      <button id="save">Save changes</button><button type="button" id="close">Cancel</button>
-      ${guest ? `<details><summary>Withdraw RSVP</summary><p class="help">${guest.ticket ? "Your ticket will stop working and your spot will be released." : "You’ll lose your place in the queue."} This can’t be undone.</p><button type="button" id="withdraw">Yes, withdraw my RSVP</button></details>` : `<a href="${managePath}">Edit my details</a>`}
+      <button id="save">Save changes</button>
+      ${guest ? `<details><summary>Withdraw RSVP</summary><p class="help">${guest.ticket ? "Your ticket will stop working and your spot will be released." : "You’ll lose your place in the queue."} This can’t be undone.</p><button type="button" id="withdraw">Yes, withdraw my RSVP</button></details>` : `<p class="foot">${check ? "Name or number" : "Name or email"} wrong? <a href="${managePath}">Change it here</a></p>`}
       </form>`,
     );
     if (!open) return;
@@ -177,23 +183,37 @@ const live = (() => {
     const one = (selector) => open.find(selector)[0];
     const form = one("form"),
       problem = one(".said"),
-      pad = one("canvas"),
-      typed = one("#typed");
+      pad = one("canvas");
     const ctx = pad.getContext("2d");
     ctx.lineWidth = 8;
-    ctx.lineCap = "round";
+    ctx.lineCap = ctx.lineJoin = "round";
+    ctx.textAlign = "center";
+    ctx.textBaseline = "middle";
+    ctx.fillStyle = ctx.strokeStyle = "#120d0a";
     let strokes = [],
-      active = null;
-    function clear() {
-      strokes = [];
-      active = null;
-      ctx.clearRect(0, 0, pad.width, pad.height);
+      typed = "",
+      active = null,
+      lifted = 0;
+    const fresh = () => !strokes.length && !typed;
+    /* What they signed with last time, until they touch it. */
+    function show(signature) {
+      ctx.clearRect(0, 0, 840, 336);
+      if (signature?.typed) {
+        ctx.font = "italic 130px LoraX,Georgia,serif";
+        ctx.fillText(signature.typed, 420, 176, 760);
+      } else if (signature?.strokes) {
+        const aspect = signature.aspect || 2.5,
+          w = Math.min(840, 336 * aspect),
+          h = w / aspect;
+        for (const stroke of signature.strokes) {
+          ctx.beginPath();
+          for (const [x, y] of stroke)
+            ctx.lineTo((840 - w) / 2 + x * w, (336 - h) / 2 + y * h);
+          ctx.stroke();
+        }
+      }
     }
-    one("#clear").onclick = () => {
-      clear();
-      typed.value = "";
-    };
-    typed.oninput = clear;
+    show(guest ? config.guest?.signature : answer?.signature);
     function draw(e) {
       if (active !== e.pointerId) return;
       const r = pad.getBoundingClientRect(),
@@ -209,7 +229,12 @@ const live = (() => {
     }
     pad.onpointerdown = (e) => {
       if (active !== null || strokes.length >= 120) return;
-      typed.value = "";
+      // The first touch wipes the old one. So does coming back to it after a pause; a quick return is the dot on an i.
+      if (fresh() || typed || performance.now() - lifted > 1500) {
+        strokes = [];
+        typed = "";
+        show();
+      }
       active = e.pointerId;
       pad.setPointerCapture(active);
       strokes.push([]);
@@ -218,16 +243,32 @@ const live = (() => {
     pad.onpointermove = draw;
     pad.onlostpointercapture = () => {
       active = null;
+      lifted = performance.now();
+      // A tap on its own only clears the box.
+      if (strokes.length === 1 && strokes[0].length < 3) {
+        strokes = [];
+        show();
+      }
+    };
+    // Anyone who can't draw can type into the same box.
+    pad.onkeydown = (e) => {
+      if (e.ctrlKey || e.metaKey || e.altKey) return;
+      if (e.key === "Backspace") typed = typed.slice(0, -1);
+      else if (e.key.length === 1) typed = (typed + e.key).slice(0, 40);
+      else return;
+      e.preventDefault();
+      strokes = [];
+      show({ typed });
     };
     one("#close").onclick = () => open.dialog.close();
     let busy = false;
-    async function submit(data) {
+    async function submit(data, path = "manage") {
       if (busy) return;
       busy = true;
       problem.textContent = "";
       for (const b of form.querySelectorAll("button")) b.disabled = true;
       try {
-        return await post("manage", data);
+        return await post(path, data);
       } catch (e) {
         problem.textContent = e.message;
         problem.scrollIntoView({ block: "nearest" });
@@ -239,6 +280,7 @@ const live = (() => {
     open.dialog.addEventListener("cancel", (e) => {
       if (busy) e.preventDefault();
     });
+    if (check) one("#address").value = check.email;
     if (guest) {
       for (const field of ["name", "phone", "instagram"])
         one("#" + field).value = guest[field] || "";
@@ -276,21 +318,36 @@ const live = (() => {
     }
     form.onsubmit = async (e) => {
       e.preventDefault();
-      const signature = typed.value.trim()
-        ? { typed: typed.value.trim() }
+      const signature = typed.trim()
+        ? { typed: typed.trim() }
         : strokes.length
           ? tidy({ aspect: 2.5, strokes })
           : undefined;
       if (!guest) {
-        const result = await submit({
-          action: "redo",
-          fix: answer.check?.fix || answer.redo,
-          signature,
-        });
-        if (result) {
-          live.redraw(result.signature);
-          open.dialog.close();
+        const email = check && one("#address").value.trim();
+        const moved = check && email !== check.email;
+        if (check && !moved && !signature) {
+          problem.textContent = "Change your email or signature first.";
+          return;
         }
+        if (moved) {
+          const fixed = await submit({ fix: check.fix, email }, "fix-email");
+          if (!fixed) return;
+          check.email = fixed.email;
+          check.fix = fixed.fix;
+          answer.emailed = fixed.emailed;
+          one("#address").value = fixed.email;
+        }
+        if (signature || !moved) {
+          const result = await submit({ action: "redo", fix: check?.fix || answer.redo, signature });
+          if (!result) return;
+          answer.signature = result.signature;
+          live.redraw(result.signature);
+        }
+        if (!moved) return open.dialog.close();
+        form.innerHTML = `<p role="status" tabindex="-1">Fixed. ${answer.emailed ? "I've emailed you again." : "Your email's running late, but I've got you down."}</p><button type="button">Close</button>`;
+        form.querySelector("button").onclick = () => open.dialog.close();
+        form.querySelector("p").focus();
         return;
       }
       const data = {
@@ -327,16 +384,13 @@ const live = (() => {
     manageLink.dataset.flat = "true";
     const light = ["cloth", "player"].includes(config.design);
     manageLink.style.cssText +=
-      ";top:calc(8px + env(safe-area-inset-top));background:transparent;color:" +
+      ";top:calc(40px + env(safe-area-inset-top));background:transparent;color:" +
       (light ? "#17120c" : "#fff") +
       ";font-weight:600";
-    if (config.design !== "ring") {
-      manageLink.style.top = "calc(40px + env(safe-area-inset-top))";
-      if (light) {
-        manageLink.style.left = config.design === "cloth" ? "24px" : "20px";
-        manageLink.style.transform = "none";
-        manageLink.style.padding = "0";
-      }
+    if (light) {
+      manageLink.style.left = config.design === "cloth" ? "24px" : "20px";
+      manageLink.style.transform = "none";
+      manageLink.style.padding = "0";
     }
   };
   document.body.append(manageLink);
@@ -368,7 +422,7 @@ const live = (() => {
 
   return {
     guest: config.guest || null,
-    presents: config.presents,
+    presents: false, // the ticket email asks, at /present
     site: !!config.site,
     song: () => bytes.then((buffer) => buffer.slice(0)),
 
@@ -457,8 +511,9 @@ const live = (() => {
         shiny,
         signature: tidy(signature),
       });
+      answer.signature = signature;
       this.guest = { ticket: answer.ticket, plusOne: null };
-      document.documentElement.classList.toggle("on-hold", Boolean(answer.waiting));
+      document.documentElement.classList.add("on-hold");
       return answer;
     },
 
@@ -475,7 +530,9 @@ const live = (() => {
     },
     ticketLine(usual) {
       return {
-        waiting: "I'll let you know when I accept your RSVP.",
+        waiting:
+          "I'll let you know when I accept your RSVP." +
+          (answer?.emailed === false ? " Your email's running late." : ""),
         back: "Your ticket's in your email. Don't forget the shine.",
         late: "You're on the list. Your ticket email is running late.",
         again: "You were already on the list, so I've sent your ticket again.",
@@ -483,104 +540,66 @@ const live = (() => {
       }[this.standing()];
     },
 
-    /* Keep the screenshot free of email addresses. Only the dialog shows the address. */
-    checkEmail(line, look = "") {
-      manageLink.textContent =
-        answer?.check?.fix || answer?.redo ? "Redo signature" : "Edit my details";
+    /* The end of every invitation: one big button, the WhatsApp, with small links under it.
+       `plus` is the +1 button, or a marker where the design has its own. Safe to call again. */
+    ending(plus, look) {
+      manageLink.textContent = "Something wrong? Fix it";
       flatHeader();
       if (!manageLink.isConnected) document.body.append(manageLink);
-      const proof = () => answer?.check?.fix || answer?.redo;
-      if (!proof()) return null;
-      document.querySelector(".chk")?.remove(); // some of them draw the last screen more than once
-      const note = document.createElement("p");
-      note.className = `chk ${look}`;
-      note.setAttribute("role", "status");
-      const said = document.createElement("span");
-      const button = document.createElement("button");
-      button.type = "button";
-      button.textContent = "Check address";
-      const show = () => {
-        said.textContent = answer.emailed ? "Didn’t get an email? " : "Your email’s running late. ";
-        button.hidden = !answer.check.fix;
-      };
-      button.onclick = () => {
-        const open = box(
-          "Check your email address",
-          '<form novalidate><label for="e">Your email</label><input id="e" type="email" inputmode="email" autocomplete="email" autocapitalize="none" spellcheck="false" aria-describedby="s"><p class="said" id="s" role="alert"></p><button>Save and resend</button><button type="button">Close</button></form>',
-        );
-        if (!open) return;
-        const [form, input, problem, send, leave] = open.find("form,input,.said,button");
-        input.value = answer.check.email;
-        input.focus();
-        leave.onclick = () => open.dialog.close();
-        form.onsubmit = async (event) => {
-          event.preventDefault();
-          problem.textContent = "";
-          const fixed = await this.send(
-            send,
-            () => post("fix-email", { fix: answer.check.fix, email: input.value }),
-            (error) => (problem.textContent = error.message),
-          );
-          if (!fixed) return;
-          answer.check = { email: fixed.email, fix: fixed.fix };
-          answer.emailed = fixed.emailed;
-          show();
-          open.dialog.close();
-        };
-      };
-      // Asked once they're in, not on the form. A yes stays a yes if the screen is drawn again.
-      const next = document.createElement("span");
-      next.className = "next";
-      next.style.display = "block";
-      if (answer.check?.fix) {
-        show();
-        note.append(said, button);
-        next.style.marginTop = "10px"; // two links, so room for two thumbs
-      }
-      const yes = document.createElement("button");
-      yes.type = "button";
-      yes.textContent = "Invite me to the next one too";
-      const wanted = () => (next.textContent = "Done. You'll hear about the next one.");
-      yes.onclick = async () => {
-        const saved = await this.send(
-          yes,
-          () => post("next", { fix: proof() }),
-          (error) => {
-            next.querySelector("i")?.remove();
-            const problem = document.createElement("i");
-            problem.textContent = ` ${error.message}`;
-            next.append(problem);
-          },
-        );
-        if (!saved) return;
-        answer.next = true;
-        wanted();
-      };
-      if (answer.next) wanted();
-      else next.append(yes);
-      note.append(next);
-      line.insertAdjacentElement("afterend", note);
-      return note;
-    },
 
-    /* The way into the WhatsApp. It shares a row with `plus`, the +1 button, and has the row to itself
-       while there's no +1 to bring: waiting for a yes, or already brought. */
-    whatsapp(plus, look) {
       const url = (answer || this.guest || {}).whatsapp;
-      if (!url) return null;
-      if (!group) {
-        group = document.createElement("a");
-        group.target = "_blank";
-        group.rel = "noopener";
-        const pair = document.createElement("div");
-        pair.className = "pair";
-        plus.replaceWith(pair);
-        pair.append(plus, group);
+      if (!links) {
+        links = document.createElement("div");
+        links.className = "links";
+        plus.insertAdjacentElement("afterend", links);
+        if (url) {
+          group = document.createElement("a");
+          group.target = "_blank";
+          group.rel = "noopener";
+          group.textContent = "Join the WhatsApp";
+          links.before(group);
+          if (plus.matches("button")) {
+            plus.classList.remove(...look.split(" "));
+            links.append(plus);
+          }
+        }
+        links.append(next);
+        // The clip and the present wait until they come back from their email.
+        const later = document.querySelector(".after,.lk");
+        if (later) links.append(later);
       }
-      group.href = url;
-      group.className = `wa ${look}`;
-      group.setAttribute("aria-label", "Join the WhatsApp");
-      group.innerHTML = "<span><i>Join the </i>WhatsApp</span>";
+      if (group) {
+        group.href = url;
+        group.className = `wa ${look}`;
+      }
+
+      const proof = () => answer?.check?.fix || answer?.redo;
+      next.textContent = "";
+      next.hidden = !proof();
+      const done = () => (next.textContent = "Done. You'll hear about the next one.");
+      if (answer?.next) done();
+      else if (proof()) {
+        // Marketing consent, so it's asked once they're in and never assumed.
+        const yes = document.createElement("button");
+        yes.type = "button";
+        yes.textContent = "Invite me to the next one too";
+        yes.onclick = async () => {
+          const saved = await this.send(
+            yes,
+            () => post("next", { fix: proof() }),
+            (error) => {
+              next.querySelector("i")?.remove();
+              const problem = document.createElement("i");
+              problem.textContent = ` ${error.message}`;
+              next.append(problem);
+            },
+          );
+          if (!saved) return;
+          answer.next = true;
+          done();
+        };
+        next.append(yes);
+      }
       return group;
     },
 
