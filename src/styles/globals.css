@@ -4808,6 +4808,12 @@
     transform: translateY(0);
   }
 }
+/* Between whole documents, such as a guest's own page and their ticket, one fades into the other. */
+@media (prefers-reduced-motion: no-preference) {
+  @view-transition {
+    navigation: auto;
+  }
+}
 html:active-view-transition-type(account-pull)::view-transition-old(root) {
   animation: account-page-out 180ms ease both;
 }

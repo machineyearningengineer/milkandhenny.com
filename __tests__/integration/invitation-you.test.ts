@@ -35,6 +35,7 @@ import { forgetTakeover, partyStage } from "@/features/invitation/takeover.serve
 import { INVITATION_EVENT_SLUG as SLUG, shinyInvitation } from "@/features/invitation/types";
 import { rememberPhone } from "@/features/invitation/you.server";
 import { query } from "@/lib/platform/postgres.server";
+import { detailsStages } from "@/features/invitation/you-stages.server";
 
 const context = { origin: "http://localhost", signal: new AbortController().signal };
 const HOUR = 3_600_000;
@@ -154,12 +155,13 @@ describeWithDatabase("a guest's own page (postgres)", () => {
     await signInAs("ada@example.com");
     let html = await (await homepageTakeover(request("/")))!.text();
     expect(html).toContain(`href="/ticket/${ticket}"`);
-    expect(html).toContain("&amp;bring=1");
+    expect(html).toContain('href="#plus-one"');
+    expect(html).toContain('data-send="plus-one"');
     await invitePlusOne({ ticketId: ticket, name: "Kemi Ade", email: "kemi@example.com" }, context);
     html = await (await visit("/shiny-shokoto?manage=1")).text();
     expect(html).toContain("Your +1: Kemi");
     expect(html).toContain("hasn&#39;t RSVP&#39;d yet");
-    expect(html).not.toContain("&amp;bring=1");
+    expect(html).not.toContain("plus-one");
     await ticketFor("kemi@example.com", "Kemi Ade");
     html = await (await visit("/shiny-shokoto?manage=1")).text();
     expect(html).toContain("<em>in</em>");
@@ -221,6 +223,24 @@ describeWithDatabase("a guest's own page (postgres)", () => {
     expect(html).toContain("@example.com, and that one hasn&#39;t RSVP&#39;d.");
     expect(html).not.toContain("wrong@example.com");
     expect(html).toContain("Try another email");
+  });
+
+  it("offers a choice of email only to somebody with more than one, and can't be broken out of", () => {
+    const mine = {
+      id: "1",
+      name: `"><script>`,
+      email: "a@example.com",
+      phone: null,
+      instagram: null,
+      signature: { typed: `'"><script>` },
+      ticket: null,
+    };
+    const one = detailsStages(mine, ["a@example.com"]);
+    expect(one).not.toContain('type="radio"');
+    expect(one).not.toContain("<script>");
+    const two = detailsStages(mine, ["b@example.com", "a@example.com"]);
+    expect(two).toContain('value="a@example.com" checked');
+    expect(two).toContain('value="b@example.com">');
   });
 
   it("calls it tonight all day, in the party's own timezone, until it finishes", () => {

@@ -4,6 +4,8 @@ export type InvitationDesign = (typeof INVITATION_DESIGNS)[number];
 
 /** The event the invitation's words and drawings are about. */
 export const INVITATION_EVENT_SLUG = "shiny-shokoto";
+/** The dancing on its own, framed by a guest's own page. */
+export const DANCE_PATH = "/shiny-shokoto/dance";
 export const INVITATION_PATH = "/shiny-shokoto";
 export type RsvpEvent = { slug: string; path: string; title: string };
 export const shinyInvitation: RsvpEvent = {

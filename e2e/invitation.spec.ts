@@ -13,6 +13,7 @@ async function clear() {
   await pool.query("delete from invitation_notes where event_slug = $1", [SLUG]);
   await pool.query("delete from invitations where event_slug = $1", [SLUG]);
   await pool.query("delete from event_participants where event_slug = $1", [SLUG]);
+  await pool.query("delete from event_order_managers where event_slug = $1", [SLUG]);
   await pool.query("delete from tickets where event_slug = $1", [SLUG]);
   await pool.query("delete from events where slug = $1", [SLUG]);
 }
@@ -208,13 +209,6 @@ test("the gold cloth keeps the last screen if the phone drops its graphics", asy
 test("a returning guest verifies their inbox and edits an existing RSVP", async ({ page }) => {
   test.setTimeout(90_000);
   await page.setViewportSize({ width: 390, height: 844 });
-  // Keep the same flat film as answer() across the verification redirect and save reload.
-  await page.addInitScript(() => {
-    const url = new URL(location.href);
-    if (url.pathname !== "/shiny-shokoto") return;
-    url.searchParams.set("nogl", "");
-    history.replaceState(history.state, "", url);
-  });
   const email = "returning@example.com",
     challenge = randomUUID(),
     token = randomUUID();
@@ -239,29 +233,36 @@ test("a returning guest verifies their inbox and edits an existing RSVP", async 
   });
   await expect(page.getByRole("link", { name: "Join the WhatsApp" })).toBeVisible();
   await expect(page.getByRole("link", { name: /Message me/ })).toBeVisible();
+  // Everything opens in place: one way back, the phone's own button included, and nothing is reloaded.
+  await page.evaluate(() => (document.body.dataset.same = "page"));
   await page.getByRole("link", { name: "My details" }).click();
-  const editor = page.getByRole("dialog", { name: "Manage my RSVP" });
-  await expect(editor).toBeVisible({ timeout: 15000 });
-  await editor.getByLabel("Full name").fill("Alex Guest");
-  await editor.getByLabel("Signature").pressSequentially("Alex");
-  await editor.getByRole("button", { name: "Save changes" }).click();
+  await expect(page.getByRole("heading", { name: "Your details" })).toBeFocused();
+  await expect(page.getByRole("dialog")).toHaveCount(0);
+  await page.goBack();
+  await expect(page.getByRole("heading", { name: "I've got you down, Sam." })).toBeVisible();
+  await page.getByRole("link", { name: "My details" }).click();
+  await page.getByLabel("Full name").fill("");
+  await page.getByRole("button", { name: "Save" }).click();
+  await expect(page.getByRole("alert")).toHaveText("Check your name and signature.");
+  await page.getByLabel("Full name").fill("Alex Guest");
+  await page.getByLabel("Signature").pressSequentially("Alex");
+  await page.getByRole("button", { name: "Save" }).click();
   await expect(page.getByRole("heading", { name: "I've got you down, Alex." })).toBeVisible({
     timeout: 15000,
   });
   await expect(page.getByText("Saved.")).toBeVisible();
-  // The plain address is theirs now too, and changing nothing comes straight back.
-  await page.goto("/shiny-shokoto");
-  await page.getByRole("link", { name: "My details" }).click();
-  await editor.getByRole("button", { name: "Close" }).click();
-  // The invitation behind the box has the same heading, so look for what only their page has.
-  await expect(page.getByRole("link", { name: "My details" })).toBeVisible();
+  await expect(page.locator("body")).toHaveAttribute("data-same", "page");
   await page.goto("/my");
   await expect(page.getByText("Awaiting approval", { exact: true })).toBeVisible();
   await page.getByRole("link", { name: "Manage my RSVP for Shiny Shokoto" }).click();
-  await page.getByRole("link", { name: "My details" }).click();
-  await expect(editor.getByLabel("Full name")).toHaveValue("Alex Guest");
-  await editor.getByText("Withdraw RSVP", { exact: true }).click();
-  await editor.getByRole("button", { name: "Yes, withdraw my RSVP" }).click();
+  // The older address for the same thing.
+  await page.goto("/shiny-shokoto?manage=1&edit=1");
+  await expect(page.getByLabel("Full name")).toHaveValue("Alex Guest");
+  await page.getByRole("link", { name: "I can't make it" }).click();
+  await page.getByRole("link", { name: "Back" }).click();
+  await expect(page.getByLabel("Full name")).toBeVisible();
+  await page.getByRole("link", { name: "I can't make it" }).click();
+  await page.getByRole("button", { name: "Take me off the list" }).click();
   await expect(page.getByText("Your RSVP has been withdrawn.")).toBeVisible();
 });
 
@@ -285,6 +286,61 @@ test("the phone they answered on shows where they stand, and keeps the ticket be
   await expect(page).toHaveURL(/\/shiny-shokoto$/);
   await expect(page.getByRole("link", { name: "Already RSVP’d?" })).toBeVisible();
 });
+
+test("a signed-in guest opens their ticket and adds a +1 without leaving their page", async ({
+  page,
+  baseURL,
+}) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  const email = "stages.invitation@example.com",
+    challenge = randomUUID(),
+    token = randomUUID();
+  const hash = (s: string) => createHash("sha256").update(s).digest("hex");
+  const reply = await page.request.post("/api/invitation/reply", {
+    headers: { origin: baseURL! },
+    data: { design: "cloth", name: "Bisi Stone", email, shiny: true, signature: { typed: "Bisi" } },
+  });
+  expect(reply.ok()).toBe(true);
+  await pool.query(
+    `insert into event_person_login_challenges(id,email,email_hash,token_hash,code_hash,purpose,return_to,expires_at)
+     values ($1,$2,$3,$4,$5,'sign-in','/shiny-shokoto?manage=1',now()+interval '15 minutes')`,
+    [challenge, email, hash(email), hash(token), hash(challenge)],
+  );
+  await page.goto(`/access/verify#challenge=${challenge}&token=${token}`);
+  await page.getByRole("button", { name: "Open my RSVP" }).click();
+  await page.getByRole("link", { name: "Show my ticket" }).click();
+  await expect(page.getByRole("img", { name: "Your code for the door" })).toBeVisible();
+  await page.getByRole("link", { name: "Back" }).click();
+  await page.getByRole("link", { name: "Your +1: Add them" }).click();
+  await page.getByLabel("Their name").fill("Kemi Stone");
+  await page.getByLabel("Their email").fill("not an email");
+  await page.getByRole("button", { name: "Send their invite" }).click();
+  await expect(page.getByRole("alert")).toHaveText("That email doesn't look right.");
+  await page.getByLabel("Their email").fill("kemi.stages@example.com");
+  await page.getByRole("button", { name: "Send their invite" }).click();
+  await expect(page.getByText("I've emailed Kemi their own invite.")).toBeVisible();
+  await expect(page.getByText("Your +1: Kemi")).toBeVisible();
+  await expect(page.getByRole("link", { name: "Your +1: Add them" })).toHaveCount(0);
+});
+
+for (const design of INVITATION_DESIGNS) {
+  test(`the ${design} dancing runs on its own, and only our pages can frame it`, async ({
+    page,
+  }) => {
+    const faults: string[] = [];
+    page.on("pageerror", (error) => faults.push(error.message));
+    page.on("request", (request) => {
+      if (request.url().includes("/audio/")) faults.push(request.url());
+    });
+    // The size it is framed at. Without a graphics chip, a desktop's worth of it takes too long.
+    await page.setViewportSize({ width: 390, height: 280 });
+    const response = await page.goto(`/shiny-shokoto/dance?design=${design}`);
+    expect(response!.headers()["x-frame-options"]).toBe("SAMEORIGIN");
+    await page.waitForTimeout(700);
+    await expect(page.getByRole("button")).toHaveCount(0);
+    expect(faults).toEqual([]);
+  });
+}
 
 test("a code signs somebody in on its last character, and a passkey replaces it next time", async ({
   page,

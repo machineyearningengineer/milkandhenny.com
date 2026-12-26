@@ -20,6 +20,8 @@
       in: ["#3A0610", "#F7A7A0"],
       no: ["#F3E3C8", INK],
     };
+  // On a guest's own page the trousers are spun out of the words, in the page's own colours.
+  if (live.stage) LOOK.in = LOOK.ring;
   const rgb = (h) => [1, 3, 5].map((i) => parseInt(h.substr(i, 2), 16) / 255),
     MILK = rgb("#FFF6EA");
   document.documentElement.style.setProperty("--fg4", LOOK.in[1]);
@@ -1229,6 +1231,7 @@
     let drop = spare * (state === "ring" ? 0.52 : H < 700 ? 1 : 0.6);
     // a short, tall name stands above the trousers: keep it off "Fix it" when room is tight
     if (state === "in" && W < 900) drop = max(drop, min(spare, st.gS * 0.25));
+    if (live.stage) drop = 0.1 * s.h;
     const ty = mix(s.y, s.top + drop, e) - sc;
     st.cx = mix(st.cx, s.x, q);
     st.cy = mix(st.cy, ty, q);
@@ -1506,9 +1509,9 @@
       slot(); // the words decide how much room the trousers get
       sec.classList.remove("plus");
       $(".said").textContent = "";
-      setBody(true);
+      setBody(!live.stage);
       st.settle = true;
-      st.hoop = true;
+      st.hoop = !live.stage;
       st.step = 1;
       st.face = 0;
       st.dropped = !!calm;

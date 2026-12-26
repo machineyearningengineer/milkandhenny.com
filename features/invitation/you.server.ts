@@ -4,13 +4,11 @@ import { mapSearchQuery, mapSearchUrl } from "@/features/events/maps";
 import { ticketIcsPath } from "@/features/events/routes";
 import { getEvent } from "@/features/events/store.server";
 import { isPubliclyVisible, type EventRecord } from "@/features/events/types";
-import { buildTicketQrPayload } from "@/features/tickets/qr.server";
 import { isPaymentsConfigured } from "@/lib/platform/stripe.server";
 import { log } from "@/lib/platform/logger.server";
 import { query, queryOne } from "@/lib/platform/postgres.server";
 import { maskEmailRecipient } from "@/lib/platform/email-outbox.server";
 import { escapeEmailHtml as escapeHtml } from "@/lib/shared/email-design";
-import { qrArtSvg } from "@/lib/shared/qr-art";
 import you from "./pages/you.html?raw";
 import { LOOKS, SERIF } from "./email-frame.server";
 import { invitationDateLine } from "./email.server";
@@ -19,6 +17,7 @@ import { cookie, DESIGN_COOKIE, fill, html } from "./page.server";
 import { plusOnesLeft } from "./store.server";
 import { invitationIsOpen, partyStage } from "./takeover.server";
 import {
+  DANCE_PATH,
   firstName,
   INVITATION_EVENT_SLUG,
   INVITATION_PATH,
@@ -27,8 +26,10 @@ import {
   PRESENT_PATH,
   savedDesign,
   type InvitationDesign,
+  type InvitationSignature,
 } from "./types";
 import { messageHostUrl, whatsappGroupUrl } from "./whatsapp.server";
+import { detailsStages, doorCode, plusOneStage, ticketStage } from "./you-stages.server";
 
 /** The phone somebody answered on. See createReturnToken for how little it unlocks. */
 const PHONE_COOKIE = "mh-rsvp";
@@ -51,7 +52,9 @@ type You = {
   name: string;
   email: string;
   design: InvitationDesign;
+  phone: string | null;
   instagram: string | null;
+  signature: InvitationSignature;
   /** Null while they wait for a yes. */
   ticket: string | null;
   ticket_id: string | null;
@@ -60,13 +63,14 @@ type You = {
 
 /** Everyone who is waiting or in, with the people who have already walked through the door. */
 const YOU = `
-select r.id::text, t.holder_name as name, lower(t.email) as email, r.design, r.instagram,
+select r.id::text, t.holder_name as name, lower(t.email) as email, r.design, r.phone,
+       r.instagram, r.signature,
        coalesce(t.access_reference, t.id) as ticket, t.id as ticket_id,
        t.redeemed_at is not null as arrived
   from invitation_replies r join tickets t on t.id = r.ticket_id
  where r.event_slug = $1 and t.event_slug = $1 and t.status = 'valid' and t.kind = 'free'
 union all
-select id::text, name, email, design, instagram, null, null, false
+select id::text, name, email, design, phone, instagram, signature, null, null, false
   from invitation_requests where event_slug = $1 and status = 'waiting'`;
 
 async function guestsByEmail(emails: string[]): Promise<You[]> {
@@ -88,15 +92,18 @@ async function verifiedEmails(personId: string): Promise<string[]> {
   return rows.map((row) => row.email);
 }
 
-async function signedInGuests(request: Request): Promise<You[] | null> {
+async function signedInGuests(
+  request: Request,
+): Promise<{ guests: You[]; emails: string[] } | null> {
   const session = await getAttendeeSessionForRequest(request);
   if (!session?.personId || session.pendingMfa) return null;
-  return guestsByEmail(await verifiedEmails(session.personId));
+  const emails = await verifiedEmails(session.personId);
+  return { guests: await guestsByEmail(emails), emails };
 }
 
 export async function signedInGuest(request: Request, id: string | null): Promise<You | null> {
-  const guests = await signedInGuests(request);
-  return guests?.find((guest) => !id || guest.id === id) ?? null;
+  const mine = await signedInGuests(request);
+  return mine?.guests.find((guest) => !id || guest.id === id) ?? null;
 }
 
 async function guestOnThisPhone(request: Request): Promise<You | null> {
@@ -138,14 +145,12 @@ async function plusOnes(ticketId: string): Promise<PlusOne[]> {
   }));
 }
 
-/** A row under the button. Without a link it only says how something stands. */
+/** A row under the button. The whole row is the link; without one it only says how something stands. */
 function line(label: string, action: string, href?: string): string {
-  const away = href?.startsWith("https:") ? ' target="_blank" rel="noopener"' : "";
-  return `<li><span>${escapeHtml(label)}</span>${
-    href
-      ? `<a href="${escapeHtml(href)}"${away} aria-label="${escapeHtml(`${label}: ${action}`)}">${escapeHtml(action)}</a>`
-      : `<em>${escapeHtml(action)}</em>`
-  }</li>`;
+  const inside = `<span>${escapeHtml(label)}</span><em>${escapeHtml(action)}</em>`;
+  if (!href) return `<li>${inside}</li>`;
+  const away = href.startsWith("https:") ? ' target="_blank" rel="noopener"' : "";
+  return `<li><a href="${escapeHtml(href)}"${away} aria-label="${escapeHtml(`${label}: ${action}`)}">${inside}</a></li>`;
 }
 
 const main = (label: string, href: string) => {
@@ -176,15 +181,15 @@ export async function youDocument(request: Request): Promise<Response | null> {
       });
     const mine = await signedInGuests(request);
     const wanted = params.get("entry");
-    const signedIn = mine?.find((guest) => !wanted || guest.id === wanted) ?? null;
+    const signedIn = mine?.guests.find((guest) => !wanted || guest.id === wanted) ?? null;
     const guest = signedIn ?? (await guestOnThisPhone(request));
     if (!guest) return null;
     const event = await getEvent(INVITATION_EVENT_SLUG);
     if (!event || !isPubliclyVisible(event) || event.status === "cancelled") return null;
     const stage = partyStage(event);
     if (stage === "after" && !guest.ticket) return null;
-    const others = signedIn ? (mine ?? []).filter((other) => other !== guest) : [];
-    return html(await page(guest, event, stage, Boolean(signedIn), others), {
+    const others = signedIn ? (mine?.guests ?? []).filter((other) => other !== guest) : [];
+    return html(await page(guest, event, stage, signedIn && mine ? mine.emails : null, others), {
       "Referrer-Policy": "no-referrer",
     });
   } catch (error) {
@@ -201,9 +206,25 @@ type Parts = {
   action: string;
   lines: string[];
   picture: boolean;
-  details: string;
+  /** What opens in place, from `you-stages.server.ts`. */
+  stages?: string;
   foot: string;
 };
+
+/** Fetches the next page as a finger lands on its link, in browsers that can. They only read. */
+const AHEAD = `<script type="speculationrules">${JSON.stringify({
+  prefetch: [
+    {
+      where: {
+        and: [
+          { href_matches: ["/ticket/*", "/songs", "/my", "/present*", "/access?*"] },
+          { not: { selector_matches: "[download],[target=_blank]" } },
+        ],
+      },
+      eagerness: "moderate",
+    },
+  ],
+})}</script>`;
 
 function draw(design: InvitationDesign, parts: Parts): string {
   const look = LOOKS[design];
@@ -217,9 +238,10 @@ function draw(design: InvitationDesign, parts: Parts): string {
     action: parts.action,
     lines: parts.lines.join(""),
     picture: parts.picture
-      ? `<img src="/media/email/shiny-shokoto/${design}.jpg" alt="" width="1000" height="600">`
+      ? `<div class="picture" data-dance="${DANCE_PATH}?design=${design}&amp;v=${encodeURIComponent(__BUILD_ID__)}"><img src="/media/email/shiny-shokoto/${design}.jpg" alt="" width="1000" height="600"></div>`
       : "",
-    details: parts.details,
+    stages: parts.stages ?? "",
+    ahead: AHEAD,
     foot: parts.foot,
   });
 }
@@ -237,7 +259,6 @@ export async function noRsvpDocument(request: Request, personId: string): Promis
       action: main("Try another email", attendeeSignInHref(MANAGE_PATH)),
       lines: [line("Haven't RSVP'd yet?", "Do it now", INVITATION_PATH)],
       picture: true,
-      details: "",
       foot: `<a href="/my">My account</a>`,
     }),
     { "Referrer-Policy": "no-referrer" },
@@ -248,9 +269,11 @@ async function page(
   guest: You,
   event: EventRecord,
   stage: ReturnType<typeof partyStage>,
-  signedIn: boolean,
+  /** Every address they've proved is theirs, or null when only the phone is known. */
+  emails: string[] | null,
   others: You[],
 ): Promise<string> {
+  const signedIn = emails !== null;
   const design = savedDesign(guest.design);
   const name = firstName(guest.name);
   const signIn = attendeeSignInHref(MANAGE_PATH);
@@ -265,7 +288,11 @@ async function page(
     : guest.ticket
       ? `${INVITATION_PATH}?ticket=${encodeURIComponent(guest.ticket)}`
       : own("&play=1");
-  const replay = (await invitationIsOpen()) ? line("Your invitation", "Play it again", again) : "";
+  // Checked in, or all over: there is nothing left to change.
+  const open = await invitationIsOpen();
+  const editable = signedIn && open && !guest.arrived && stage !== "after";
+  const stages: string[] = [];
+  const replay = open ? line("Your invitation", "Play it again", again) : "";
   let title: string;
   let words = "";
   let action = "";
@@ -286,7 +313,7 @@ async function page(
       title = guest.arrived ? `You're here, ${name}.` : `It's tonight, ${name}.`;
       if (guest.arrived) words = "Go and dance.";
       else if (signedIn) {
-        action = `<div class="qr" role="img" aria-label="Your code for the door">${qrArtSvg(buildTicketQrPayload(guest.ticket))}</div><p class="show">Show this at the door</p>`;
+        action = doorCode(guest.ticket);
       } else {
         words = "One shiny piece, and be ready to dance.";
         action = main("Show my ticket", ticket);
@@ -308,7 +335,7 @@ async function page(
       lines = [
         ...(signedIn
           ? [
-              `<li><span>The next one</span><button type="button" id="next" aria-label="The next one: invite me">Invite me</button></li>`,
+              `<li><button type="button" id="next"><span>The next one</span><em>Invite me</em></button></li>`,
             ]
           : []),
         replay,
@@ -316,18 +343,14 @@ async function page(
     } else {
       title = `You're in, ${name}.`;
       words = date;
-      action = main("Show my ticket", ticket);
+      action = main("Show my ticket", signedIn ? "#ticket" : ticket);
+      if (signedIn) stages.push(ticketStage(guest.ticket, guest.name, event));
       const { left } =
         signedIn && guest.ticket_id ? await plusOnesLeft(guest.ticket_id) : { left: 0 };
+      if (left > 0) stages.push(plusOneStage(guest.ticket));
       lines = [
         ...plus,
-        left > 0
-          ? line(
-              plus.length ? "Another +1" : "Your +1",
-              "Add them",
-              `${INVITATION_PATH}?ticket=${encodeURIComponent(guest.ticket)}&bring=1`,
-            )
-          : "",
+        left > 0 ? line(plus.length ? "Another +1" : "Your +1", "Add them", "#plus-one") : "",
         group,
         line("Songs", "Request one", "/songs"),
         signedIn ? line("Calendar", "Save the date", ticketIcsPath(guest.ticket)) : "",
@@ -337,25 +360,23 @@ async function page(
     }
   }
 
-  // Checked in, or all over: there is nothing left to change.
-  const fixed = guest.arrived || stage === "after";
+  if (editable) stages.push(detailsStages(guest, emails ?? []));
   return draw(design, {
     title,
     words,
     action,
     lines,
     picture: stage !== "tonight" || guest.arrived,
-    details: fixed
-      ? ""
-      : `<a href="${escapeHtml(signedIn ? own("&edit=1") : signIn)}">${signedIn ? "My details" : "Sign in"}</a>`,
+    stages: stages.join(""),
     foot: signedIn
       ? [
+          editable ? `<a href="#details">My details</a>` : "",
           ...others.map(
             (other) =>
               `<a href="${escapeHtml(`${MANAGE_PATH}&entry=${other.id}`)}">Switch to ${escapeHtml(firstName(other.name))}</a>`,
           ),
           `<a href="/my">My account</a>`,
         ].join("")
-      : `<a id="notme" href="${INVITATION_PATH}?new=1">Not ${escapeHtml(name)}?</a>`,
+      : `<a href="${escapeHtml(signIn)}">Sign in</a><a id="notme" href="${INVITATION_PATH}?new=1">Not ${escapeHtml(name)}?</a>`,
   });
 }

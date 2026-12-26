@@ -7,23 +7,30 @@
     <meta name="robots" content="noindex,nofollow" />
     <link rel="icon" href="/favicon.ico" />
     <link rel="stylesheet" href="/invitation/you.css?v={{v}}" />
+    {{ahead}}
   </head>
   <body class="{{font}} {{design}}">
     <header>
       <b>milk &amp; henny</b>
-      {{details}}
+      <a id="back" href="#" hidden>Back</a>
     </header>
     <main>
       {{picture}}
-      <h1>{{title}}</h1>
-      {{words}}
-      <p id="said" role="status"></p>
-      {{action}}
-      <ul>
-        {{lines}}
-      </ul>
+      <div id="stages">
+        <section id="home">
+          <h1 tabindex="-1">{{title}}</h1>
+          {{words}}
+          <p id="said" role="status"></p>
+          {{action}}
+          <ul>
+            {{lines}}
+          </ul>
+          <footer>{{foot}}</footer>
+        </section>
+        {{stages}}
+      </div>
     </main>
-    <footer>{{foot}}</footer>
+    <script src="/invitation/pad.js?v={{v}}"></script>
     <script src="/invitation/you.js?v={{v}}"></script>
   </body>
 </html>

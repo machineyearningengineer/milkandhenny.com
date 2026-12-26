@@ -56,26 +56,67 @@ footer > * {
 header b {
   font-weight: 800;
 }
-main {
+main,
+#stages,
+#home {
   flex: 1;
   display: flex;
   flex-direction: column;
 }
-img {
-  display: block;
-  width: calc(100% + 48px);
-  height: clamp(150px, 31dvh, 300px);
+[hidden] {
+  display: none !important;
+}
+
+/* The dancing from their own invitation, faded in over a still of it. It carries on whatever opens underneath. */
+.picture {
+  --tall: clamp(170px, 34dvh, 320px);
+  position: relative;
+  height: var(--tall);
   margin: 4px -24px 22px;
+  overflow: hidden;
+  transition: height 0.32s cubic-bezier(0.2, 0.8, 0.2, 1);
+}
+.picture :is(img, iframe) {
+  position: absolute;
+  inset: 0 0 auto;
+  width: 100%;
+  height: var(--tall);
+  border: 0;
   object-fit: cover;
+  transform-origin: 50% 0;
+  transition:
+    transform 0.32s cubic-bezier(0.2, 0.8, 0.2, 1),
+    opacity 0.5s;
+}
+.picture iframe {
+  opacity: 0;
+  pointer-events: none;
+}
+.picture.dancing iframe {
+  opacity: 1;
+}
+.picture.dancing img {
+  opacity: 0;
 }
 .player img {
   object-position: 50% 12%;
 }
-.ring img,
-.cloth img {
+:is(.ring, .cloth) .picture img {
   object-fit: contain;
 }
+/* A form needs the room, so the dancer steps back. The film fills its frame, so that one is cropped instead. */
+.inside .picture {
+  height: calc(var(--tall) * 0.5);
+}
+.inside .picture :is(img, iframe) {
+  transform: scale(0.5);
+}
+.film.inside .picture :is(img, iframe) {
+  transform: translateY(-22%);
+}
+
 h1 {
+  outline: 0;
   margin: 8px 0 12px;
   font-size: clamp(34px, 10.5vw, 46px);
   font-weight: 750;
@@ -138,34 +179,33 @@ ul {
   padding: 26px 0 8px;
 }
 li {
+  border-top: 1px solid color-mix(in srgb, var(--text) 26%, transparent);
+}
+li:not(:has(a, button)),
+li a,
+li button {
   display: flex;
   align-items: center;
   justify-content: space-between;
   gap: 14px;
-  min-height: 48px;
-  border-top: 1px solid color-mix(in srgb, var(--text) 26%, transparent);
-  line-height: 1.25;
-}
-li span {
-  min-width: 0;
-  overflow-wrap: anywhere;
-}
-li a,
-li button {
-  flex: none;
-  display: flex;
-  align-items: center;
+  width: 100%;
   min-height: 48px;
   padding: 0;
   border: 0;
   background: none;
   font: inherit;
-  font-weight: 700;
+  line-height: 1.25;
   letter-spacing: inherit;
-  text-decoration: underline;
-  text-decoration-thickness: 1px;
-  text-underline-offset: 4px;
+  text-align: left;
+  text-decoration: none;
   cursor: pointer;
+}
+li:not(:has(a, button)) {
+  cursor: auto;
+}
+li span {
+  min-width: 0;
+  overflow-wrap: anywhere;
 }
 li em {
   flex: none;
@@ -173,7 +213,169 @@ li em {
   font-style: normal;
   color: var(--quiet);
 }
+/* Something to do is bold, something to know is not. */
+li :is(a, button) em {
+  font-weight: 700;
+  color: var(--text);
+}
+@media (hover: hover) {
+  li :is(a, button):hover em {
+    text-decoration: underline;
+    text-underline-offset: 4px;
+    text-decoration-thickness: 1px;
+  }
+}
 footer {
-  justify-content: flex-start;
   color: var(--quiet);
+}
+.more {
+  align-self: center;
+  display: flex;
+  align-items: center;
+  min-height: 48px;
+  font-size: 15px;
+  color: var(--quiet);
+}
+
+/* What opens in place */
+#stages section:not(#home) {
+  display: flex;
+  flex-direction: column;
+}
+form {
+  display: grid;
+  gap: 14px;
+}
+label {
+  display: block;
+  min-width: 0;
+  font-size: 14px;
+}
+input:not([type="hidden"], [type="radio"]) {
+  display: block;
+  width: 100%;
+  height: 50px;
+  margin-top: 4px;
+  padding: 0 12px;
+  border: 1px solid color-mix(in srgb, var(--text) 55%, transparent);
+  border-radius: 4px;
+  background: none;
+  color: inherit;
+  font: inherit;
+  font-size: 17px;
+  letter-spacing: inherit;
+}
+fieldset {
+  min-width: 0;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  font-size: 14px;
+}
+fieldset label {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-height: 44px;
+  font-size: 16px;
+  overflow-wrap: anywhere;
+}
+[type="radio"] {
+  flex: none;
+  width: 20px;
+  height: 20px;
+  margin: 0;
+  accent-color: var(--text);
+}
+::placeholder {
+  color: var(--quiet);
+  opacity: 0.75;
+}
+:is(input, canvas):focus-visible {
+  outline: 2px solid;
+  outline-offset: 2px;
+}
+.two {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 12px;
+}
+.sign {
+  display: flex;
+  justify-content: space-between;
+  margin-bottom: -10px;
+  font-size: 14px;
+}
+.sign span + span {
+  color: var(--quiet);
+}
+canvas {
+  display: block;
+  width: 100%;
+  aspect-ratio: 2.5;
+  border-radius: 4px;
+  background: #fff7eb;
+  cursor: crosshair;
+  touch-action: none;
+}
+button.main {
+  width: 100%;
+  border: 0;
+  font-family: inherit;
+  letter-spacing: inherit;
+  cursor: pointer;
+}
+.main[disabled] {
+  opacity: 0.6;
+}
+/* Taking something away looks like it: an outline in the same warning orange as the account page. */
+.stop {
+  --stop: #b03a0a;
+  border: 1px solid;
+  background: none;
+  color: var(--stop);
+}
+button.stop {
+  border: 1px solid;
+}
+:is(.film, .letter) .stop {
+  --stop: #ff9466;
+}
+:is(.player, .ring) .stop {
+  --stop: #6d1400;
+}
+.said {
+  margin: 0;
+  font-weight: 700;
+}
+.said:empty {
+  display: none;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  /* Forward comes in from the right, back from the left, and only the words move. */
+  #stages[data-way] > section {
+    animation: arrive 0.28s cubic-bezier(0.2, 0.8, 0.2, 1);
+  }
+  #stages[data-way="back"] > section {
+    --from: -28px;
+  }
+  @view-transition {
+    navigation: auto;
+  }
+  ::view-transition-group(root) {
+    animation-duration: 0.2s;
+  }
+}
+@keyframes arrive {
+  from {
+    opacity: 0;
+    transform: translateX(var(--from, 28px));
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .picture,
+  .picture * {
+    transition: none;
+  }
 }

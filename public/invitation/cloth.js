@@ -1824,6 +1824,7 @@ void main(){float cd=1.;if(cutM>.5)cd=sd(C);if(cutM>1.5&&cd<0.)discard;
   function layoutTr() {
     const wide = W >= 800;
     let cx, fl, S;
+    if (live.stage) return [0, -0.86, Math.min(1.62, A * 1.4)];
     if (wide) {
       S = Math.min(1.25, A * 0.78);
       cx = A - 0.15 - 0.42 * S;

@@ -98,18 +98,26 @@ main button.
   starts if no end is set. The homepage keeps finding guests their code after new RSVPs close.
 - **Invite me to the next one** works from here once the party is over.
 
+Signed in, the ticket, the +1, their details and giving up a spot open in place as **stages**: one full
+screen each, with one **Back** and an address (`#ticket`) so the phone's own button works. Never put
+a box or a drawer over this page. Saving swaps the words only, so the dancing never stops.
+
+The picture is the dancing from their own invitation: `/shiny-shokoto/dance?design=…` in a frame, with
+`live.stage` set, no song and nothing to tap. It holds nobody's details. The still underneath shows
+first, and stays for reduced motion, data saving or no graphics chip.
+
 ## Where things are
 
-| Part                                               | Place                                                  |
-| -------------------------------------------------- | ------------------------------------------------------ |
-| Markup for the five, and the wall                  | `features/invitation/pages/`                           |
-| Drawing, sound and dancing                         | `public/invitation/`                                   |
-| What every invitation shares (reply, +1, presents) | `public/invitation/live.js`, `after.js`, `dance.js`    |
-| Choosing one, and the homepage switch              | `features/invitation/document.server.ts`               |
-| A guest's own page                                 | `features/invitation/you.server.ts`                    |
-| Reply, ticket, +1                                  | `features/event-operations/invitation-reply.server.ts` |
-| Emails                                             | `features/invitation/email.server.ts`                  |
-| Tables                                             | `invitations` and the `invitation_*` tables            |
+| Part                                               | Place                                                       |
+| -------------------------------------------------- | ----------------------------------------------------------- |
+| Markup for the five, and the wall                  | `features/invitation/pages/`                                |
+| Drawing, sound and dancing                         | `public/invitation/`                                        |
+| What every invitation shares (reply, +1, presents) | `public/invitation/live.js`, `after.js`, `dance.js`         |
+| Choosing one, and the homepage switch              | `features/invitation/document.server.ts`                    |
+| A guest's own page, and what opens in it           | `features/invitation/you.server.ts`, `you-stages.server.ts` |
+| Reply, ticket, +1                                  | `features/event-operations/invitation-reply.server.ts`      |
+| Emails                                             | `features/invitation/email.server.ts`                       |
+| Tables                                             | `invitations` and the `invitation_*` tables                 |
 
 ## Rules
 
@@ -119,13 +127,14 @@ main button.
 - `?design=ring` shows one without dealing it. `?ticket=…` reopens a guest's own, already signed.
 - **Already RSVP’d?** and **Manage my RSVP** open `/shiny-shokoto?manage=1`, a guest's own page. The
   existing attendee link, code or passkey verifies them. A ticket link alone cannot edit details.
+  `&edit=1` opens it at their details, and `&play=1` plays their invitation.
+  Active verified emails find waiting requests and valid, unused invitation tickets, including
+  replies from before these links were added. Somebody with several can pick which one the RSVP
+  uses. Adding another address happens in the account, not here.
   Somebody signed in with an email that hasn't RSVP'd is told which one, and offered another.
 - The email about a new passkey or address carries **This wasn't me** (`/access/secure`). The link is
   signed, lasts 30 days, and asks for one tap before it removes that passkey or address and signs
   every device out. It needs no sign-in, because whoever added it may be the one holding the account.
-  `&edit=1` opens their details over the invitation, and `&play=1` plays it.
-  Active verified emails find waiting requests and valid, unused invitation tickets, including
-  replies from before these links were added. Adding an address also adds it to the account.
 - For 30 minutes the browser that just submitted can redo the signature without opening email.
   Changing a signature updates the invitation and wall. Emails already sent stay unchanged.
   Withdrawal releases the spot and voids any issued ticket. A new RSVP needs fresh approval
