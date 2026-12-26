@@ -7,11 +7,7 @@ import {
   type Route,
   type TestInfo,
 } from "@playwright/test";
-import {
-  closeGameSurfaces,
-  openIsolatedGameSurface,
-  waitForAppHydration,
-} from "./support/multiplayer";
+import { waitForAppHydration } from "./support/hydration";
 
 const NAME_TAKEN = "That name is already in the room";
 const SERVER_FUNCTIONS = "**/_serverFn/**";
@@ -42,16 +38,15 @@ async function openPhones(
   names: string[],
 ) {
   const phones = await Promise.all(
-    names.map((role) =>
-      openIsolatedGameSurface({
-        browser,
-        baseURL: String(testInfo.project.use.baseURL),
-        role,
-        contextOptions: { ...devices["Pixel 7"], serviceWorkers: "block" },
+    names.map(() =>
+      browser.newPage({
+        ...devices["Pixel 7"],
+        baseURL: testInfo.project.use.baseURL,
+        serviceWorkers: "block",
       }),
     ),
   );
-  const page = phones[0].page;
+  const page = phones[0];
   await page.goto("/things");
   await waitForAppHydration(page);
   const room = await page.evaluate(async ({ functions, create, settings }) => {
@@ -89,23 +84,23 @@ for (const game of games) {
       const { phones, invite } = await openPhones(browser, testInfo, game, ["Maya", "maya"]);
       const [first, second] = phones;
       try {
-        await openJoinForm(first.page, invite, "Maya");
-        await pressJoin(first.page);
-        const roster = first.page.getByRole("list", { name: "Players in the room" });
+        await openJoinForm(first, invite, "Maya");
+        await pressJoin(first);
+        const roster = first.getByRole("list", { name: "Players in the room" });
         await expect(roster).toContainText(/Maya\s*you/, { timeout: 30_000 });
 
-        await openJoinForm(second.page, invite, "maya");
-        await pressJoin(second.page);
-        await expect(second.page.getByRole("status").getByText(NAME_TAKEN)).toBeVisible({
+        await openJoinForm(second, invite, "maya");
+        await pressJoin(second);
+        await expect(second.getByRole("status").getByText(NAME_TAKEN)).toBeVisible({
           timeout: 30_000,
         });
-        await second.page.getByLabel("your name").fill("Maya B");
-        await pressJoin(second.page);
-        const secondRoster = second.page.getByRole("list", { name: "Players in the room" });
+        await second.getByLabel("your name").fill("Maya B");
+        await pressJoin(second);
+        const secondRoster = second.getByRole("list", { name: "Players in the room" });
         await expect(secondRoster).toContainText(/Maya B\s*you/, { timeout: 30_000 });
         await expect(secondRoster.getByRole("listitem")).toHaveCount(2);
       } finally {
-        await closeGameSurfaces(phones);
+        await Promise.all(phones.map((phone) => phone.close()));
       }
     });
 
@@ -115,7 +110,7 @@ for (const game of games) {
       }, testInfo) => {
         test.setTimeout(120_000);
         const { phones, invite } = await openPhones(browser, testInfo, game, ["Maya"]);
-        const page = phones[0].page;
+        const page = phones[0];
         try {
           await openJoinForm(page, invite, "Maya");
           let lost = 0;
@@ -138,7 +133,7 @@ for (const game of games) {
           await expect(roster).toContainText(/Maya\s*you/, { timeout: 30_000 });
           await expect(roster.getByRole("listitem")).toHaveCount(1);
         } finally {
-          await closeGameSurfaces(phones);
+          await Promise.all(phones.map((phone) => phone.close()));
         }
       });
     }
@@ -146,7 +141,7 @@ for (const game of games) {
     test("still seats a page that was open before an update", async ({ browser }, testInfo) => {
       test.setTimeout(120_000);
       const { phones, room, invite } = await openPhones(browser, testInfo, game, ["Daniel"]);
-      const page = phones[0].page;
+      const page = phones[0];
       try {
         const joins = await page.evaluate(
           async ({ functions, join, roomId, joinToken }) => {
@@ -168,7 +163,7 @@ for (const game of games) {
         await expect(roster).toContainText(/Daniel\s*you/, { timeout: 30_000 });
         await expect(roster.getByRole("listitem")).toHaveCount(2);
       } finally {
-        await closeGameSurfaces(phones);
+        await Promise.all(phones.map((phone) => phone.close()));
       }
     });
   });
