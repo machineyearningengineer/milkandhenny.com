@@ -670,7 +670,27 @@ void main(){float cd=1.;if(cutM>.5)cd=sd(C);if(cutM>1.5&&cd<0.)discard;
         turn: J.turn * (1 - m),
       };
     }
-    return b.run ? running(b, J) : J;
+    return b.run || b.peek ? peeking(b, b.run ? running(b, J) : J) : J;
+  }
+  /* round the edge of the page: the waist comes in first, the feet stay where they can leave */
+  function peeking(b, J) {
+    const k = (b.peek || 0) * (1 - b.run);
+    if (!k) return J;
+    const tip = (v) => {
+      const y = v[1] - 0.06,
+        a = 0.36 * k;
+      return [v[0] - y * Math.sin(a), 0.06 + y * Math.cos(a), v[2]];
+    };
+    const [hx, hy, hz] = tip([J.hx, 0.86 + J.hy, J.hz]);
+    return {
+      ...J,
+      hx,
+      hy: hy - 0.86,
+      hz,
+      roll: J.roll + 0.36 * k,
+      hips: J.hips.map(tip),
+      knees: J.knees.map((v) => lerp3(v, tip(v), 0.9)),
+    };
   }
   /* legging it: a sprint on the spot, facing its own front. `run` blends it in from whatever it was caught doing */
   function running(b, J) {
@@ -1417,6 +1437,7 @@ void main(){float cd=1.;if(cutM>.5)cd=sd(C);if(cutM>1.5&&cd<0.)discard;
   /* ---------- pages ---------- */
   const pages = ["invite", "reply", "sign", "done", "plus", "no"];
   function page(s, focus = true) {
+    nosy(s);
     state = s;
     document.body.dataset.s = s;
     for (const k of pages) {
@@ -1568,6 +1589,97 @@ void main(){float cd=1.;if(cutM>.5)cd=sd(C);if(cutM>1.5&&cd<0.)discard;
       tr = caught = null;
       again();
     }
+  }
+  /* They got away, but they can't leave it alone: while someone's filling in the form they lean in from the side, standing
+     on the line for the name, and leg it the moment the page is touched. Gone for good after the third time. */
+  let spy = null;
+  const quiet = () => {
+    if (spy) spy.wait = 5;
+    if (spy?.t >= 0 && !spy.off) spy.off = 0.001;
+  };
+  for (const e of ["pointerdown", "keydown", "input"]) addEventListener(e, quiet, true);
+  $("#reply").addEventListener("scroll", quiet, { passive: true });
+  function nosy(s) {
+    if (spy) {
+      if (spy.t >= 0) offstage();
+      if (sheet && !sheet.show) {
+        sheet.show = true;
+        draw();
+      }
+      // the heap was only out of sight: back to where the page expects it, without being seen on the way
+      cv.style.transition = "none";
+      cv.classList.add("sunk");
+      cv.getBoundingClientRect();
+      cv.style.transition = "";
+    }
+    spy = s === "reply" && !RM && gl ? { t: -1, wait: 1.1, off: 0, times: spy?.times || 0, step: 0 } : null;
+  }
+  function offstage() {
+    kill(tr);
+    tr = null;
+    spy.t = -1;
+    spy.off = 0;
+    draw();
+  }
+  function lookIn(dt) {
+    const c = spy;
+    if (c.t < 0) {
+      const typing = form.contains(document.activeElement) && document.activeElement.matches("input:not([type=checkbox])");
+      c.wait -= dt;
+      if (c.wait > 0 || typing || c.times > 2 || (sheet && !sheet.asleep)) return;
+      const wide = W >= 800,
+        line = form.n.getBoundingClientRect(),
+        fl = wide ? -0.93 : 1 - line.bottom / (H / 2),
+        S = wide ? 0.6 : Math.min((line.bottom - 58) / (H / 2), A * 0.85);
+      if (S < 0.3) return; // scrolled away: nowhere to stand
+      if (sheet) sheet.show = false;
+      cv.style.transition = "none";
+      cv.classList.remove("sunk");
+      cv.getBoundingClientRect();
+      cv.style.transition = "";
+      tr = makeTrousers(A + 0.5 * S, fl, S);
+      tr.peek = 1;
+      tr.home = A + 0.5 * S;
+      meshN(tr);
+      mesh(tr, tr.uv, tr.idx);
+      gl.bindBuffer(gl.ARRAY_BUFFER, tr.m.c);
+      gl.bufferSubData(gl.ARRAY_BUFFER, 0, tr.leg);
+      tr.show = true;
+      tr.goE = 0.35; // they can't help it
+      c.t = 0;
+      c.times++;
+      return;
+    }
+    c.t += dt;
+    const b = tr;
+    let x;
+    if (!c.off) {
+      // a look, back out, then a proper one
+      const i = c.t - 0.6; // time for the cloth to hang right, out of sight
+      x = 0.4 * ss(0, 0.5, i) - 0.4 * ss(1, 1.25, i) + 0.62 * ss(1.7, 2.5, i);
+      b.cx += (b.home - x * b.S - b.cx) * Math.min(1, dt * 14);
+      b.yaw = 0.25;
+      return;
+    }
+    c.off += dt;
+    const t = c.off - 0.16; // caught again
+    b.goE = 0;
+    if (t < 0) return;
+    b.run = ss(0, 0.12, t);
+    b.yaw = mix(0.25, 1.45, ss(0, 0.16, t));
+    b.stride += dt * 25;
+    const foot = Math.floor(b.stride / Math.PI);
+    if (foot !== c.step) {
+      c.step = foot;
+      patter(0.9);
+    }
+    const dx = Math.min(2.6, 9 * t) * dt * Math.max(0.6, b.S);
+    b.cx += dx;
+    for (let i = 0; i < b.n; i++) {
+      b.p[i * 3] += dx * 0.92;
+      b.q[i * 3] += dx * 0.92;
+    }
+    if (b.cx > A + 0.75 * b.S) offstage();
   }
   let heapPx = 0;
   function heapFloor(b) {
@@ -2765,6 +2877,7 @@ void main(){float cd=1.;if(cutM>.5)cd=sd(C);if(cutM>1.5&&cd<0.)discard;
     } // slow phone: fewer pixels
     const live = sheet && !sheet.asleep,
       dance = tr && tr.show;
+    if (spy) lookIn(dt);
     if (!live && !dance && !cutSeq && !wake) return;
     if (wake) wake--;
     if (RM) dt *= 0.22;
@@ -2804,7 +2917,7 @@ void main(){float cd=1.;if(cutM>.5)cd=sd(C);if(cutM>1.5&&cd<0.)discard;
     if (tr && tr.show) {
       const b = tr;
       const still =
-        paused || (caught?.stop && !b.run && caught.t - caught.stop > 0.2) || (!RM && !b.goE && Math.abs(b.vy) < 0.02);
+        paused || ((caught?.stop || spy?.off) && !b.run && (spy?.off || caught.t - caught.stop > 0.2)) || (!RM && !b.goE && !spy && Math.abs(b.vy) < 0.02);
       if (!still) {
         b.E += ((RM ? 0.12 : b.goE) - b.E) * Math.min(1, dt * (RM ? 3 : 18));
         const T = RM ? (time * 0.6) % 16 : b.back ? bt % 11 : b.goE ? lap(bt) : 20,
@@ -2871,7 +2984,7 @@ void main(){float cd=1.;if(cutM>.5)cd=sd(C);if(cutM>1.5&&cd<0.)discard;
   function lost() {
     if (!gl) return;
     const s = state;
-    sheet = tr = cutSeq = caught = null;
+    sheet = tr = cutSeq = caught = spy = null;
     again();
     document.body.classList.remove("cover");
     noGL();

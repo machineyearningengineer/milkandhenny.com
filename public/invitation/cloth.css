@@ -705,3 +705,10 @@ button {
   margin-top: 10px;
   font-size: 15px;
 }
+
+/* the smallest phones: the button stays clear of the heap */
+@media (max-height: 660px) and (max-width: 374px) {
+  .last {
+    display: none;
+  }
+}
