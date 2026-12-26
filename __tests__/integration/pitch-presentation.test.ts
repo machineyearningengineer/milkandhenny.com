@@ -1,4 +1,6 @@
-import { beforeAll, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeAll, describe, expect, it, vi } from "vitest";
+
+import type { PitchControllerCredentials } from "@/features/things/pitches/types";
 
 vi.mock("@/lib/platform/redis.server", () => ({ getRedis: () => null }));
 
@@ -55,6 +57,7 @@ describe("pitch presentation rooms", () => {
   beforeAll(() => {
     process.env.NODE_ENV = "test";
   });
+  afterEach(() => vi.useRealTimers());
 
   it("keeps controllers private, requires approval, and applies actions once", async () => {
     const {
@@ -116,5 +119,60 @@ describe("pitch presentation rooms", () => {
     });
     expect(replay.ok && replay.value.revision).toBe(advanced.value.revision);
     expect(replay.ok && replay.value.slideIndex).toBe(1);
+  });
+
+  async function fullRoom() {
+    const presentation = await import("@/features/things/pitches/presentation.server");
+    const { credentials } = await presentation.createPresentationRoom("Pitch Night");
+    const remotes: PitchControllerCredentials[] = [];
+    for (let index = 0; index < 12; index += 1) {
+      const joined = await presentation.joinPresentation(credentials.roomId, `Phone ${index}`);
+      if (!joined.ok) throw new Error(joined.error);
+      remotes.push(joined.value);
+    }
+    const decide = (index: number, approved: boolean) =>
+      presentation.approvePresentationController({
+        roomId: credentials.roomId,
+        hostToken: credentials.hostToken,
+        controllerId: remotes[index].controllerId,
+        approved,
+      });
+    const names = async () => {
+      const view = await presentation.readPresentation(credentials.roomId, {
+        hostToken: credentials.hostToken,
+      });
+      return view.ok ? view.value.controllers.map((controller) => controller.name) : [];
+    };
+    return { ...presentation, roomId: credentials.roomId, remotes, decide, names };
+  }
+
+  it("gives a denied remote's place to the next phone", async () => {
+    const room = await fullRoom();
+    expect(await room.joinPresentation(room.roomId, "Late")).toMatchObject({ status: 409 });
+    await room.decide(3, false);
+    expect(await room.joinPresentation(room.roomId, "Late")).toMatchObject({ ok: true });
+    expect(await room.names()).toHaveLength(12);
+    expect(await room.names()).not.toContain("Phone 3");
+  });
+
+  it("gives up requests nobody is waiting on, but keeps phones that still are", async () => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    const room = await fullRoom();
+    await room.decide(0, true);
+    for (let minute = 0; minute < 6; minute += 1) {
+      vi.setSystemTime(Date.now() + 60_000);
+      const waiting = await room.readPresentation(room.roomId, room.remotes[1]);
+      expect(waiting.ok).toBe(true);
+    }
+    expect(await room.joinPresentation(room.roomId, "Late")).toMatchObject({ ok: true });
+    expect(await room.names()).toEqual(["Phone 0", "Phone 1", "Late"]);
+  });
+
+  it("still refuses a thirteenth remote when all twelve are approved", async () => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    const room = await fullRoom();
+    for (let index = 0; index < 12; index += 1) await room.decide(index, true);
+    vi.setSystemTime(Date.now() + 10 * 60_000);
+    expect(await room.joinPresentation(room.roomId, "Late")).toMatchObject({ status: 409 });
   });
 });
