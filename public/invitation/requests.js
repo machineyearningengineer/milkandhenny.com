@@ -29,9 +29,9 @@
     [9, 242, 130, 24],
     [280, 249, 129, 33],
     [3, 283, 117, 33],
-    [131, 291, 144, 27],
+    [131, 293, 144, 27],
     [288, 285, 125, 25],
-    [14, 334, 161, 37],
+    [14, 335, 161, 37],
     [195, 330, 89, 32],
     [299, 332, 108, 36],
     [9, 382, 129, 33],
@@ -50,7 +50,7 @@
   let runs = [];
   function scatter() {
     if (runs.length) return;
-    runs = Array.from(document.querySelectorAll("#words text"), (node) => {
+    runs = Array.from(document.querySelectorAll("#words .title"), (node) => {
       const width = Number(node.getAttribute("textLength"));
       node.removeAttribute("textLength");
       return {
@@ -164,9 +164,11 @@
         } else {
           p.tx = p.ty = p.vx = p.vy = 0;
         }
-        xs.push((p.start + p.tx / run.scale).toFixed(2));
-        ys.push(p.ty.toFixed(2));
-        angles.push((p.tx * 0.65 + p.ty * 0.23).toFixed(1));
+        // Keep letters in reading order, even during a fast sweep.
+        const shift = 3 * Math.tanh(p.tx / 15);
+        xs.push((p.start + shift / run.scale).toFixed(2));
+        ys.push((5 * Math.tanh(p.ty / 12)).toFixed(2));
+        angles.push((7 * Math.tanh((p.tx + p.ty * 0.35) / 14)).toFixed(1));
       }
       run.node.setAttribute("x", xs.join(" "));
       run.node.setAttribute("y", ys.join(" "));
@@ -226,7 +228,11 @@
     },
     true,
   );
+  const measure = document.createElement("canvas").getContext("2d");
+  const segments = Intl.Segmenter && new Intl.Segmenter(undefined, { granularity: "grapheme" });
   function draw(fresh) {
+    const previous = new Map(visible.map((t) => [t.id, t.n]));
+    const oldOrder = visible.map((t) => t.id);
     // Break ties by an editorial order, without counting the original list as votes.
     const opening = [
       "Azonto",
@@ -259,7 +265,7 @@
     visible = sorted.slice(0, slots.length);
     const newest = sorted.find((t) => t.id === fresh);
     if (newest && !visible.includes(newest)) {
-      visible = visible.filter((t) => t !== newest);
+      visible.pop();
       visible.splice(Math.min(12, visible.length), 0, newest);
     }
 
@@ -267,54 +273,103 @@
     $("#words").classList.toggle("settled", $("#words").childElementCount > 0);
     $("#words").replaceChildren();
 
+    // Adjacent rows share an edge. Reserve space for the central disc,
+    // letter descenders and the gentle pulse on a vote.
+    const edges = [0, 55, 94, 132, 172, 213, 255, 302, 346, 398];
+    const fitted = [];
     slots.forEach(([x, y, w, z], i) => {
-      let t = visible[i];
+      const t = visible[i];
       if (!t) return;
       const g = document.createElementNS("http://www.w3.org/2000/svg", "g");
       const radius = Math.hypot(x + w / 2 - 210, y - z / 2 - 200);
       g.style.setProperty("--lag", 40 + radius * 1.25 + "ms");
-      g.style.setProperty("--dx", (210 - x - w / 2) * 0.18 + "px");
-      g.style.setProperty("--dy", (200 - y) * 0.25 + "px");
       g.style.setProperty("--period", 1.5 + (i % 5) * 0.17 + "s");
 
-      if (t.id === fresh) g.classList.add("fresh");
-      z *= 0.97 + 0.08 * Math.min(1, t.n / Math.max(sorted[0].n, 1));
-      let el = document.createElementNS("http://www.w3.org/2000/svg", "text");
-      const serif = [1, 3, 6, 9, 12, 15, 17, 18, 20, 22].includes(i);
-      let label = t.t.replace(/ *\(.+\)$/, "") || t.t;
-      if (label.length > 14) label = label.slice(0, 12) + "…";
-      el.textContent = serif ? label : label.toUpperCase();
-      if (t.mine) z *= 1.02;
-      el.style.font = serif ? "italic " + z + "px Georgia" : "900 " + z + "px Geist";
-      el.style.letterSpacing = "-.05em";
-      el.setAttribute("x", x);
-      el.setAttribute("y", y);
-      el.setAttribute("textLength", w);
+      if (t.id === fresh || (previous.has(t.id) && t.n > previous.get(t.id)))
+        g.classList.add("fresh");
+      else if (previous.size && (oldOrder[i] !== t.id || previous.get(t.id) !== t.n))
+        g.classList.add("changed");
+      const score = Math.sqrt(t.n / Math.max(sorted[0].n, 1));
+      const leader = t.n > 0 && i < 3;
+      const serif = !leader && [1, 3, 6, 9, 12, 15, 17, 18, 20, 22].includes(i);
+      const weight = Math.round(560 + score * 340);
+      const ceiling = i < 3 ? 39 : i < 15 ? 30 : 34;
+      const size = leader ? 19 + 6 * score : Math.min(ceiling, Math.max(21, z * 0.82) + score * 8);
+      const el = document.createElementNS(art.namespaceURI, "text");
+      el.classList.add("title");
+      el.style.font = serif
+        ? "italic " + (score > 0.45 ? 700 : 400) + " " + size + "px Georgia"
+        : weight + " " + size + "px Geist";
+      el.style.letterSpacing = "-.035em";
+      const label = t.t.replace(/ *\(.+\)$/, "") || t.t;
+      // Fit within this slot's own envelope, including the peak of the pulse.
+      // Truncate on a grapheme boundary before letters get too thin to read.
+      const width = leader ? w - 8 : w * (0.89 + score * 0.09);
+      let display = serif || leader ? label : label.toUpperCase();
+      measure.font = el.style.font;
+      if (measure.measureText(display).width > width * 1.55) {
+        display = label;
+        const fit = Math.max(
+          19,
+          Math.min(size, (size * width * 1.55) / Math.max(1, measure.measureText(label).width)),
+        );
+        el.style.fontSize = fit + "px";
+        measure.font = el.style.font;
+      }
+      let short = display;
+      if (measure.measureText(display).width > width * 1.65) {
+        short = "";
+        for (const { segment } of segments?.segment(display) ??
+          Array.from(display, (segment) => ({ segment }))) {
+          if (short && measure.measureText(short + segment + "…").width > width * 1.65) break;
+          short += segment;
+        }
+        short += "…";
+      }
+      el.textContent = short;
+      const length = Math.min(width, measure.measureText(short).width * 1.28);
+      const left = x + (w - length) / 2;
+      const baseline = leader ? 27 : y;
+      el.setAttribute("x", left);
+      el.setAttribute("y", baseline);
+      el.setAttribute("textLength", length);
       el.setAttribute("lengthAdjust", "spacingAndGlyphs");
-      el.setAttribute("transform", "rotate(" + [-2, 1, -2, 2][i % 4] + " " + x + " " + y + ")");
-      if (t.mine) el.classList.add("hot");
-      if (t.n && i < 3) {
-        const pill = document.createElementNS("http://www.w3.org/2000/svg", "rect");
+      if (!leader)
+        el.setAttribute(
+          "transform",
+          "rotate(" + [-1.5, 1, -1, 1.5][i % 4] + " " + (x + w / 2) + " " + y + ")",
+        );
+      if (leader) el.classList.add("hot");
+      else if (t.mine) el.classList.add("mine");
+      if (leader) {
+        const pill = document.createElementNS(art.namespaceURI, "rect");
         for (const [k, v] of Object.entries({
-          x: x - 4,
-          y: 4,
-          width: w + 8,
-          height: 46,
-          rx: 8,
+          x: x - 3,
+          y: 3,
+          width: w + 6,
+          height: 51,
+          rx: 9,
           fill: "#3a0610",
         }))
           pill.setAttribute(k, v);
-        g.append(pill);
-        el.setAttribute("x", x + 4);
-        el.setAttribute("textLength", w - 8);
-        el.setAttribute("y", 36);
-        el.removeAttribute("transform");
-        el.style.font = "800 22px Geist";
-        el.textContent = label + "  ♥ " + t.n;
-        el.classList.add("hot");
+        const votes = document.createElementNS(art.namespaceURI, "text");
+        votes.setAttribute("x", x + w / 2);
+        votes.setAttribute("y", 47);
+        votes.setAttribute("text-anchor", "middle");
+        votes.classList.add("tally");
+        votes.textContent = "♥ " + t.n;
+        g.append(pill, votes);
+      }
+      if (!leader) {
+        const row = edges.findIndex((edge) => edge > y);
+        fitted.push({
+          el,
+          center: (edges[row - 1] + edges[row]) / 2,
+          room: edges[row] - edges[row - 1] - 7,
+        });
       }
       g.setAttribute("role", "button");
-      g.setAttribute("aria-label", t.t + " · " + credit(t) + (t.mine ? " · Your pick" : ""));
+      g.setAttribute("aria-label", t.t + ", " + credit(t) + (t.mine ? ", Your pick" : ""));
       g.setAttribute("tabindex", "0");
       g.onkeydown = (e) => {
         if (e.key === "Enter" || e.key === " ") {
@@ -328,14 +383,22 @@
       g.append(el);
       $("#words").append(g);
     });
+    // Batch SVG measurements before writing so the browser lays out once.
+    const bounds = fitted.map(({ el }) => el.getBBox());
+    fitted.forEach(({ el, center, room }, i) => {
+      const box = bounds[i];
+      const scale = Math.min(1, room / Math.max(1, box.height));
+      const baseline = Number(el.getAttribute("y"));
+      el.style.fontSize = parseFloat(el.style.fontSize) * scale + "px";
+      el.setAttribute("y", center + (baseline - box.y - box.height / 2) * scale);
+    });
   }
   const form = $("form"),
     title = $("#title"),
     artist = $("#artist"),
     status = $("#status"),
     submit = $("#submit");
-  const credit = (t) =>
-    [t.a, t.n + " request" + (t.n === 1 ? "" : "s")].filter(Boolean).join(" · ");
+  const credit = (t) => [t.a, t.n + " request" + (t.n === 1 ? "" : "s")].filter(Boolean).join(", ");
   const vinyl = $(".vinyl");
   let turn,
     rotation = 0,
@@ -446,7 +509,8 @@
       b.innerHTML = "<span><strong></strong></span><b></b>";
       b.querySelector("strong").textContent = t.t;
       b.firstChild.append(t.a);
-      b.lastChild.textContent = (t.mine ? "♥ Yours · " : "♡ ") + t.n;
+      b.lastChild.textContent = (t.mine ? "♥ " : "♡ ") + t.n;
+      b.setAttribute("aria-label", t.t + ", " + credit(t) + (t.mine ? ", your pick" : ""));
       b.onclick = () => select(t);
       node.append(b);
     }
@@ -463,7 +527,10 @@
       label.textContent = heading;
       const group = document.createElement("div");
       rows(group, items);
-      list.append(label, group);
+      const block = document.createElement("div");
+      block.className = items[0].mine ? "picks" : "catalogue";
+      block.append(label, group);
+      list.append(block);
     }
   }
   function show(l) {
@@ -644,7 +711,15 @@
     }
   });
   timer = setTimeout(refresh, 15000);
-  draw();
+  // Measure after the variable font loads, with a fallback for slow connections.
+  Promise.race([
+    document.fonts.load("750 22px Geist"),
+    new Promise((resolve) => setTimeout(resolve, 350)),
+  ])
+    .catch(() => {})
+    .then(() => {
+      if (!visible.length) draw();
+    });
   ready();
   if (location.search === "?resume=1" && $("main").dataset.signedIn === "true") {
     history.replaceState(null, "", "/songs");

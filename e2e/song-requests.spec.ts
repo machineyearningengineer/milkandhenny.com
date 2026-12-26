@@ -14,7 +14,7 @@ test("browse publicly, verify before posting, recover draft and remove request",
   try {
     await page.setViewportSize({ width: 390, height: 844 });
     await page.goto("/songs");
-    await expect(page.locator("#words text")).toHaveCount(24);
+    await expect(page.locator("#words .title")).toHaveCount(24);
     await expect(page.locator("#submit")).toBeDisabled();
     await expect(page.locator("#reveal")).toHaveCSS("opacity", "0");
     await page.getByLabel("Song title").fill(name);
@@ -51,6 +51,7 @@ test("browse publicly, verify before posting, recover draft and remove request",
     await page.locator("#close").click();
     await page.locator("#all").click();
     await expect(page.getByRole("heading", { name: "Your picks" })).toBeVisible();
+    await expect(page.locator("#list")).not.toContainText(/Yours|·/);
     await page
       .locator("#list")
       .getByRole("button", { name: new RegExp(name) })
@@ -161,5 +162,61 @@ test("mobile labels lift clear of text and the action stays above the keyboard",
         }),
       )
       .toBe(true);
+  }
+});
+
+test("weighted songs fit their slots with long titles and large vote counts", async ({ page }) => {
+  await page.emulateMedia({ reducedMotion: "reduce" });
+  const fixtures = Array.from({ length: 24 }, (_, i) => ({
+    id: String(i),
+    t: i % 2 ? "Wavy rhythms & big jumps " + i : "JUMP",
+    a: "Sample Artist",
+    n: i < 12 ? 1000 - i : 1,
+    mine: i === 1,
+  }));
+  await page.route("**/songs", async (route) => {
+    const response = await route.fetch();
+    const html = (await response.text()).replace(
+      /(<script type="application\/json" id="initial">)[\s\S]*?<\/script>/,
+      "$1" + JSON.stringify(fixtures) + "</script>",
+    );
+    await route.fulfill({ response, body: html });
+  });
+  await page.goto("/songs");
+  await expect(page.locator("#words .title")).toHaveCount(24);
+  await expect(page.locator("#words .tally").first()).toHaveText("♥ 1000");
+  await page.evaluate(() => document.fonts.ready);
+  for (const width of [320, 390, 768]) {
+    await page.setViewportSize({ width, height: 800 });
+    const problems = await page.evaluate(() => {
+      const bounds = document.querySelector("#art")!.getBoundingClientRect();
+      const titles = Array.from(document.querySelectorAll("#words g"), (el) =>
+        el.getBoundingClientRect(),
+      );
+      const disc = document.querySelector("#badge circle")!.getBoundingClientRect();
+      const x = disc.left + disc.width / 2,
+        y = disc.top + disc.height / 2;
+      const issues: string[] = [];
+      for (const [i, a] of titles.entries()) {
+        if (
+          Math.hypot(Math.max(0, a.left - x, x - a.right), Math.max(0, a.top - y, y - a.bottom)) <
+          disc.width / 2
+        )
+          issues.push("disc " + i);
+        if (
+          a.left < bounds.left ||
+          a.top < bounds.top ||
+          a.right > bounds.right ||
+          a.bottom > bounds.bottom
+        )
+          issues.push("outside " + i);
+        for (const [j, b] of titles.entries()) {
+          if (j > i && a.left < b.right && a.right > b.left && a.top < b.bottom && a.bottom > b.top)
+            issues.push(i + " and " + j);
+        }
+      }
+      return issues;
+    });
+    expect(problems).toEqual([]);
   }
 });
