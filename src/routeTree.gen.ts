@@ -123,6 +123,7 @@ import { Route as ApiDownloadPresignRouteRouteImport } from './routes/api/downlo
 import { Route as ApiDropFinalizeRouteRouteImport } from './routes/api/drop/finalize/route'
 import { Route as ApiDropPresignRouteRouteImport } from './routes/api/drop/presign/route'
 import { Route as ApiInvitationFixEmailRouteRouteImport } from './routes/api/invitation/fix-email/route'
+import { Route as ApiInvitationNextRouteRouteImport } from './routes/api/invitation/next/route'
 import { Route as ApiInvitationPlusOneRouteRouteImport } from './routes/api/invitation/plus-one/route'
 import { Route as ApiInvitationPresentRouteRouteImport } from './routes/api/invitation/present/route'
 import { Route as ApiInvitationReplyRouteRouteImport } from './routes/api/invitation/reply/route'
@@ -854,6 +855,11 @@ const ApiInvitationFixEmailRouteRoute =
     path: '/api/invitation/fix-email',
     getParentRoute: () => rootRouteImport,
   } as any)
+const ApiInvitationNextRouteRoute = ApiInvitationNextRouteRouteImport.update({
+  id: '/api/invitation/next',
+  path: '/api/invitation/next',
+  getParentRoute: () => rootRouteImport,
+} as any)
 const ApiInvitationPlusOneRouteRoute =
   ApiInvitationPlusOneRouteRouteImport.update({
     id: '/api/invitation/plus-one',
@@ -1718,6 +1724,7 @@ export interface FileRoutesByFullPath {
   '/api/drop/finalize': typeof ApiDropFinalizeRouteRoute
   '/api/drop/presign': typeof ApiDropPresignRouteRoute
   '/api/invitation/fix-email': typeof ApiInvitationFixEmailRouteRoute
+  '/api/invitation/next': typeof ApiInvitationNextRouteRoute
   '/api/invitation/plus-one': typeof ApiInvitationPlusOneRouteRoute
   '/api/invitation/present': typeof ApiInvitationPresentRouteRoute
   '/api/invitation/reply': typeof ApiInvitationReplyRouteRoute
@@ -1967,6 +1974,7 @@ export interface FileRoutesByTo {
   '/api/drop/finalize': typeof ApiDropFinalizeRouteRoute
   '/api/drop/presign': typeof ApiDropPresignRouteRoute
   '/api/invitation/fix-email': typeof ApiInvitationFixEmailRouteRoute
+  '/api/invitation/next': typeof ApiInvitationNextRouteRoute
   '/api/invitation/plus-one': typeof ApiInvitationPlusOneRouteRoute
   '/api/invitation/present': typeof ApiInvitationPresentRouteRoute
   '/api/invitation/reply': typeof ApiInvitationReplyRouteRoute
@@ -2217,6 +2225,7 @@ export interface FileRoutesById {
   '/api/drop/finalize': typeof ApiDropFinalizeRouteRoute
   '/api/drop/presign': typeof ApiDropPresignRouteRoute
   '/api/invitation/fix-email': typeof ApiInvitationFixEmailRouteRoute
+  '/api/invitation/next': typeof ApiInvitationNextRouteRoute
   '/api/invitation/plus-one': typeof ApiInvitationPlusOneRouteRoute
   '/api/invitation/present': typeof ApiInvitationPresentRouteRoute
   '/api/invitation/reply': typeof ApiInvitationReplyRouteRoute
@@ -2468,6 +2477,7 @@ export interface FileRouteTypes {
     | '/api/drop/finalize'
     | '/api/drop/presign'
     | '/api/invitation/fix-email'
+    | '/api/invitation/next'
     | '/api/invitation/plus-one'
     | '/api/invitation/present'
     | '/api/invitation/reply'
@@ -2717,6 +2727,7 @@ export interface FileRouteTypes {
     | '/api/drop/finalize'
     | '/api/drop/presign'
     | '/api/invitation/fix-email'
+    | '/api/invitation/next'
     | '/api/invitation/plus-one'
     | '/api/invitation/present'
     | '/api/invitation/reply'
@@ -2966,6 +2977,7 @@ export interface FileRouteTypes {
     | '/api/drop/finalize'
     | '/api/drop/presign'
     | '/api/invitation/fix-email'
+    | '/api/invitation/next'
     | '/api/invitation/plus-one'
     | '/api/invitation/present'
     | '/api/invitation/reply'
@@ -3201,6 +3213,7 @@ export interface RootRouteChildren {
   ApiDropFinalizeRouteRoute: typeof ApiDropFinalizeRouteRoute
   ApiDropPresignRouteRoute: typeof ApiDropPresignRouteRoute
   ApiInvitationFixEmailRouteRoute: typeof ApiInvitationFixEmailRouteRoute
+  ApiInvitationNextRouteRoute: typeof ApiInvitationNextRouteRoute
   ApiInvitationPlusOneRouteRoute: typeof ApiInvitationPlusOneRouteRoute
   ApiInvitationPresentRouteRoute: typeof ApiInvitationPresentRouteRoute
   ApiInvitationReplyRouteRoute: typeof ApiInvitationReplyRouteRoute
@@ -4052,6 +4065,13 @@ declare module '@tanstack/react-router' {
       path: '/api/invitation/fix-email'
       fullPath: '/api/invitation/fix-email'
       preLoaderRoute: typeof ApiInvitationFixEmailRouteRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/api/invitation/next': {
+      id: '/api/invitation/next'
+      path: '/api/invitation/next'
+      fullPath: '/api/invitation/next'
+      preLoaderRoute: typeof ApiInvitationNextRouteRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/api/invitation/plus-one': {
@@ -5556,6 +5576,7 @@ const rootRouteChildren: RootRouteChildren = {
   ApiDropFinalizeRouteRoute: ApiDropFinalizeRouteRoute,
   ApiDropPresignRouteRoute: ApiDropPresignRouteRoute,
   ApiInvitationFixEmailRouteRoute: ApiInvitationFixEmailRouteRoute,
+  ApiInvitationNextRouteRoute: ApiInvitationNextRouteRoute,
   ApiInvitationPlusOneRouteRoute: ApiInvitationPlusOneRouteRoute,
   ApiInvitationPresentRouteRoute: ApiInvitationPresentRouteRoute,
   ApiInvitationReplyRouteRoute: ApiInvitationReplyRouteRoute,

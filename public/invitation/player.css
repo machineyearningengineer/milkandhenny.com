@@ -568,7 +568,8 @@ button {
   .f + .t {
     margin-top: 4px;
   }
-  #es:not(:empty) {
+  #es:not(:empty),
+  #ehb:not(:empty) {
     grid-column: 1/-1;
   }
   #sh {
@@ -630,6 +631,11 @@ button {
   font-size: 15px;
   line-height: 1.45;
   letter-spacing: -0.03em;
+}
+/* the +1 card needs the room */
+.bringing .chk.pl,
+.bringing > a[href*="manage=1"] {
+  display: none !important;
 }
 .chk.pl.up {
   bottom: calc(76px + var(--sb));

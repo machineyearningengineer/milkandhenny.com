@@ -2463,6 +2463,7 @@
       $("#" + bad[0]).focus();
       return;
     }
+    if (!live.wished($("#hb"), $("#reply .yes"), (m) => ($("#hb-e").textContent = m))) return;
     document.activeElement.blur();
     done = true;
     typeEl.value = "";
@@ -2483,7 +2484,6 @@
           phone: $("#t").value,
           instagram: $("#ig").value,
           shiny: $("#s").checked,
-          marketing: $("#m").checked,
           signature: sig.store,
         }),
       (error) => {

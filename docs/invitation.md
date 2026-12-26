@@ -105,6 +105,10 @@ with the site's normal transfer.
 - A second reply from the same email sends the first ticket again. The page never shows that ticket.
 - Somebody waiting sees the address they gave on the last screen, with **Fix it** beside it. That works only in the
   browser that just answered, and until they're let in or turned down.
+- "I have wished Abel happy birthday" is a joke rule, checked on the page only and not stored. Forget it and the
+  button says it for you, then ticks it.
+- **Invite me to the next one too** is marketing consent. It's asked on the last screen, works only in the browser
+  that just answered, and is never assumed.
 - Instagram is optional and only admins see it: it links to their profile beside each name in the admin.
 - `INVITATION_WHATSAPP_URL` is the group's join link. It shows once somebody has answered, waiting or
   not, and in the ticket email, so don't put the address in the group. This repository is public:

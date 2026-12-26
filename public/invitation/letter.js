@@ -1178,6 +1178,7 @@ function invite(el, mode) {
     if (!f.n.value.trim()) return bad("I need a name for the door.", f.n);
     if (!/^\S+@\S+\.\S+$/.test(f.e.value)) return bad("That email doesn't look right.", f.e);
     if (!f.s.checked) return bad("No shine, no dance, no entry. Tick the box.", f.s);
+    if (!live.wished(f.hb, $(".reply .go"), (m) => ($(".reply .err").textContent = m))) return;
     document.activeElement?.blur();
     go("sign");
   };
@@ -1195,7 +1196,6 @@ function invite(el, mode) {
             phone: f.t.value,
             instagram: f.ig.value,
             shiny: f.s.checked,
-            marketing: f.m.checked,
             signature: sig.strokes.text
               ? { typed: sig.strokes.text }
               : { aspect: $(".pad").clientWidth / $(".pad").clientHeight, strokes: sig.strokes },

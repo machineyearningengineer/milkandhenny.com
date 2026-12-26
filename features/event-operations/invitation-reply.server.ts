@@ -49,7 +49,7 @@ import { sendTicketEmail } from "@/features/tickets/email.server";
 import { hashEmail } from "@/features/tickets/qr.server";
 import { getTicketByCurrentReference, listTicketsForEmail } from "@/features/tickets/store.server";
 import { TicketsService } from "@/features/tickets/tickets-service.server";
-import type { TicketRecord } from "@/features/tickets/types";
+import { isValidTicketId, type TicketRecord } from "@/features/tickets/types";
 import { sendEmail } from "@/lib/platform/email.server";
 import { log } from "@/lib/platform/logger.server";
 import { assessEmailAddress, normaliseEmail } from "@/lib/shared/email-address";
@@ -216,8 +216,11 @@ async function letIn(
   return { ok: true, already: false, ticketId: publicId(ticket), emailed: sent.queued };
 }
 
-async function rememberConsent(input: InvitationReplyInput, sourceRef: string): Promise<void> {
-  if (!input.marketingOptIn) return;
+async function rememberConsent(
+  input: Pick<InvitationReplyInput, "email" | "name" | "marketingOptIn">,
+  sourceRef: string,
+): Promise<boolean> {
+  if (!input.marketingOptIn) return false;
   try {
     await recordMarketingConsent({
       email: input.email,
@@ -227,8 +230,10 @@ async function rememberConsent(input: InvitationReplyInput, sourceRef: string): 
       consentVersion: TICKET_MARKETING_CONSENT_VERSION,
       privacyVersion: MARKETING_PRIVACY_NOTICE_VERSION,
     });
+    return true;
   } catch (error) {
     log.error("marketing.consent", "Invitation consent could not be saved", {}, error);
+    return false;
   }
 }
 
@@ -379,6 +384,34 @@ export async function fixOwnEmail(
     fix: createFixToken({ id: request.id, email }),
     emailed: result.emailed,
   };
+}
+
+/** A guest who has just answered asks to hear about the next one, from the last screen. */
+export async function inviteToNext(fix: string): Promise<{ ok: true } | Failure> {
+  const id = requestIdFromFixToken(fix);
+  const tooLate: Failure = {
+    ok: false,
+    status: 409,
+    error: "It's too late to do that here. Message me instead.",
+  };
+  let guest: { email: string; name: string };
+  let sourceRef: string;
+  if (isValidTicketId(id)) {
+    const ticket = await getTicketByCurrentReference(id);
+    if (!ticket?.email || ticket.eventSlug !== INVITATION_EVENT_SLUG || ticket.status !== "valid")
+      return tooLate;
+    guest = { email: normaliseEmail(ticket.email), name: ticket.holderName };
+    sourceRef = `invitation:${hashEmail(guest.email)}`;
+  } else {
+    const request = await requestById(INVITATION_EVENT_SLUG, id);
+    if (!request || request.status === "out") return tooLate;
+    guest = request;
+    sourceRef = `invitation:${request.id}`;
+  }
+  if (!isFixTokenFor(fix, { id, email: guest.email })) return tooLate;
+  return (await rememberConsent({ ...guest, marketingOptIn: true }, sourceRef))
+    ? { ok: true }
+    : { ok: false, status: 502, error: "That didn't save. Try again." };
 }
 
 /** Cancels a guest's ticket and tells them. They cannot answer their way back on. */

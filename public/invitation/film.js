@@ -1372,6 +1372,7 @@
       bad.focus();
       return;
     }
+    if (!live.wished($("#hb"), $("#reply .big"), (m) => ($("#ehb").textContent = m))) return;
     document.activeElement && document.activeElement.blur();
     show("sign", true);
   });
@@ -1466,7 +1467,6 @@
           phone: $("#t").value,
           instagram: $("#ig").value,
           shiny: $("#s").checked,
-          marketing: $("#x").checked,
           signature: typed.trim() ? { typed } : { strokes, aspect: 2 },
         }),
       (error) => {

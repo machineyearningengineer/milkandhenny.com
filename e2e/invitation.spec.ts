@@ -100,7 +100,11 @@ async function answer(page: Page, name: string, email: string) {
   await page.getByLabel("Full name").fill(name);
   await page.getByLabel("Email", { exact: true }).fill(email);
   await page.getByLabel(/wear something shiny/i).check();
+  // Forget the birthday and the button says it for you.
   await page.getByRole("button", { name: "NOW SIGN IT" }).click();
+  await expect(page.getByText("Wow. Not even a happy birthday?")).toBeVisible();
+  await page.getByRole("button", { name: "HAPPY BIRTHDAY, ABEL" }).click();
+  await expect(page.getByLabel(/wished Abel happy birthday/i)).toBeChecked();
   await page.getByRole("button", { name: "Type it" }).click();
   await page.locator("#ty").fill("Ada");
   const answered = page.waitForResponse("**/api/invitation/reply");
@@ -111,6 +115,8 @@ async function answer(page: Page, name: string, email: string) {
 test("a guest answers, signs and comes back", async ({ page }) => {
   const { ticket } = await answer(page, "Ada Lovelace", "ada.invitation@example.com");
   await expect(page.getByRole("heading", { name: "You're in, Ada." })).toBeVisible();
+  await page.getByRole("button", { name: "Invite me to the next one too" }).click();
+  await expect(page.getByText("Done. You'll hear about the next one.")).toBeVisible();
 
   await page.goto(`/shiny-shokoto?ticket=${ticket}`);
   await expect(page.getByRole("heading", { name: "You're in, Ada." })).toBeVisible();
