@@ -681,11 +681,11 @@ export async function createStarterPlan(eventSlug: string): Promise<Communicatio
   const thankYouAt = localDateAt(event, 1, 10);
   const surveyReminderAt = localDateAt(event, 4, 10);
   const emailMascotBase = `${BASE_URL}/media/email/mascots`;
-  const mediaVersion = "?v=10";
+  const mediaVersion = "?v=11";
   const preparationMascot = `${emailMascotBase}/plant-watering/walking-across.gif${mediaVersion}`;
   const gettingThereMascot = `${emailMascotBase}/walking-to-studio.gif${mediaVersion}`;
-  const dayOfMascot = `${emailMascotBase}/today.png${mediaVersion}`;
-  const feedbackMascot = `${emailMascotBase}/feedback-card.png${mediaVersion}`;
+  const dayOfMascot = `${emailMascotBase}/today.gif${mediaVersion}`;
+  const feedbackMascot = `${emailMascotBase}/feedback-card.gif${mediaVersion}`;
   const stages: NewStage[] = [
     {
       stageKey: "prepare",
@@ -732,7 +732,7 @@ export async function createStarterPlan(eventSlug: string): Promise<Communicatio
       body: "Today’s the day.\n\n## Where\n\n**{{event.venue}}**\n{{event.address}}\n\n## Timing\n\n{{event.timing}}\n\nFree parking is available. Follow the milk & henny signs once you enter the gate on the **left** when you arrive. There is a car park on the very first right from the gate that is right next to the venue.\n\nKeep your ticket email handy; a screenshot is fine.\n\nSee you soon.",
       media: [
         {
-          kind: "image",
+          kind: "gif",
           url: dayOfMascot,
           alt: "A small pixel character arrives at a small studio entrance",
         },
@@ -750,7 +750,7 @@ export async function createStarterPlan(eventSlug: string): Promise<Communicatio
       body: "Thank you for coming to **{{event.title}}**.\n\nWe would love to hear what you thought. It should take about two minutes:\n\n[Share your thoughts]({{survey.url}})\n\nWhat worked? What should we change? Would you come again?\n\nThank you for being there.",
       media: [
         {
-          kind: "image",
+          kind: "gif",
           url: feedbackMascot,
           alt: "A small pixel character walks beside a neat feedback bulletin",
         },

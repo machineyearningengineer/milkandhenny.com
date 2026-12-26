@@ -3,7 +3,7 @@ import { randomUUID } from "node:crypto";
 import { sendEmail } from "@/lib/platform/email.server";
 import { query, transaction } from "@/lib/platform/postgres.server";
 import { buildAppUrl } from "@/lib/shared/app-url";
-import { escapeEmailHtml, renderBrandedEmail } from "@/lib/shared/email-design";
+import { emailList, escapeEmailHtml, renderBrandedEmail } from "@/lib/shared/email-design";
 import { actionEmailHash, maskActionEmail } from "./action-links.server";
 import { resolveAdminNotificationDeepLink } from "./notification-destination";
 import { isValidEmail, normaliseEmail } from "@/lib/shared/email-address";
@@ -244,7 +244,7 @@ async function deliverImmediateAlerts(input: {
           origin,
           label: "operations alert",
           title: input.title,
-          contentHtml: `<p>${escapeEmailHtml(input.body)}</p>`,
+          contentHtml: `<p style="margin:0">${escapeEmailHtml(input.body)}</p>`,
           action: { label: "open in admin", url: actionUrl },
           note: "Personal details are kept in the authorised admin record, not this email.",
         }),
@@ -375,7 +375,8 @@ export async function sendTestAlert(input: {
         origin: appOrigin,
         label: "operations alert test",
         title: "Your alerts are configured",
-        contentHtml: "<p>This test confirms the durable operations email route is available.</p>",
+        contentHtml:
+          '<p style="margin:0">This test confirms the durable operations email route is available.</p>',
         action: {
           label: "open operations inbox",
           url: buildAppUrl(appOrigin, "/admin?view=operations"),
@@ -578,7 +579,12 @@ export async function sendOperationsDigests(now = new Date()): Promise<{
           origin,
           label: "operations digest",
           title: `${items.length} item${items.length === 1 ? "" : "s"} to review`,
-          contentHtml: `<ul>${items.map((item) => `<li><strong>${escapeEmailHtml(item.title)}</strong><br>${escapeEmailHtml(item.body)}</li>`).join("")}</ul>`,
+          contentHtml: emailList(
+            items.map(
+              (item) =>
+                `<strong>${escapeEmailHtml(item.title)}</strong><br>${escapeEmailHtml(item.body)}`,
+            ),
+          ),
           action: { label: "open operations inbox", url: inboxUrl },
         }),
       },

@@ -1,5 +1,9 @@
 import { buildAppUrl } from "@/lib/shared/app-url";
-import { escapeEmailHtml as escapeHtml, renderBrandedEmail } from "@/lib/shared/email-design";
+import {
+  escapeEmailHtml as escapeHtml,
+  renderBrandedEmail,
+  type BrandedEmailInput,
+} from "@/lib/shared/email-design";
 import type { InvitationDesign } from "./types";
 const MONO = "ui-monospace,'SF Mono',Menlo,Consolas,'Courier New',monospace";
 export const SERIF = "Georgia,'Times New Roman',serif";
@@ -62,16 +66,16 @@ export const picture = (origin: string, design: InvitationDesign) =>
   `<tr><td><img src="${escapeHtml(buildAppUrl(origin, `/media/email/shiny-shokoto/${design}.jpg`))}" width="480" alt="A pair of trousers, mid dance" style="display:block;width:100%;height:auto;border:0"></td></tr>`;
 
 /** Keep the action and safety copy intact when the recipient has an invitation. */
-export function renderEventFrame(
-  input: Parameters<typeof renderBrandedEmail>[0],
-  design?: InvitationDesign,
-) {
+export function renderEventFrame(input: BrandedEmailInput, design?: InvitationDesign) {
   if (!design) return renderBrandedEmail(input);
   const l = LOOKS[design];
-  return shell(l, input.title, input.label, [
+  return shell(l, input.title, input.preheader ?? input.label, [
     picture(input.origin, design),
     row(heading(l, input.title), "30px 28px 6px"),
-    row(`<div style="font-size:17px;line-height:1.55">${input.contentHtml}</div>`, "16px 28px 0"),
+    row(
+      `<div style="font-size:17px;line-height:1.55">${input.contentHtml}${input.alternativeHtml ?? ""}</div>`,
+      "16px 28px 0",
+    ),
     input.action
       ? row(button(l, escapeHtml(input.action.label), input.action.url), "22px 28px 0")
       : "",
@@ -81,7 +85,7 @@ export function renderEventFrame(
           "14px 28px 0",
         )
       : "",
-    input.afterFooterHtml ? row(input.afterFooterHtml) : "",
+    input.mediaHtml ? row(input.mediaHtml) : "",
     input.footerLink
       ? row(
           `<a style="color:${l.quiet}" href="${escapeHtml(input.footerLink.url)}">${escapeHtml(input.footerLink.label)}</a>`,
