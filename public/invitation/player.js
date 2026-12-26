@@ -3173,6 +3173,7 @@ function makeGL(cv, scr, gly, eng, sig) {
     Snd.setTune("song");
     Snd.seek(20);
   }
+  live.redraw=signature=>rewrite({signature});
   function rewrite({ signature }) {
     if (signature.typed) typed(signature.typed);
     else {

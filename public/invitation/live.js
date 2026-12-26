@@ -11,8 +11,9 @@ const live = (() => {
     dialog.style.cssText =
       "position:fixed;inset:0;margin:auto;width:min(340px,calc(100vw - 40px));height:fit-content;padding:0;border:0;outline:0;background:none;z-index:999";
     const inside = document.createElement("div");
-    inside.attachShadow({ mode: "open" }).innerHTML =
-      `<style>:host{display:block;box-sizing:border-box;padding:26px 24px 24px;border-radius:14px;background:#120d0a;color:#fff;font:17px/1.45 GeistMonoX,ui-monospace,monospace;text-align:left}p{margin:0 0 20px}button{display:block;box-sizing:border-box;width:100%;min-height:50px;margin:10px 0 0;border:1px solid #fff;border-radius:25px;background:none;color:#fff;font:inherit;cursor:pointer}button:first-of-type{background:#fff;color:#120d0a}label{display:block;margin:0 0 8px}input{display:block;box-sizing:border-box;width:100%;height:50px;margin:0;padding:0 12px;border:1px solid #fff;border-radius:4px;background:none;color:#fff;font:inherit;font-size:16px}.said{min-height:1.45em;margin:8px 0 4px;font-size:15px}:is(button,input):focus-visible{outline:2px solid #e8b64c;outline-offset:3px}</style>${html}`;
+    inside.attachShadow({
+      mode: "open",
+    }).innerHTML = `<style>:host{display:block;box-sizing:border-box;padding:26px 24px 24px;border-radius:14px;background:#120d0a;color:#fff;font:17px/1.45 GeistMonoX,ui-monospace,monospace;text-align:left}p{margin:0 0 20px}button{display:block;box-sizing:border-box;width:100%;min-height:50px;margin:10px 0 0;border:1px solid #fff;border-radius:25px;background:none;color:#fff;font:inherit;cursor:pointer}button:first-of-type{background:#fff;color:#120d0a}label{display:block;margin:0 0 8px}input{display:block;box-sizing:border-box;width:100%;height:50px;margin:0;padding:0 12px;border:1px solid #fff;border-radius:4px;background:none;color:#fff;font:inherit;font-size:16px}.said{min-height:1.45em;margin:8px 0 4px;font-size:15px}:is(button,input):focus-visible{outline:2px solid #e8b64c;outline-offset:3px}</style>${html}`;
     for (const type of ["pointerdown", "pointerup", "touchstart", "touchend", "click", "keydown"])
       dialog.addEventListener(type, (event) => event.stopPropagation());
     dialog.addEventListener("close", () => dialog.remove());
@@ -53,14 +54,15 @@ const live = (() => {
         real(query.includes("prefers-reduced-motion") ? "not all" : query);
       for (const sheet of document.styleSheets)
         for (let i = sheet.cssRules.length - 1; i >= 0; i--)
-          if (sheet.cssRules[i].conditionText?.includes("prefers-reduced-motion")) sheet.deleteRule(i);
+          if (sheet.cssRules[i].conditionText?.includes("prefers-reduced-motion"))
+            sheet.deleteRule(i);
     } else if (choice !== "still") askToDance();
   }
 
   async function post(path, body) {
     let response;
     try {
-      response = await fetch(`/api/invitation/${path}`, {
+      response = await fetch(path === "manage" ? "/shiny-shokoto" : `/api/invitation/${path}`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify(body),
@@ -107,7 +109,10 @@ const live = (() => {
   } catch {}
 
   const waiting = new WeakSet();
-  let answer = null;
+  const managed = config.managed;
+  let answer =
+    managed && !managed.entry.ticket ? { waiting: true, whatsapp: config.guest.whatsapp } : null;
+  if (answer) document.documentElement.classList.add("on-hold");
   let group = null;
   /* Until Abel says yes there's no ticket to bring someone on, film or thank anyone for. */
   const style = document.createElement("style");
@@ -123,6 +128,240 @@ const live = (() => {
     ".chk{pointer-events:auto;overflow-wrap:anywhere;text-wrap:balance}#done .chk,#in .chk{font-size:15px}" +
     ".chk button{display:inline;width:auto;height:auto;min-height:0;margin:-14px -8px;padding:14px 8px;border:0;background:none;color:inherit;font:inherit;letter-spacing:inherit;white-space:nowrap;cursor:pointer;text-decoration:underline;text-underline-offset:4px;text-decoration-thickness:1px}";
   document.head.append(style);
+
+  function editor() {
+    const guest = managed?.entry;
+    const open = box(
+      guest ? "Manage my RSVP" : "Redo signature",
+      `
+      <style>
+        h2:focus{outline:none}h2{font:600 23px/1.15 system-ui;margin:0 0 16px}label,summary,a,.help{font-size:14px}
+        label{margin:10px 0 4px}input,select{height:44px}a{color:inherit;display:inline-flex;align-items:center;min-height:44px}
+        select{display:block;width:100%;font:inherit;color:inherit;background:#120d0a}
+        summary{cursor:pointer;padding:12px 0;text-decoration:underline;text-underline-offset:4px}
+        canvas{width:100%;height:auto;background:#fff7eb;border-radius:8px;touch-action:none}
+        button.minor{font:inherit;font-size:14px;background:none;color:inherit;border:0;text-decoration:underline;margin:0;min-height:44px}
+        .help{margin:8px 0;color:#e0d4c9}.said:empty{display:none}button:disabled{opacity:.5}
+      </style>
+      <form>
+      <h2 tabindex="-1" autofocus>${guest ? "My RSVP" : "Redo signature"}</h2>
+      ${
+        guest
+          ? `<div id="links"></div><label for="name">Full name</label><input id="name" required maxlength="120" autocomplete="name">
+      <label for="phone">Phone (optional)</label><input id="phone" type="tel" autocomplete="tel">
+      <label for="instagram">Instagram (optional)</label><input id="instagram" autocapitalize="none">
+      <label for="address">RSVP email</label><select id="address"></select>
+      <details><summary>Verify another email</summary>
+      <p class="help">Only add your own address. It will also let you sign in to your Milk &amp; Henny account. Save other changes first.</p>
+      <label for="newemail">New email</label><input id="newemail" type="text" inputmode="email" autocomplete="off">
+      <button id="verify" type="button">Send verification link</button><p class="help" role="status" id="sent"></p><a href="/access?returnTo=%2Fshiny-shokoto%3Fmanage%3D1">Verify your current email again</a></details>`
+          : ""
+      }
+      <details id="signature" ${guest ? "" : "open"}><summary>Redo signature</summary>
+      <canvas width="840" height="336" aria-label="Draw your signature or type below"></canvas>
+      <button type="button" class="minor" id="clear">Start again</button>
+      <label for="typed">Or type your signature</label><input id="typed" maxlength="40" autocomplete="off"></details>
+      <p class="said" role="alert"></p>
+      <button id="save">Save changes</button><button type="button" id="close">Cancel</button>
+      ${guest ? `<details><summary>Withdraw RSVP</summary><p class="help">${guest.ticket ? "Your ticket will stop working and your spot will be released." : "You’ll lose your place in the queue."} This can’t be undone.</p><button type="button" id="withdraw">Yes, withdraw my RSVP</button></details>` : '<a href="/shiny-shokoto?manage=1">Edit my details</a>'}
+      </form>`,
+    );
+    if (!open) return;
+    manageLink.style.visibility = "hidden";
+    open.dialog.addEventListener("close", () => {
+      manageLink.style.visibility = "";
+    });
+    const one = (selector) => open.find(selector)[0];
+    const form = one("form"),
+      problem = one(".said"),
+      pad = one("canvas"),
+      typed = one("#typed");
+    const ctx = pad.getContext("2d");
+    ctx.lineWidth = 8;
+    ctx.lineCap = "round";
+    let strokes = [],
+      active = null;
+    function clear() {
+      strokes = [];
+      active = null;
+      ctx.clearRect(0, 0, pad.width, pad.height);
+    }
+    one("#clear").onclick = () => {
+      clear();
+      typed.value = "";
+    };
+    typed.oninput = clear;
+    function draw(e) {
+      if (active !== e.pointerId) return;
+      const r = pad.getBoundingClientRect(),
+        x = (e.clientX - r.left) / r.width,
+        y = (e.clientY - r.top) / r.height;
+      const stroke = strokes.at(-1),
+        [a, b] = stroke.at(-1) || [x, y];
+      stroke.push([x, y]);
+      ctx.beginPath();
+      ctx.moveTo(a * 840, b * 336);
+      ctx.lineTo(x * 840, y * 336);
+      ctx.stroke();
+    }
+    pad.onpointerdown = (e) => {
+      if (active !== null || strokes.length >= 120) return;
+      typed.value = "";
+      active = e.pointerId;
+      pad.setPointerCapture(active);
+      strokes.push([]);
+      draw(e);
+    };
+    pad.onpointermove = draw;
+    pad.onlostpointercapture = () => {
+      active = null;
+    };
+    one("#close").onclick = () => open.dialog.close();
+    let busy = false;
+    async function submit(data) {
+      if (busy) return;
+      busy = true;
+      problem.textContent = "";
+      for (const b of form.querySelectorAll("button")) b.disabled = true;
+      try {
+        return await post("manage", data);
+      } catch (e) {
+        problem.textContent = e.message;
+        problem.scrollIntoView({ block: "nearest" });
+      } finally {
+        busy = false;
+        for (const b of form.querySelectorAll("button")) b.disabled = false;
+      }
+    }
+    open.dialog.addEventListener("cancel", (e) => {
+      if (busy) e.preventDefault();
+    });
+    if (guest) {
+      for (const field of ["name", "phone", "instagram"])
+        one("#" + field).value = guest[field] || "";
+      for (const email of managed.emails)
+        one("#address").add(new Option(email, email, false, email === guest.email));
+      if (managed.emails.length === 1) {
+        const address = one("#address");
+        address.disabled = true;
+        address.style.cssText = "appearance:none;opacity:1;color:inherit;border:0;height:26px";
+      }
+      for (const other of managed.other) {
+        const link = document.createElement("a");
+        link.href = "?manage=1&entry=" + other.id;
+        link.textContent = "Switch to " + other.name;
+        one("#links").append(link);
+      }
+      one("#verify").onclick = async () => {
+        const email = one("#newemail").value.trim();
+        if (await submit({ action: "verify", email }))
+          one("#sent").textContent =
+            "Open the link in your new inbox, then select that address and save.";
+      };
+      one("#newemail").onkeydown = (e) => {
+        if (e.key === "Enter") {
+          e.preventDefault();
+          one("#verify").click();
+        }
+      };
+      one("#withdraw").onclick = async () => {
+        if (await submit({ action: "withdraw", id: guest.id, previousEmail: guest.email })) {
+          open.dialog.close();
+          location.replace("/shiny-shokoto?withdrawn=1");
+        }
+      };
+    }
+    form.onsubmit = async (e) => {
+      e.preventDefault();
+      const signature = typed.value.trim()
+        ? { typed: typed.value.trim() }
+        : strokes.length
+          ? tidy({ aspect: 2.5, strokes })
+          : undefined;
+      if (!guest) {
+        const result = await submit({
+          action: "redo",
+          fix: answer.check?.fix || answer.redo,
+          signature,
+        });
+        if (result) {
+          live.redraw(result.signature);
+          open.dialog.close();
+        }
+        return;
+      }
+      const data = {
+        action: "save",
+        id: guest.id,
+        previousEmail: guest.email,
+        email: one("#address").value,
+        name: one("#name").value,
+        phone: one("#phone").value,
+        instagram: one("#instagram").value,
+        signature,
+      };
+      if (await submit(data)) {
+        history.replaceState(null, "", "/shiny-shokoto?manage=1&entry=" + guest.id + "#saved");
+        location.reload();
+      }
+    };
+  }
+
+  const manageLink = document.createElement("a");
+  manageLink.href = "/shiny-shokoto?manage=1";
+  manageLink.textContent = config.guest ? "Edit my details" : "Already RSVP’d?";
+  manageLink.style.cssText =
+    "position:fixed;z-index:48;left:50%;transform:translateX(-50%);top:calc(48px + env(safe-area-inset-top));display:flex;align-items:center;min-height:44px;padding:0 13px;white-space:nowrap;border-radius:24px;background:#160f0de0;color:#fff;font:13px GeistMonoX,monospace;letter-spacing:-.035em;text-decoration:underline;text-underline-offset:3px";
+  manageLink.addEventListener("click", (e) => {
+    e.stopPropagation();
+    if (managed || answer?.check?.fix || answer?.redo) {
+      e.preventDefault();
+      editor();
+    }
+  });
+  const flatHeader = () => {
+    if (manageLink.dataset.flat) return;
+    manageLink.dataset.flat = "true";
+    const light = ["cloth", "player"].includes(config.design);
+    manageLink.style.cssText +=
+      ";top:calc(8px + env(safe-area-inset-top));background:transparent;color:" +
+      (light ? "#17120c" : "#fff") +
+      ";font-weight:600";
+    if (config.design !== "ring") {
+      manageLink.style.top = "calc(40px + env(safe-area-inset-top))";
+      if (light) {
+        manageLink.style.left = config.design === "cloth" ? "24px" : "20px";
+        manageLink.style.transform = "none";
+        manageLink.style.padding = "0";
+      }
+    }
+  };
+  document.body.append(manageLink);
+  if (!config.guest) {
+    const hide = (e) => {
+      if (e.composedPath().includes(manageLink) || e.target.closest?.("dialog")) return;
+      if (!answer) manageLink.remove();
+      document.removeEventListener("pointerdown", hide, true);
+    };
+    document.addEventListener("pointerdown", hide, true);
+    document.addEventListener("focusin", (e) => {
+      if (!answer && e.target.matches("input,textarea")) manageLink.remove();
+    });
+  }
+  if (managed && location.hash !== "#saved")
+    setTimeout(() => {
+      const existing = document.querySelector("dialog[open]");
+      if (existing) existing.addEventListener("close", editor, { once: true });
+      else editor();
+    }, 0);
+  if (new URLSearchParams(location.search).has("withdrawn")) {
+    const notice = box(
+      "RSVP withdrawn",
+      "<p>Your RSVP has been withdrawn.</p><button>Close</button>",
+    );
+    if (notice) notice.find("button")[0].onclick = () => notice.dialog.close();
+    history.replaceState(null, "", location.pathname);
+  }
 
   return {
     guest: config.guest || null,
@@ -206,6 +445,10 @@ const live = (() => {
 
     /* Keep the screenshot free of email addresses. Only the dialog shows the address. */
     checkEmail(line, look = "") {
+      manageLink.textContent =
+        answer?.check?.fix || answer?.redo ? "Redo signature" : "Edit my details";
+      flatHeader();
+      if (!manageLink.isConnected) document.body.append(manageLink);
       if (!answer?.check?.fix) return null;
       document.querySelector(".chk")?.remove(); // some of them draw the last screen more than once
       const note = document.createElement("p");

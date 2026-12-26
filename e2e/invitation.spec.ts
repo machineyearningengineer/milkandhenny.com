@@ -1,3 +1,4 @@
+import { createHash, randomUUID } from "node:crypto";
 import { expect, test, type Page } from "@playwright/test";
 import { Pool } from "pg";
 
@@ -143,7 +144,57 @@ test("a guest who has to be let in is told so, with no ticket", async ({ page })
   await expect(email).toHaveValue("tobi.b@example.com");
   await page.keyboard.press("Escape");
   await expect(email).toHaveCount(0);
+  // The same browser can replace just its signature without an inbox round trip.
+  await page.getByRole("link", { name: "Redo signature" }).click();
+  const redo = page.getByRole("dialog", { name: "Redo signature" });
+  await redo.getByLabel("Or type your signature").fill("Tobi B");
+  await redo.getByRole("button", { name: "Save changes" }).click();
+  await expect(redo).toHaveCount(0);
+  expect(
+    (
+      await pool.query(
+        "select signature from invitation_requests where event_slug=$1 and email=$2",
+        [SLUG, "tobi.b@example.com"],
+      )
+    ).rows[0].signature,
+  ).toEqual({ typed: "Tobi B" });
   await pool.query("update invitations set approval = false where event_slug = $1", [SLUG]);
+});
+
+test("a returning guest verifies their inbox and edits an existing RSVP", async ({ page }) => {
+  test.setTimeout(90_000);
+  const email = "returning@example.com",
+    challenge = randomUUID(),
+    token = randomUUID();
+  const hash = (s: string) => createHash("sha256").update(s).digest("hex");
+  const path = "/shiny-shokoto?manage=1";
+  await pool.query(
+    `insert into invitation_requests (event_slug,email,name,design,signature) values ($1,$2,'Sam Guest','film','{"typed":"Sam"}')`,
+    [SLUG, email],
+  );
+  await page.goto(path);
+  await expect(page.getByRole("heading", { name: "Manage my RSVP" })).toBeVisible();
+  await pool.query(
+    `insert into event_person_login_challenges(id,email,email_hash,token_hash,code_hash,purpose,return_to,expires_at)
+    values ($1,$2,$3,$4,$5,'sign-in',$6,now()+interval '15 minutes')`,
+    [challenge, email, hash(email), hash(token), hash("unused"), path],
+  );
+  await page.goto(`/access/verify#challenge=${challenge}&token=${token}`);
+  await page.getByRole("button", { name: "continue securely" }).click();
+  const editor = page.getByRole("dialog", { name: "Manage my RSVP" });
+  await expect(editor).toBeVisible({ timeout: 15000 });
+  await editor.getByLabel("Full name").fill("Alex Guest");
+  await editor.getByText("Redo signature").click();
+  await editor.getByLabel("Or type your signature").fill("Alex");
+  await editor.getByRole("button", { name: "Save changes" }).click();
+  await expect(page.getByRole("heading", { name: "I've got you down, Alex." })).toBeVisible({
+    timeout: 15000,
+  });
+  await page.getByText("Edit my details", { exact: true }).click();
+  await expect(editor.getByLabel("Full name")).toHaveValue("Alex Guest");
+  await editor.getByText("Withdraw RSVP", { exact: true }).click();
+  await editor.getByRole("button", { name: "Yes, withdraw my RSVP" }).click();
+  await expect(page.getByText("Your RSVP has been withdrawn.")).toBeVisible();
 });
 
 test("a note from a phone reaches the wall", async ({ page }) => {

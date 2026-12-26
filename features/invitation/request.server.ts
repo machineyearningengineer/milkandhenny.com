@@ -42,3 +42,10 @@ export function cleanName(value: unknown): string | null {
   const name = value.replace(/\s+/g, " ").trim();
   return name && name.length <= 120 ? name : null;
 }
+
+/** Keeps the digits people type and how they grouped the country code; null when it is no number. */
+export function readPhone(value: unknown): string | null | undefined {
+  if (typeof value !== "string" || !value.trim()) return undefined;
+  const phone = value.replace(/[\s().-]/g, "");
+  return /^\+?\d{7,15}$/.test(phone) ? phone : null;
+}

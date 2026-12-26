@@ -106,6 +106,7 @@ export function safeReturnTo(value: unknown): string {
     return "/my";
   }
   const allowed =
+    decodedPathname === "/shiny-shokoto" ||
     decodedPathname === "/" ||
     [
       "/my",

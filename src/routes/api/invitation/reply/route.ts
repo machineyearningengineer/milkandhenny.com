@@ -1,19 +1,19 @@
 import { createFileRoute } from "@tanstack/react-router";
 
+import { createFixToken } from "@/features/invitation/fix-token.server";
 import { answerInvitation } from "@/features/event-operations/invitation-reply.server";
-import { cleanName, failed, readRecord, tooMany } from "@/features/invitation/request.server";
+import {
+  cleanName,
+  failed,
+  readPhone,
+  readRecord,
+  tooMany,
+} from "@/features/invitation/request.server";
 import { isInvitationDesign, parseInstagram, parseSignature } from "@/features/invitation/types";
 import { whatsappGroupUrl } from "@/features/invitation/whatsapp.server";
 import { apiErrorFromRequest } from "@/lib/platform/api-error";
 import { getBaseUrlForRequest } from "@/lib/shared/config";
 import { assessEmailAddress } from "@/lib/shared/email-address";
-
-/** Keeps the digits people type and how they grouped the country code; null when it is no number. */
-function readPhone(value: unknown): string | null | undefined {
-  if (typeof value !== "string" || !value.trim()) return undefined;
-  const phone = value.replace(/[\s().-]/g, "");
-  return /^\+?\d{7,15}$/.test(phone) ? phone : null;
-}
 
 async function handlePOST(request: Request) {
   const limited = await tooMany(request, "reply", 100);
@@ -65,7 +65,13 @@ async function handlePOST(request: Request) {
     return Response.json(
       result.already
         ? { already: true, emailed: result.emailed, whatsapp }
-        : { already: false, emailed: result.emailed, ticket: result.ticketId, whatsapp },
+        : {
+            already: false,
+            emailed: result.emailed,
+            ticket: result.ticketId,
+            redo: createFixToken({ id: result.ticketId, email: email.normalized }),
+            whatsapp,
+          },
       { headers: { "Cache-Control": "private, no-store" } },
     );
   } catch (error) {

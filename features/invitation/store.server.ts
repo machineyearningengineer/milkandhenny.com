@@ -1,6 +1,6 @@
 import { randomBytes } from "node:crypto";
 
-import { query, queryOne } from "@/lib/platform/postgres.server";
+import { query, queryOne, transaction } from "@/lib/platform/postgres.server";
 import {
   firstName,
   WALL_WORDS,
@@ -67,6 +67,32 @@ export function requestById(eventSlug: string, id: string): Promise<InvitationRe
     `select ${REQUEST_COLUMNS} from invitation_requests where event_slug = $1 and id = $2`,
     [eventSlug, id],
   );
+}
+
+/** Hold the waiting row while issuing the ticket. An edit or withdrawal must not
+ * succeed between reading the guest's details and copying them to the ticket. */
+export async function approveLocked<T extends { ok: boolean }>(
+  eventSlug: string,
+  id: string,
+  issue: (request: InvitationRequest) => Promise<T>,
+): Promise<T | null> {
+  if (!UUID.test(id)) return null;
+  return transaction(async (client) => {
+    const request = (
+      await client.query<InvitationRequest>(
+        `select ${REQUEST_COLUMNS} from invitation_requests where event_slug=$1 and id=$2 for update`,
+        [eventSlug, id],
+      )
+    ).rows[0];
+    if (!request) return null;
+    const result = await issue(request);
+    if (result.ok && request.status !== "in")
+      await client.query(
+        "update invitation_requests set status='in',decided_at=now() where id=$1",
+        [id],
+      );
+    return result;
+  });
 }
 
 export function requestByEmail(

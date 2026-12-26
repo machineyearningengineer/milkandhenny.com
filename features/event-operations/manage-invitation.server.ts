@@ -1,0 +1,229 @@
+import { isValidTicketId } from "@/features/tickets/types";
+import type { PoolClient } from "pg";
+import { transaction } from "@/lib/platform/postgres.server";
+import { getAttendeeSessionForRequest } from "@/features/attendee-access/session.server";
+import {
+  requestAttendeeAccess,
+  requestFingerprint,
+} from "@/features/attendee-access/access.server";
+import {
+  markTicketStatusInTransaction,
+  updateTicketHolderInTransaction,
+} from "@/features/tickets/store.server";
+import { invitationIsOpen } from "@/features/invitation/takeover.server";
+import {
+  cleanName,
+  readPhone,
+  failed,
+  readRecord,
+  tooMany,
+} from "@/features/invitation/request.server";
+import { isFixTokenFor, requestIdFromFixToken } from "@/features/invitation/fix-token.server";
+import {
+  INVITATION_EVENT_SLUG as slug,
+  MANAGE_PATH,
+  parseInstagram,
+  parseSignature,
+  type InvitationSignature,
+  type InvitationDesign,
+} from "@/features/invitation/types";
+import { normaliseEmail } from "@/lib/shared/email-address";
+import { getBaseUrlForRequest } from "@/lib/shared/config";
+import { apiErrorFromRequest } from "@/lib/platform/api-error";
+
+type Entry = {
+  id: string;
+  name: string;
+  email: string;
+  phone: string | null;
+  instagram: string | null;
+  design: InvitationDesign;
+  signature: InvitationSignature;
+  ticket: string | null;
+};
+const headers = { "Cache-Control": "private, no-store" };
+const changed = () => failed(409, "Your RSVP has changed. Open it again to continue.");
+
+async function addresses(client: PoolClient, personId: string) {
+  const result = await client.query<{ email: string }>(
+    `select lower(email_address) as email from event_person_identifiers
+ where person_id=$1 and kind='email' and verified_at is not null and historical_until is null and email_address is not null order by verified_at desc for share`,
+    [personId],
+  );
+  return result.rows.map((row) => row.email);
+}
+
+// The issued reply replaces the waiting request. Never use the public ticket URL as proof of ownership.
+async function entries(client: PoolClient, emails: string[]) {
+  const waiting = await client.query<Entry>(
+    `select id,name,email,phone,instagram,design,signature,null as ticket
+ from invitation_requests where event_slug=$1 and status='waiting' and email=any($2::text[]) for update`,
+    [slug, emails],
+  );
+  const admitted = await client.query<Entry>(
+    `select r.id,t.holder_name as name,lower(t.email) as email,r.phone,r.instagram,r.design,r.signature,
+ coalesce(t.access_reference,t.id) as ticket from invitation_replies r join tickets t on t.id=r.ticket_id
+ where r.event_slug=$1 and t.event_slug=$1 and t.status='valid' and t.kind='free' and t.redeemed_at is null
+ and lower(t.email)=any($2::text[]) for update of t,r`,
+    [slug, emails],
+  );
+  return [...admitted.rows, ...waiting.rows];
+}
+
+export async function managedInvitation(personId: string, id?: string | null) {
+  return transaction(async (client) => {
+    const emails = await addresses(client, personId);
+    const rows = await entries(client, emails);
+    const entry = id ? rows.find((row) => row.id === id) : rows[0];
+    if (!entry) return null;
+    return {
+      entry,
+      emails,
+      other: rows.filter((row) => row !== entry).map(({ id, name }) => ({ id, name })),
+    };
+  });
+}
+
+export async function editInvitation(personId: string, body: Record<string, unknown>) {
+  return transaction(async (client) => {
+    const emails = await addresses(client, personId);
+    const entry = (await entries(client, emails)).find((row) => row.id === body.id);
+    if (!entry || entry.email !== body.previousEmail) return changed();
+    const ticket = entry.ticket
+      ? (
+          await client.query<{ ticket_id: string }>(
+            "select ticket_id from invitation_replies where id=$1",
+            [entry.id],
+          )
+        ).rows[0].ticket_id
+      : null;
+    if (body.action === "withdraw") {
+      if (ticket) {
+        await markTicketStatusInTransaction(client, ticket, "void");
+        await client.query(
+          "delete from invitation_requests where event_slug=$1 and email=$2 and status='in'",
+          [slug, entry.email],
+        );
+      } else
+        await client.query("delete from invitation_requests where id=$1 and status='waiting'", [
+          entry.id,
+        ]);
+      return Response.json({ withdrawn: true }, { headers });
+    }
+    const name = cleanName(body.name),
+      phone = readPhone(body.phone),
+      instagram = parseInstagram(body.instagram);
+    const signature =
+      body.signature === undefined ? entry.signature : parseSignature(body.signature);
+    const email = typeof body.email === "string" ? normaliseEmail(body.email) : "";
+    if (body.action !== "save" || !name || !signature)
+      return failed(400, "Check your name and signature.");
+    if (phone === null) return failed(400, "Check your phone number or leave it blank.");
+    if (instagram === null) return failed(400, "Check your Instagram handle or leave it blank.");
+    if (!emails.includes(email)) return failed(403, "Verify that address first.");
+    if (email !== entry.email) {
+      const clash = await client.query(
+        `select 1 from invitation_requests where event_slug=$1 and email=$2
+ union all select 1 from tickets where event_slug=$1 and lower(email)=$2 and status='valid'`,
+        [slug, email],
+      );
+      if (clash.rowCount) return failed(409, "That address already has an RSVP.");
+      await client.query(
+        `update invitation_plus_ones p set guest_email=$3 from tickets t where t.id=p.ticket_id and t.event_slug=$1 and p.guest_email=$2`,
+        [slug, entry.email, email],
+      );
+    }
+    const values = [name, phone ?? null, instagram ?? null, JSON.stringify(signature)];
+    if (ticket) {
+      await updateTicketHolderInTransaction(client, ticket, { holderName: name, email });
+      await client.query(
+        "update invitation_replies set phone=$1,instagram=$2,signature=$3 where id=$4",
+        [...values.slice(1), entry.id],
+      );
+    }
+    await client.query(
+      `update invitation_requests set name=$1,phone=$2,instagram=$3,signature=$4,email=$5
+ where event_slug=$6 and email=$7 and status=$8`,
+      [...values, email, slug, entry.email, ticket ? "in" : "waiting"],
+    );
+    return Response.json({ saved: true }, { headers });
+  });
+}
+
+export async function redoSignature(body: Record<string, unknown>) {
+  const signature = parseSignature(body.signature);
+  if (!signature || typeof body.fix !== "string")
+    return failed(400, "Sign or type your name first.");
+  const fix = body.fix,
+    id = requestIdFromFixToken(fix);
+  if (isValidTicketId(id)) {
+    return transaction(async (client) => {
+      const ticket = (
+        await client.query<{ id: string; email: string }>(
+          `select t.id,lower(t.email) as email from tickets t join invitation_replies r on r.ticket_id=t.id
+ where t.id=$1 and t.event_slug=$2 and t.status='valid' and t.redeemed_at is null and t.access_reference is null
+ and r.created_at>now()-interval '30 minutes' for update of t,r`,
+          [id, slug],
+        )
+      ).rows[0];
+      if (!ticket?.email || !isFixTokenFor(fix, ticket)) return changed();
+      await client.query("update invitation_replies set signature=$2 where ticket_id=$1", [
+        id,
+        JSON.stringify(signature),
+      ]);
+      return Response.json({ signature }, { headers });
+    });
+  }
+  if (!/^[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}$/.test(id)) return changed();
+  return transaction(async (client) => {
+    const row = (
+      await client.query<{ id: string; email: string }>(
+        `select id,email from invitation_requests where event_slug=$1 and id=$2 and status='waiting' and created_at>now()-interval '30 minutes' for update`,
+        [slug, id],
+      )
+    ).rows[0];
+    if (!row || !isFixTokenFor(fix, row)) return changed();
+    await client.query("update invitation_requests set signature=$2 where id=$1", [
+      id,
+      JSON.stringify(signature),
+    ]);
+    return Response.json({ signature }, { headers });
+  });
+}
+
+export async function manageRequest(request: Request) {
+  if (
+    request.headers.get("origin") !== getBaseUrlForRequest(request) ||
+    request.headers.get("content-type")?.split(";")[0] !== "application/json"
+  )
+    return failed(403, "Open your invitation again.");
+  try {
+    const limit = await tooMany(request, "manage", 100);
+    if (limit) return limit;
+    const body = await readRecord(request);
+    if (!body || !(await invitationIsOpen())) return failed(400, "This invitation is closed.");
+    if (body.action === "redo") return await redoSignature(body);
+    const session = await getAttendeeSessionForRequest(request);
+    if (!session?.personId || session.pendingMfa) return failed(401, "Verify your email again.");
+    if (body.action === "verify" && typeof body.email === "string") {
+      const sent = await requestAttendeeAccess({
+        email: body.email,
+        origin: getBaseUrlForRequest(request),
+        ipFingerprint: requestFingerprint(request),
+        returnTo: MANAGE_PATH,
+        purpose: "add-email",
+        authenticatedPersonId: session.personId,
+        authenticatedAt: session.authenticatedAt,
+      });
+      return sent.ok ? Response.json({ sent: true }, { headers }) : failed(sent.status, sent.error);
+    }
+    return await editInvitation(session.personId, body);
+  } catch (error) {
+    return apiErrorFromRequest(
+      request,
+      "invitation.manage",
+      "Couldn’t update your RSVP. Open it again to check.",
+      error,
+    );
+  }
+}

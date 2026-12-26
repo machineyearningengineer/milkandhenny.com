@@ -1,3 +1,8 @@
+import {
+  editInvitation,
+  managedInvitation,
+  redoSignature,
+} from "@/features/event-operations/manage-invitation.server";
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 
 process.env.AUTH_SECRET = "test-secret-value-long-enough-to-pass";
@@ -136,6 +141,73 @@ describeWithDatabase("invitation (postgres)", () => {
     await truncateAll();
     forgetTakeover();
     sendEmail.mockReset().mockResolvedValue({ ok: true, id: "email" });
+  });
+
+  it("lets only verified owners edit, keeps approval and ticket, and withdraws from the wall", async () => {
+    await seed("published", 5, { approval: true });
+    const first = await answer();
+    if (!("waiting" in first) || !first.check) throw new Error("Expected a waiting reply");
+    expect(sendEmail.mock.calls[0][0].html).toContain("Manage my RSVP");
+    const { fix } = first.check;
+    expect((await redoSignature({ fix: fix + "x", signature })).status).toBe(409);
+    expect((await redoSignature({ fix, signature: { typed: "Ada" } })).ok).toBe(true);
+    const [{ id: person }] = await query<{ id: string }>(
+      "insert into event_people default values returning id",
+    );
+    await query(
+      `insert into event_person_identifiers(person_id,kind,value_hash,email_address,verified_at) values ($1,'email',repeat('a',64),'ada@example.com',now()),($1,'email',repeat('b',64),'new@example.com',now())`,
+      [person],
+    );
+    const waiting = await managedInvitation(person);
+    expect(waiting?.entry.signature).toEqual({ typed: "Ada" });
+    const save = {
+      action: "save",
+      id: waiting?.entry.id,
+      previousEmail: "ada@example.com",
+      email: "new@example.com",
+      name: "Ada B",
+      phone: "+44 7700900123",
+      instagram: "@ada",
+      signature,
+    };
+    expect((await editInvitation("0198e9d8-53d7-7db7-9834-8896a69f1bdb", save)).status).toBe(409);
+    expect((await editInvitation(person, { ...save, email: "other@example.com" })).status).toBe(
+      403,
+    );
+    expect((await editInvitation(person, save)).ok).toBe(true);
+    expect((await redoSignature({ fix, signature })).status).toBe(409);
+    expect((await approveRequest(waiting!.entry.id, context)).ok).toBe(true);
+    const admitted = await managedInvitation(person);
+    expect(admitted?.entry).toMatchObject({
+      name: "Ada B",
+      phone: "+447700900123",
+      instagram: "ada",
+      email: "new@example.com",
+      signature,
+    });
+    expect(admitted?.entry.ticket).toBeTruthy();
+    expect((await editInvitation(person, save)).status).toBe(409);
+    const edit = {
+      ...save,
+      id: admitted!.entry.id,
+      previousEmail: "new@example.com",
+      email: "ada@example.com",
+      name: "Grace B",
+      signature: { typed: "GB" },
+    };
+    expect((await editInvitation(person, edit)).ok).toBe(true);
+    expect((await managedInvitation(person))?.entry).toMatchObject({
+      ticket: admitted!.entry.ticket,
+      signature: { typed: "GB" },
+      name: "Grace B",
+      email: "ada@example.com",
+    });
+    expect((await listWall(SLUG))[0].signature).toEqual({ typed: "GB" });
+    expect(
+      (await editInvitation(person, { ...edit, previousEmail: edit.email, action: "withdraw" })).ok,
+    ).toBe(true);
+    expect(await managedInvitation(person)).toBeNull();
+    expect(await listWall(SLUG)).toHaveLength(0);
   });
 
   it("gives a guest a ticket, keeps their signature and emails both", async () => {

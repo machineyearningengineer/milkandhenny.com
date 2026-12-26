@@ -1,3 +1,4 @@
+import { MANAGE_PATH } from "@/features/invitation/types";
 import { Disclosure, DisclosureSummary } from "@/components/Disclosure";
 import { type FormEvent, type RefObject, useCallback, useRef, useState } from "react";
 import { Link, useNavigate, useRouter } from "@tanstack/react-router";
@@ -10,6 +11,7 @@ import { PasskeySignIn } from "./PasskeySignIn";
 type AccessPageProps = { returnTo: string; initialMessage?: string };
 
 export function AccessPage({ returnTo, initialMessage = "" }: AccessPageProps) {
+  const managing = returnTo === MANAGE_PATH;
   const navigate = useNavigate();
   const router = useRouter();
   const { email, setEmail, remember } = useBrowserProfileForm();
@@ -24,6 +26,7 @@ export function AccessPage({ returnTo, initialMessage = "" }: AccessPageProps) {
     async (destination: string) => {
       window.history.replaceState(null, "", window.location.pathname);
       await resetAuthenticatedData(router);
+      if (destination === MANAGE_PATH) return window.location.replace(destination);
       await navigate({ to: destination, replace: true });
     },
     [navigate, router],
@@ -82,9 +85,13 @@ export function AccessPage({ returnTo, initialMessage = "" }: AccessPageProps) {
       </Link>
       <div className="my-auto py-14">
         <header>
-          <h1 className="font-serif text-5xl leading-tight">sign in</h1>
+          <h1 className="font-serif text-5xl leading-tight">
+            {managing ? "Manage my RSVP" : "sign in"}
+          </h1>
           <p className="mt-3 font-serif text-lg leading-relaxed theme-muted">
-            Continue with a passkey, or use your email.
+            {managing
+              ? "Use the email you gave for Shiny Shokoto. We’ll send a private link to your invitation."
+              : "Continue with a passkey, or use your email."}
           </p>
         </header>
 
