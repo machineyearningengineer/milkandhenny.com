@@ -17,7 +17,7 @@ test("browse publicly, verify before posting, recover draft and remove request",
     await expect(page.locator("#words text")).toHaveCount(24);
     await expect(page.locator("#submit")).toBeDisabled();
     await expect(page.locator("#reveal")).toHaveCSS("opacity", "0");
-    await page.locator("#title").fill(name);
+    await page.getByLabel("Song title").fill(name);
     await expect(page.locator("#submit")).toBeDisabled();
     await page.locator("#artist").fill("  ");
     await expect(page.locator("#submit")).toBeDisabled();
@@ -42,7 +42,7 @@ test("browse publicly, verify before posting, recover draft and remove request",
     await expect(page.locator("#status")).toContainText("You requested");
     await page.reload();
     await expect(page.locator("#status")).not.toContainText("Sign in");
-    await expect(page.locator("#mine")).toContainText(name);
+    await expect(page.locator("header")).toBeHidden();
     await page
       .locator("#words")
       .getByRole("button", { name: new RegExp(name) })
@@ -50,6 +50,7 @@ test("browse publicly, verify before posting, recover draft and remove request",
     await expect(page.getByRole("button", { name: "Remove my request" })).toBeVisible();
     await page.locator("#close").click();
     await page.locator("#all").click();
+    await expect(page.getByRole("heading", { name: "Your picks" })).toBeVisible();
     await page
       .locator("#list")
       .getByRole("button", { name: new RegExp(name) })
@@ -85,7 +86,7 @@ test("touch ripples settle without voting, opening the sleeve or starting sound"
   await expect(page.locator("#ripples circle")).toHaveCount(0);
   await expect(page.locator("#words g[style*='translate:']")).toHaveCount(0);
   await expect(page.locator("#detail")).toBeHidden();
-  await expect(page.locator("#sound")).toContainText("off");
+  await expect(page.locator("#sound")).toHaveAttribute("aria-pressed", "false");
   await page.emulateMedia({ reducedMotion: "reduce" });
   await drag();
   await lift();

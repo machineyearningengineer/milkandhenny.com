@@ -53,11 +53,36 @@
       justify-content: space-between;
       gap: 8px;
     }
+    section {
+      position: relative;
+    }
     header {
+      position: absolute;
+      inset: 20px 20px auto;
+      height: 36px;
+      pointer-events: none;
       font: 800 12px Mono;
       letter-spacing: -0.6px;
-      border-bottom: 1.5px solid;
-      padding: 0 0 12px;
+      visibility: hidden;
+      animation: signature 0.84s ease both;
+    }
+    @keyframes signature {
+      0% {
+        opacity: 0;
+        visibility: visible;
+        translate: 0 6px;
+      }
+      20%,
+      62% {
+        opacity: 1;
+        visibility: visible;
+        translate: 0 0;
+      }
+      100% {
+        opacity: 0;
+        visibility: hidden;
+        translate: 0 -9px;
+      }
     }
     button,
     input {
@@ -75,7 +100,7 @@
     }
     h1 {
       font: 930 8.05cqi/1 Geist;
-      margin: 20px 0 8px;
+      margin: 0;
       letter-spacing: -0.063em;
     }
     h1 i {
@@ -94,7 +119,7 @@
     #scene {
       position: relative;
       aspect-ratio: 420/400;
-      margin: 14px -6px 0;
+      margin: 4px -6px 0;
       overflow: hidden;
     }
     svg {
@@ -187,42 +212,46 @@
       white-space: nowrap;
       font: 700 13px Mono;
     }
-    #mine {
-      display: flex;
-      gap: 12px;
-      align-items: center;
-      overflow: auto;
-      padding: 2px 0 12px;
-      white-space: nowrap;
-      scrollbar-width: thin;
-    }
-    #mine b {
-      font: 700 11px Mono;
-      text-transform: uppercase;
-    }
-    #mine button {
-      font-weight: 650;
-      font-size: 13px;
-    }
     .line {
-      font: 600 13px Geist;
-      padding: 0 0 10px;
+      gap: 0;
+      margin: 2px -7px 0 0;
+    }
+    .line p {
+      font-size: clamp(12px, 3.65cqi, 16px);
+      margin-right: auto;
     }
     .line button {
-      padding: 4px 0;
-      text-decoration: underline;
-      text-underline-offset: 3px;
+      width: 40px;
+      height: 40px;
+      display: grid;
+      place-items: center;
     }
-    #sound {
-      text-decoration: none;
+    .line svg {
+      width: 21px;
+      height: 21px;
+      stroke: currentColor;
+      stroke-width: 1.8;
+      fill: none;
+      stroke-linecap: round;
+    }
+    #all[aria-expanded="false"] .grid-icon,
+    #all[aria-expanded="true"] .list-icon,
+    #sound[aria-pressed="true"] .muted,
+    #sound[aria-pressed="false"] .audible {
+      display: none;
+    }
+    #list h2 {
+      margin: 12px 0 3px;
+      font: 700 12px Mono;
+      text-transform: uppercase;
     }
     form {
-      border-top: 1.5px solid;
-      padding-top: 14px;
+      padding-top: 10px;
       align-items: stretch;
       flex-direction: column;
     }
     .split label {
+      position: relative;
       flex: 1;
       min-width: 0;
       font: 700 11px Mono;
@@ -235,11 +264,25 @@
       border: 1px solid var(--b);
       font: 500 16px Geist;
       border-radius: 5px;
-      padding: 11px 10px;
-      margin-top: 6px;
+      padding: 17px 11px 5px;
+      height: 50px;
     }
-    input::placeholder {
-      color: #3a061098;
+    .split label span {
+      position: absolute;
+      left: 12px;
+      top: 7px;
+      font: 700 10px Mono;
+      pointer-events: none;
+      transition:
+        transform 0.18s ease,
+        color 0.18s;
+      transform-origin: left top;
+    }
+    input:placeholder-shown:not(:focus) + span {
+      color: #3a0610b8;
+      transform: translateY(7px) scale(1.6);
+      font: 500 10px Geist;
+      text-transform: none;
     }
     #submit,
     .pick {
@@ -270,24 +313,28 @@
       stroke-width: 2;
       pointer-events: none;
     }
-    header,
     h1,
-    h1 + p,
     .line,
-    #mine,
     form {
       animation: unfold 0.48s cubic-bezier(0.2, 0.75, 0.2, 1) backwards;
     }
     h1 {
-      animation-delay: 50ms;
+      animation-delay: 0.68s;
     }
-    h1 + p {
-      animation-delay: 100ms;
+    .line {
+      animation-delay: 0.74s;
     }
-    .line,
-    #mine,
     form {
-      animation-delay: 220ms;
+      animation-delay: 0.28s;
+    }
+    main[data-signed-in="true"] header {
+      display: none;
+    }
+    main[data-signed-in="true"] :is(h1, .line) {
+      animation-delay: 0s;
+    }
+    form:not(:focus-within):not(:has(.ready)) #hint {
+      visibility: hidden;
     }
     @keyframes unfold {
       from {
@@ -568,7 +615,28 @@
       <section>
         <header><span>milk &amp; henny ✳</span><span>SHINY SHOKOTO</span></header>
         <h1>What gets you <i>moving?</i></h1>
-        <p>Tap a song to vote, or add your own below.</p>
+        <div class="line">
+          <p>Tap to vote or add your own.</p>
+          <button
+            id="all"
+            aria-label="All songs and your picks"
+            aria-expanded="false"
+            aria-controls="list"
+            title="All songs and your picks"
+          >
+            <svg viewBox="0 0 24 24" aria-hidden="true">
+              <path class="list-icon" d="M3 6h1m4 0h13M3 12h1m4 0h13M3 18h1m4 0h13" />
+              <path class="grid-icon" d="M4 4h6v6H4zM14 4h6v6h-6zM4 14h6v6H4zM14 14h6v6h-6z" />
+            </svg>
+          </button>
+          <button id="sound" aria-label="Sound" title="Sound" aria-pressed="false">
+            <svg viewBox="0 0 24 24" aria-hidden="true">
+              <path d="M3 9h4l5-4v14l-5-4H3z" />
+              <path class="muted" d="m16 10 5 5m0-5-5 5" />
+              <path class="audible" d="M16 9q3 3 0 6M19 6q6 6 0 12" />
+            </svg>
+          </button>
+        </div>
         <div id="scene">
           <svg viewBox="0 0 420 400" id="art" aria-label="Song request cloud">
             <defs><path id="path" d="M210 100a69 69 0 1 1-.1 0" /></defs>
@@ -628,36 +696,32 @@
             <button class="pick"></button>
           </div>
         </div>
-        <div class="line">
-          <button id="all">All songs ↗</button
-          ><button id="sound" aria-label="Toggle sound">♫ Sound off</button>
-        </div>
-        <div id="mine" hidden></div>
         <form>
           <div id="matches" hidden></div>
           <div class="split">
             <label
-              >Song title<input
-                id="title"
-                placeholder="Song name"
-                autocomplete="off"
-                maxlength="100"
-                required /></label
-            ><label
-              >Artist<input
+              ><input id="title" placeholder=" " autocomplete="off" maxlength="100" required /><span
+                >Song title</span
+              ></label
+            >
+            <label
+              ><input
                 id="artist"
-                placeholder="Artist name"
+                placeholder=" "
                 autocomplete="off"
                 maxlength="120"
                 required
-            /></label>
+              /><span>Artist</span></label
+            >
           </div>
           <div id="reveal">
             <div>
               <button disabled id="submit">Add to the cloud <span>↗</span></button>
             </div>
           </div>
-          <p role="status" id="status">{{prompt}}Only the organiser sees who asked.</p>
+          <p role="status" id="status">
+            <span id="hint">{{prompt}}Only the organiser sees who asked.</span>
+          </p>
         </form>
       </section>
     </main>

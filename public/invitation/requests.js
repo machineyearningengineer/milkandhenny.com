@@ -186,19 +186,6 @@
     const rank = (t) => (opening.includes(t.t) ? opening.indexOf(t.t) : opening.length);
     const sorted = [...tracks].sort((a, b) => b.n - a.n || rank(a) - rank(b));
     visible = sorted.slice(0, slots.length);
-    const mine = $("#mine");
-    const picks = tracks.filter((t) => t.mine);
-    mine.hidden = !picks.length;
-    mine.replaceChildren();
-    const label = document.createElement("b");
-    label.textContent = "Your picks";
-    mine.append(label);
-    for (const t of picks) {
-      const b = document.createElement("button");
-      b.textContent = "♥ " + t.t;
-      b.onclick = () => select(t);
-      mine.append(b);
-    }
     const newest = sorted.find((t) => t.id === fresh);
     if (newest && !visible.includes(newest)) {
       visible = visible.filter((t) => t !== newest);
@@ -320,14 +307,31 @@
       node.append(b);
     }
   }
+  function songList() {
+    const list = $("#list");
+    list.replaceChildren();
+    for (const [heading, items] of [
+      ["Your picks", tracks.filter((t) => t.mine)],
+      ["All songs", tracks.filter((t) => !t.mine)],
+    ]) {
+      if (!items.length) continue;
+      const label = document.createElement("h2");
+      label.textContent = heading;
+      const group = document.createElement("div");
+      rows(group, items);
+      list.append(label, group);
+    }
+  }
   function show(l) {
     listing = l;
     close();
     $("#matches").hidden = true;
     $("#list").hidden = !l;
     $("#art").style.visibility = l ? "hidden" : "visible";
-    $("#all").textContent = l ? "Back to cloud ↖" : "All songs ↗";
-    if (l) rows($("#list"), tracks);
+    $("#all").setAttribute("aria-expanded", String(l));
+    $("#all").title = l ? "Back to cloud" : "All songs and your picks";
+    $("#all").setAttribute("aria-label", $("#all").title);
+    if (l) songList();
   }
   $("#all").onclick = () => show(!listing);
   const music = $("#music");
@@ -335,13 +339,13 @@
     if (!music.paused) {
       music.pause();
       $("#art").classList.remove("playing");
-      $("#sound").textContent = "♫ Sound off";
+      $("#sound").setAttribute("aria-pressed", "false");
       return;
     }
     try {
       await music.play();
       $("#art").classList.add("playing");
-      $("#sound").textContent = "♫ Sound on";
+      $("#sound").setAttribute("aria-pressed", "true");
     } catch {
       status.textContent = "Sound unavailable. Try again later.";
     }
@@ -445,7 +449,7 @@
       )
         return;
       tracks = data.songs;
-      if (listing) rows($("#list"), tracks);
+      if (listing) songList();
       draw();
     } catch {
     } finally {
