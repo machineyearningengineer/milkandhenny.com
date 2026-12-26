@@ -254,6 +254,7 @@ export function TicketPage({
               {qr ? (
                 <AppImage
                   src={qr}
+                  id="ticket-code"
                   alt="Your ticket QR code. Show this at the door."
                   width={512}
                   height={512}
@@ -292,7 +293,35 @@ export function TicketPage({
           </p>
         </div>
 
+        {!preview && !invalid && (
+          <p className="wallet-tip mt-5 text-center font-mono text-micro theme-muted leading-relaxed">
+            Newer iPhone? Screenshot the code and tap Add Pass to Wallet.
+          </p>
+        )}
+
         <ul className="mt-8 divide-y theme-divide border-y theme-border font-mono text-xs">
+          {!preview && !invalid && qr && (
+            <li>
+              <button
+                type="button"
+                data-code="#ticket-code"
+                data-ticket-picture={JSON.stringify({
+                  title: event.title,
+                  name: ticket.holderName,
+                  lines: [
+                    `${formatEventDate(event.startsAt, event.timezone)}${dateNote(event.slug)}`,
+                    formatEventHours(event),
+                  ],
+                  reference: ticketReference,
+                })}
+                className={`${ROW_CLASS} w-full text-left`}
+              >
+                <span>Your ticket</span>
+                <b data-says>Save to my phone</b>
+              </button>
+              <script async src={`/ticket-picture.js?v=${encodeURIComponent(__BUILD_ID__)}`} />
+            </li>
+          )}
           {event.address || event.doorCode || event.threeWordHint || event.mapUrl ? (
             <li className="py-3">
               {event.venueName && <span className="block">{event.venueName}</span>}

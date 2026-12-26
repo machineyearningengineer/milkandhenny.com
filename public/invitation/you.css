@@ -174,10 +174,13 @@ p {
 .qr {
   width: min(100%, 300px, 44dvh);
   min-width: 200px;
-  margin: 6px auto 12px;
+  margin: 14px auto 20px;
   padding: 14px;
-  border-radius: 4px;
+  border-radius: 8px;
   background: #fff;
+  /* The same frame as every other ticket. */
+  outline: 3px solid color-mix(in srgb, var(--text) 40%, transparent);
+  outline-offset: 4px;
 }
 .qr svg {
   display: block;
@@ -186,6 +189,15 @@ p {
 }
 .show {
   text-align: center;
+}
+.wallet-tip {
+  display: none;
+  text-align: center;
+  font-size: 14px;
+  color: var(--quiet);
+}
+.makes-passes .wallet-tip {
+  display: block;
 }
 ul {
   list-style: none;
