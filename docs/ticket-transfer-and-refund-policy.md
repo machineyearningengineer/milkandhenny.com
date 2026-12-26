@@ -28,7 +28,10 @@ Customer-facing terms should say, in clear language:
 - Refund one ticket allocation at a time and identify the amount and affected ticket before
   confirmation.
 - Cancel a pending transfer before starting its refund.
-- Rotate ticket-link and QR authority when a transfer is accepted.
+- Rotate ticket-link and QR authority when a transfer or assignment is accepted. Never rotate it
+  because someone puts their own ticket on their account: the QR may already be in their photos.
+- A ticket bought with a person's verified email is on their account without a claim. A claim is only
+  for a ticket somebody else bought.
 - Keep transfer availability globally off and event-level off until explicitly enabled.
 - Treat complimentary tickets as returns/cancellations with no payment refund.
 - For event cancellation, refund the original payer and notify every current holder.

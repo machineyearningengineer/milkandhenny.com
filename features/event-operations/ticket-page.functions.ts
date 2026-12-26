@@ -140,10 +140,10 @@ export const getTicketPageFn = createServerFn({ method: "GET" })
     ]);
     const attendeeIdentity = data.preview
       ? undefined
-      : await currentAttendeeTicketIdentity(ticket.id, event.slug).catch(() => ({
-          account: null,
-          personallyClaimed: false,
-        }));
+      : await currentAttendeeTicketIdentity(
+          ticket.id,
+          verifiedManagedOrders.includes(ticket.orderId),
+        ).catch((): AttendeeTicketIdentity => ({ account: null, standing: "open" }));
 
     return {
       found: true,

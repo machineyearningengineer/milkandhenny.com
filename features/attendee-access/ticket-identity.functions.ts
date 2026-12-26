@@ -2,9 +2,8 @@ import { createServerFn } from "@tanstack/react-start";
 
 import {
   getAttendeeSession,
-  openedTicketForReference,
+  ticketAccessForReference,
 } from "@/features/attendee-access/session.server";
-import { getTicketByCurrentReference } from "@/features/tickets/store.server";
 import { claimTicketForPerson } from "./access.server";
 
 export const claimTicketIdentityFn = createServerFn({ method: "POST" })
@@ -14,19 +13,18 @@ export const claimTicketIdentityFn = createServerFn({ method: "POST" })
     if (!session?.personId || !session.verifiedEmailHash) {
       return { ok: false as const, status: 401, error: "Verify your email first" };
     }
-    const ticket = await getTicketByCurrentReference(data.ticketId);
-    const access = await openedTicketForReference(data.ticketId);
+    const access = await ticketAccessForReference(data.ticketId);
     if (!access) {
       return {
         ok: false as const,
         status: 403,
-        error: "Open this ticket on this device first",
+        error: "Open this ticket from its latest link",
       };
     }
     return claimTicketForPerson({
       personId: session.personId,
       verifiedEmailHash: session.verifiedEmailHash,
-      ticketId: ticket?.id ?? data.ticketId,
+      ticketId: access.ticketId,
       permittedParticipantId: access.participantId,
     });
   });

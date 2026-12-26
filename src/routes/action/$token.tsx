@@ -63,7 +63,7 @@ function TicketActionPage() {
         setMessage(
           result.value.purpose === "ticket-transfer"
             ? "Transfer accepted. The previous ticket link and QR have been replaced."
-            : "Ticket claimed. It is now saved in You.",
+            : "It’s yours. You’ll find it on your account.",
         );
       } else if ("state" in result.value) {
         setDestination(result.value.destination);

@@ -23,7 +23,7 @@ import { renderEventFrame } from "@/features/invitation/email-frame.server";
 import type { InvitationDesign } from "@/features/invitation/types";
 import { emailCode } from "@/lib/shared/email-design";
 import { isValidEmail, normaliseEmail } from "@/lib/shared/email-address";
-import { generateTicketId, hashEmail as hashTicketEmail } from "@/features/tickets/qr.server";
+import { hashEmail as hashTicketEmail } from "@/features/tickets/qr.server";
 import { ticketOperationsForPerson } from "@/features/attendee-operations/ticket-operations.server";
 import { removePersonEmail } from "@/features/attendee-operations/identity-manager.server";
 import { personGameHistory, personGameStats } from "@/features/person-games/history.server";
@@ -585,7 +585,7 @@ export async function claimTicketForPerson(input: {
   verifiedEmailHash: string;
   ticketId: string;
   permittedParticipantId: string;
-}): Promise<AccessResult<{ claimed: true; participantId: string; publicTicketId: string }>> {
+}): Promise<AccessResult<{ claimed: true; participantId: string }>> {
   return transaction(async (client) => {
     const identifier = await client.query<{ id: string }>(
       `select id from event_person_identifiers
@@ -600,10 +600,9 @@ export async function claimTicketForPerson(input: {
       holder_name: string;
       ticket_status: string;
       person_id: string | null;
-      access_reference: string | null;
     }>(
       `select p.id as participant_id, p.event_slug, p.person_id,
-              t.holder_name, t.status as ticket_status,t.access_reference
+              t.holder_name, t.status as ticket_status
          from event_participants p
          join tickets t on t.id = p.ticket_id
         where t.id = $1
@@ -667,21 +666,8 @@ export async function claimTicketForPerson(input: {
         ],
       );
     }
-    const publicTicketId = claimInserted?.rows[0]
-      ? generateTicketId()
-      : (row.access_reference ?? input.ticketId);
-    if (claimInserted?.rows[0]) {
-      await client.query(
-        `update tickets
-            set access_reference = $2,authority_version = authority_version + 1
-          where id = $1`,
-        [input.ticketId, publicTicketId],
-      );
-    }
-    return {
-      ok: true,
-      value: { claimed: true, participantId: row.participant_id, publicTicketId },
-    };
+    // The link and QR stay as they are: they may already be in their photos. Only a transfer replaces them.
+    return { ok: true, value: { claimed: true, participantId: row.participant_id } };
   });
 }
 
@@ -740,7 +726,34 @@ export async function releaseOwnTicketClaim(input: {
   });
 }
 
+/** Orders bought with one of their emails since they last signed in, so a new ticket is simply there. */
+async function connectPurchases(personId: string): Promise<void> {
+  const emails = await query<{ id: string; email_address: string }>(
+    `select id::text, email_address from event_person_identifiers
+      where person_id = $1 and kind = 'email' and verified_at is not null
+        and historical_until is null and email_address is not null`,
+    [personId],
+  );
+  if (!emails.length) return;
+  await query(
+    `insert into event_order_managers
+       (id,event_slug,order_id,person_id,identifier_id,role,source)
+     select distinct on (t.order_id)
+       'ordmgr_' || substr(md5(t.order_id || $1::text || random()::text), 1, 24),
+       t.event_slug, t.order_id, $1::uuid, mine.id, 'owner', 'verified-purchaser-email'
+       from unnest($2::uuid[], $3::text[]) as mine(id, email_hash)
+       join tickets t on t.email_hash = mine.email_hash
+      where not exists (
+        select 1 from event_order_managers known
+         where known.order_id = t.order_id and known.person_id = $1::uuid)
+      order by t.order_id
+     on conflict (order_id, person_id) where status = 'active' do nothing`,
+    [personId, emails.map(({ id }) => id), emails.map((row) => hashTicketEmail(row.email_address))],
+  );
+}
+
 export async function managedOrderIdsForPerson(personId: string): Promise<string[]> {
+  await connectPurchases(personId);
   const rows = await query<{ order_id: string }>(
     `select order_id from event_order_managers
       where person_id = $1 and status = 'active' order by created_at desc`,
@@ -760,6 +773,7 @@ export async function attendeeAccount(personId: string): Promise<AttendeeAccount
     [personId],
   );
   if (!person) return null;
+  await connectPurchases(personId);
   const [
     emails,
     pitches,
@@ -1032,36 +1046,51 @@ export async function currentAttendeeAccountStatus(): Promise<boolean> {
 
 export async function currentAttendeeTicketIdentity(
   ticketId: string,
-  eventSlug: string,
+  managesOrder: boolean,
 ): Promise<AttendeeTicketIdentity> {
   const session = await getAttendeeSession();
-  if (!session?.personId) {
-    return { account: null, personallyClaimed: false };
-  }
+  if (!session?.personId) return { account: null, standing: "open" };
 
-  const [person, claimedTickets] = await Promise.all([
+  const [person, holder] = await Promise.all([
     queryOne<{ canonical_name: string | null }>(
       "select canonical_name from event_people where id = $1",
       [session.personId],
     ),
-    query<{ id: string; holder_name: string }>(
-      `select t.id,t.holder_name
-         from event_participants p
-         join tickets t on t.id = p.ticket_id
-        where p.person_id = $1 and p.event_slug = $2 and p.status = 'active'
-        order by p.created_at asc,p.id asc`,
-      [session.personId, eventSlug],
+    queryOne<{ person_id: string | null }>(
+      "select person_id from event_participants where ticket_id = $1",
+      [ticketId],
     ),
   ]);
-  if (!person) return { account: null, personallyClaimed: false };
-
-  const personallyClaimed = claimedTickets.some((ticket) => ticket.id === ticketId);
-  const anotherClaimedTicket = claimedTickets.find((ticket) => ticket.id !== ticketId);
+  if (!person) return { account: null, standing: "open" };
   return {
     account: { name: person.canonical_name },
-    personallyClaimed,
-    ...(anotherClaimedTicket ? { anotherClaimedTicketName: anotherClaimedTicket.holder_name } : {}),
+    standing:
+      holder?.person_id === session.personId
+        ? "yours"
+        : holder?.person_id
+          ? "taken"
+          : managesOrder
+            ? "bought"
+            : "open",
   };
+}
+
+/** Their ticket for an event when there is no doubt which: the one that is theirs, or the only one they bought. */
+export async function accountTicketForEvent(
+  personId: string,
+  eventSlug: string,
+): Promise<{ ticketId: string; participantId: string } | null> {
+  const orders = await managedOrderIdsForPerson(personId);
+  const rows = await query<{ ticket_id: string; participant_id: string; yours: boolean }>(
+    `select t.id as ticket_id, p.id as participant_id, p.person_id is not null as yours
+       from tickets t join event_participants p on p.ticket_id = t.id
+      where t.event_slug = $1 and t.status = 'valid' and p.status = 'active'
+        and (p.person_id = $2 or (p.person_id is null and t.order_id = any($3::text[])))
+      order by p.created_at, p.id`,
+    [eventSlug, personId, orders],
+  );
+  const row = rows.find(({ yours }) => yours) ?? (rows.length === 1 ? rows[0] : undefined);
+  return row ? { ticketId: row.ticket_id, participantId: row.participant_id } : null;
 }
 
 export async function cleanupExpiredAccessChallenges(): Promise<{ deleted: number }> {
