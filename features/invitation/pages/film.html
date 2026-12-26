@@ -179,8 +179,9 @@
     </main>
     <script id="fs" type="x-shader/x-fragment">
       precision highp float;
-      uniform vec4 R;uniform float T,F,O,SP,YW,RL,AL,AIM,PW,FL,GR,PIT,YAW,SG,BT,WR,PT,KB;uniform vec3 C,TP,J[7];uniform vec4 FT;uniform sampler2D W,Z;
-      const vec3 L=vec3(1.9,6.1,18.4),K=vec3(0.,1.42,14.6);const float RH0=9.4;
+      uniform vec4 R;uniform float T,F,O,SP,YW,RL,AL,AIM,PW,FL,GR,PIT,YAW,SG,BT,WR,PT,KB;uniform vec3 C,TP,J[7];uniform vec4 FT,MT;uniform vec3 MO;uniform float DR;uniform sampler2D W,Z;
+      /* MT: the bouncer's torch (x, y, brightness) and whether the trousers are still outside. MO: where they are. DR: how far above their wire */
+      const vec3 L=vec3(1.9,6.1,18.4),K=vec3(0.,1.42,14.6);const float RH0=9.4,MS=.62;
       float gIn;vec3 gE;vec3 gA;
       float h1(vec2 p){vec3 q=fract(vec3(p.xyx)*.1031);q+=dot(q,q.yzx+33.33);return fract((q.x+q.y)*q.z);}
       float vn(vec2 p){vec2 i=floor(p),f=fract(p);f=f*f*(3.-2.*f);return mix(mix(h1(i),h1(i+vec2(1,0)),f.x),mix(h1(i+vec2(0,1)),h1(i+1.),f.x),f.y);}
@@ -205,7 +206,7 @@
        return smoothstep(.045,-.045,d)*smoothstep(-.03,.05,q.y-min(J[3].y,J[6].y));}
 
       /* ---- light ---- one lamp */
-      float shade1(vec3 s){vec3 v=s-L;float k=(K.z-L.z)/v.z;if(k<0.||k>1.)return 1.;return 1.-sil((L+v*k).xy);}
+      float shade1(vec3 s){if(MT.w>.5)return 1.;vec3 v=s-L;float k=(K.z-L.z)/v.z;if(k<0.||k>1.)return 1.;return 1.-sil((L+v*k).xy);}
       float cone(vec3 s){vec3 v=s-L;float a=dot(v,gA);if(a<.05)return 0.;float r=length(v-gA*a)/(a*.2+.05);return (1.-.9*SG)*smoothstep(1.05,.5,r)*(.6+.4*exp(-r*r*3.))/(.35+.045*a*a);}
       float dots(vec3 p){
        vec3 v=p-K;float d2=dot(v,v);v=v/sqrt(d2);v.xz=rot(SP)*v.xz;
@@ -228,7 +229,7 @@
        return vec2(e,c*(.85+.5*AL)*(1.-.72*SG)+14.*(1.-.8*SG)*pow(max(dot(r,normalize(L-p)),0.),70.)+TP.z*5.*pow(max(dot(r,normalize(vec3(TP.x*.8,TP.y*.9-1.,11.)-p)),0.),9.));}
       bool pants(vec3 ro,vec3 rd,float mx,out float t,out vec2 o){
        o=vec2(0);t=0.;
-       vec3 c=ro-K,iv=1./(rd+1e-6),b=vec3(1.5,1.36,1.15),a1=(-b-c)*iv,a2=(b-c)*iv,mn=min(a1,a2),mxv=max(a1,a2);
+       vec3 c=ro-K-vec3(0.,DR,0.),iv=1./(rd+1e-6),b=vec3(1.5,1.36,1.15),a1=(-b-c)*iv,a2=(b-c)*iv,mn=min(a1,a2),mxv=max(a1,a2);
        float n=max(max(mn.x,mn.y),max(mn.z,0.)),f=min(min(mxv.x,mxv.y),min(mxv.z,mx));if(n>f)return false;
        t=n;float d=1.;vec3 q;
        for(int i=0;i<44;i++){d=map(ro+rd*t);if(d<.0025||t>f)break;t+=d*.82;}
@@ -315,10 +316,10 @@
        // the room
        gIn=1.;if(prim)gE=vec3(t);
        vec3 b=(vec3(5.*s.x,s.y>0.?RH0:0.,s.z>0.?20.:9.)-p)/(rd+1e-6*s);tt=min(b.x,min(b.y,b.z));
-       float tp;vec2 o;if(pants(p,rd,tt,tp,o)){t+=tp;hp=p+rd*tp;return o*PW;}
+       float tp;vec2 o;if(MT.w<.5&&pants(p,rd,tt,tp,o)){t+=tp;hp=p+rd*tp;return o*PW;}
        // the wire it hangs from
        vec2 wd=normalize(rd.xz),wj=J[0].xz;float wt=dot(wj-p.xz,wd),wx=length(p.xz+wd*wt-wj);float wy=p.y+rd.y*wt/length(rd.xz);
-       float wire=smoothstep(.012,.004,wx)*step(J[0].y+.51,wy)*step(0.,wt)*(1.-AL)*(1.-SG)*WR;
+       float wire=smoothstep(.012,.004,wx)*step(J[0].y+.51,wy)*step(0.,wt)*(1.-AL)*(1.-SG)*WR*(1.-MT.w);
        vec3 n=tt==b.x?vec3(-s.x,0,0):tt==b.y?vec3(0,-s.y,0):vec3(0,0,-s.z);p+=rd*tt;t+=tt;hp=p;
        float e=room(p,n);
        if(n.y>.5){fl=1.;float w=vn(p.xz*vec2(2.3,1.1)),f=vn(p.xz*vec2(31.,17.)),k=.50+.45*w+.22*f; // the same concrete carries on in
@@ -336,6 +337,18 @@
        gA=normalize(mix(vec3(K.x,1.35,K.z),C+vec3(0,.0,.6),AIM)-L);gIn=0.;
        vec3 rd=normalize(vec3(uv,F));rd.yz=rot(-PIT)*rd.yz;rd.xz=rot(YAW)*rd.xz;
        vec3 hp;float fl,t;vec2 c=scene(C,rd,true,hp,fl,t);float inRoom=gIn,ent=gE.x;
+       if(MT.w>.5){ // sneaking in: the same trousers, smaller, wherever they've got to
+        bool me=false;float mt;vec2 mo;
+        if(pants((C-MO)/MS+vec3(0.,0.,14.6),rd,t/MS,mt,mo)){me=true;t=mt*MS;hp=C+rd*t;c=mo;fl=0.;}
+        if(C.z<0.&&(me||hp.z<.06)){
+         vec2 q=C.xy+(hp-C).xy/max(hp.z-C.z,.01)*(-.85-C.z);float d=length((q-MT.xy)*vec2(1.,.92));
+         float s=(smoothstep(.60,.44,d)*(.75+.5*exp(-d*d*9.))+.10*exp(-d*2.2))*MT.z*(.93+.14*vn(q*5.));
+         if(me)c=mix(c*(.05+2.3*s)+vec2(.05*s,0.),c*.55,smoothstep(-.4,.7,hp.z));
+         else if(hp.z>-.02||fl>.5){vec3 ls=C+vec3(.75,.42,0.),v=hp-ls;vec3 o=ls+v*((MO.z-ls.z)/v.z);float a=.30+.25*vn(hp.xy*9.)+.12*vn(hp.xy*41.);
+          vec2 dk=vec2(abs(hp.x)-.36,abs(abs(hp.y-1.14)-.52)-.4);if(abs(hp.x)<.55&&hp.y<2.25)a*=(1.-.5*smoothstep(.03,0.,abs(max(dk.x,dk.y))))*(1.-open());else a*=.8;
+          if(abs(hp.x)>.55&&abs(hp.x)<.7&&hp.y<2.4)a*=.55;
+          c.x+=s*a*1.15*(1.-.93*(MO.z<-.3?sil((o.xy-MO.xy)/MS):0.));}}
+       }
        float z=h1(px+GR*61.);
        if(fl>.5){ // polished floor, a little wet outside
         float o=hp.z<0.?1.:0.,co=(1.-o)*step(hp.z,9.),pu=o>.5?smoothstep(.35,.62,vn(hp.xz*vec2(1.3,2.1)+4.)):.7;
