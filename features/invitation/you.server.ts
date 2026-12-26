@@ -8,19 +8,21 @@ import { buildTicketQrPayload } from "@/features/tickets/qr.server";
 import { isPaymentsConfigured } from "@/lib/platform/stripe.server";
 import { log } from "@/lib/platform/logger.server";
 import { query, queryOne } from "@/lib/platform/postgres.server";
+import { maskEmailRecipient } from "@/lib/platform/email-outbox.server";
 import { escapeEmailHtml as escapeHtml } from "@/lib/shared/email-design";
 import { qrArtSvg } from "@/lib/shared/qr-art";
 import you from "./pages/you.html?raw";
 import { LOOKS, SERIF } from "./email-frame.server";
 import { invitationDateLine } from "./email.server";
 import { createReturnToken, idFromReturnToken } from "./fix-token.server";
-import { cookie, fill, html } from "./page.server";
+import { cookie, DESIGN_COOKIE, fill, html } from "./page.server";
 import { plusOnesLeft } from "./store.server";
 import { invitationIsOpen, partyStage } from "./takeover.server";
 import {
   firstName,
   INVITATION_EVENT_SLUG,
   INVITATION_PATH,
+  isInvitationDesign,
   MANAGE_PATH,
   PRESENT_PATH,
   savedDesign,
@@ -75,16 +77,21 @@ async function guestsByEmail(emails: string[]): Promise<You[]> {
   );
 }
 
+async function verifiedEmails(personId: string): Promise<string[]> {
+  const rows = await query<{ email: string }>(
+    `select lower(email_address) as email from event_person_identifiers
+      where person_id = $1 and kind = 'email' and verified_at is not null
+        and historical_until is null and email_address is not null
+      order by verified_at desc`,
+    [personId],
+  );
+  return rows.map((row) => row.email);
+}
+
 async function signedInGuests(request: Request): Promise<You[] | null> {
   const session = await getAttendeeSessionForRequest(request);
   if (!session?.personId || session.pendingMfa) return null;
-  const emails = await query<{ email: string }>(
-    `select lower(email_address) as email from event_person_identifiers
-      where person_id = $1 and kind = 'email' and verified_at is not null
-        and historical_until is null and email_address is not null`,
-    [session.personId],
-  );
-  return guestsByEmail(emails.map((row) => row.email));
+  return guestsByEmail(await verifiedEmails(session.personId));
 }
 
 export async function signedInGuest(request: Request, id: string | null): Promise<You | null> {
@@ -187,6 +194,56 @@ export async function youDocument(request: Request): Promise<Response | null> {
   }
 }
 
+type Parts = {
+  title: string;
+  words: string;
+  /** Ready-made markup, from `main` and `line`. */
+  action: string;
+  lines: string[];
+  picture: boolean;
+  details: string;
+  foot: string;
+};
+
+function draw(design: InvitationDesign, parts: Parts): string {
+  const look = LOOKS[design];
+  return fill(you, {
+    v: encodeURIComponent(__BUILD_ID__),
+    design,
+    colours: `--page:${look.page};--text:${look.text};--quiet:${look.quiet};--button:${look.button};--label:${look.buttonText}`,
+    font: look.font === SERIF ? "serif" : "mono",
+    title: escapeHtml(parts.title),
+    words: parts.words ? `<p>${escapeHtml(parts.words)}</p>` : "",
+    action: parts.action,
+    lines: parts.lines.join(""),
+    picture: parts.picture
+      ? `<img src="/media/email/shiny-shokoto/${design}.jpg" alt="" width="1000" height="600">`
+      : "",
+    details: parts.details,
+    foot: parts.foot,
+  });
+}
+
+/** Signed in, but with an email that hasn't RSVP'd. Nearly always they used another one. */
+export async function noRsvpDocument(request: Request, personId: string): Promise<Response> {
+  const [mine] = await verifiedEmails(personId);
+  const dealt = cookie(request, DESIGN_COOKIE);
+  return html(
+    draw(isInvitationDesign(dealt) ? dealt : "cloth", {
+      title: "I can't find your RSVP.",
+      words: mine
+        ? `You're signed in with ${maskEmailRecipient(mine)}, and that one hasn't RSVP'd.`
+        : "The email you're signed in with hasn't RSVP'd.",
+      action: main("Try another email", attendeeSignInHref(MANAGE_PATH)),
+      lines: [line("Haven't RSVP'd yet?", "Do it now", INVITATION_PATH)],
+      picture: true,
+      details: "",
+      foot: `<a href="/my">My account</a>`,
+    }),
+    { "Referrer-Policy": "no-referrer" },
+  );
+}
+
 async function page(
   guest: You,
   event: EventRecord,
@@ -195,7 +252,6 @@ async function page(
   others: You[],
 ): Promise<string> {
   const design = savedDesign(guest.design);
-  const look = LOOKS[design];
   const name = firstName(guest.name);
   const signIn = attendeeSignInHref(MANAGE_PATH);
   const own = (extra: string) => `${MANAGE_PATH}&entry=${guest.id}${extra}`;
@@ -283,19 +339,12 @@ async function page(
 
   // Checked in, or all over: there is nothing left to change.
   const fixed = guest.arrived || stage === "after";
-  return fill(you, {
-    v: encodeURIComponent(__BUILD_ID__),
-    design,
-    colours: `--page:${look.page};--text:${look.text};--quiet:${look.quiet};--button:${look.button};--label:${look.buttonText}`,
-    font: look.font === SERIF ? "serif" : "mono",
-    title: escapeHtml(title),
-    words: words ? `<p>${escapeHtml(words)}</p>` : "",
+  return draw(design, {
+    title,
+    words,
     action,
-    lines: lines.join(""),
-    picture:
-      stage === "tonight" && !guest.arrived
-        ? ""
-        : `<img src="/media/email/shiny-shokoto/${design}.jpg" alt="" width="1000" height="600">`,
+    lines,
+    picture: stage !== "tonight" || guest.arrived,
     details: fixed
       ? ""
       : `<a href="${escapeHtml(signedIn ? own("&edit=1") : signIn)}">${signedIn ? "My details" : "Sign in"}</a>`,

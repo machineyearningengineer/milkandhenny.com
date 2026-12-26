@@ -27,14 +27,12 @@ import {
   type InvitationDesign,
   type InvitationSignature,
 } from "./types";
-import { cookie, fill, html } from "./page.server";
+import { cookie, DESIGN_COOKIE, fill, html } from "./page.server";
 import { whatsappGroupUrl } from "./whatsapp.server";
 import { youDocument } from "./you.server";
 
 const PAGES: Record<InvitationDesign, string> = { letter, film, player, ring, cloth };
 
-/** Remembers which of the five someone was dealt, so coming back is the same invitation. */
-const DESIGN_COOKIE = "mh-invitation";
 const DESIGN_COOKIE_SECONDS = 60 * 60 * 24 * 60;
 
 type Guest = {

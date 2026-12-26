@@ -180,7 +180,7 @@ function accessEmail(input: {
       contentHtml: `<p style="margin:0">${intro}</p>`,
       alternativeHtml: `<p style="margin:24px 0 0">Or enter this code</p>${emailCode(input.code)}`,
       preheader: "Your private link and code. They expire in 15 minutes.",
-      action: { label: "continue securely", url: link },
+      action: { label: "sign in", url: link },
       note: "This expires in 15 minutes and works once. If you did not request it, you can ignore this email.",
     },
     input.design,
@@ -441,6 +441,7 @@ export async function verifyAttendeeAccess(input: {
     personId: string;
     emailHash: string;
     returnTo: string;
+    identifierId: string;
     purpose: "sign-in" | "add-email";
   }>
 > {
@@ -471,11 +472,22 @@ export async function verifyAttendeeAccess(input: {
     if (!challenge)
       return { ok: false, status: 400, error: "That access link or code is not valid" };
     if (challenge.consumed_at) {
-      return challenge.consumed_person_id && challenge.consumed_session_hash === sessionHash
+      const again =
+        challenge.consumed_person_id && challenge.consumed_session_hash === sessionHash
+          ? (
+              await client.query<{ id: string; person_id: string }>(
+                `select id::text,person_id::text from event_person_identifiers
+                  where person_id = $1 and kind = 'email' and value_hash = $2`,
+                [challenge.consumed_person_id, challenge.email_hash],
+              )
+            ).rows[0]
+          : undefined;
+      return again
         ? {
             ok: true,
             value: {
-              personId: challenge.consumed_person_id,
+              personId: again.person_id,
+              identifierId: again.id,
               emailHash: challenge.email_hash,
               returnTo: challenge.return_to,
               purpose: challenge.purpose,
@@ -519,6 +531,7 @@ export async function verifyAttendeeAccess(input: {
       ok: true,
       value: {
         personId: resolved.value.personId,
+        identifierId: resolved.value.identifierId,
         emailHash: challenge.email_hash,
         returnTo: challenge.return_to,
         purpose: challenge.purpose,
@@ -530,25 +543,32 @@ export async function verifyAttendeeAccess(input: {
 export async function inspectAttendeeAccessLink(input: {
   challengeId?: string;
   token?: string;
-}): Promise<{ available: boolean; issue?: "invalid" | "expired" | "used" }> {
+}): Promise<{
+  available: boolean;
+  issue?: "invalid" | "expired" | "used";
+  /** Where the request started. Only given to someone holding the genuine link. */
+  returnTo?: string;
+}> {
   if (!input.challengeId || !input.token) return { available: false, issue: "invalid" };
   const challenge = await queryOne<{
     token_hash: string;
     expires_at: Date;
     consumed_at: Date | null;
+    return_to: string;
   }>(
-    `select token_hash,expires_at,consumed_at
+    `select token_hash,expires_at,consumed_at,return_to
        from event_person_login_challenges where id = $1`,
     [input.challengeId],
   );
   if (!challenge || !safeEquals(challenge.token_hash, sha256(input.token))) {
     return { available: false, issue: "invalid" };
   }
-  if (challenge.consumed_at) return { available: false, issue: "used" };
+  const returnTo = safeReturnTo(challenge.return_to);
+  if (challenge.consumed_at) return { available: false, issue: "used", returnTo };
   if (challenge.expires_at.getTime() <= Date.now()) {
-    return { available: false, issue: "expired" };
+    return { available: false, issue: "expired", returnTo };
   }
-  return { available: true };
+  return { available: true, returnTo };
 }
 
 export async function claimTicketForPerson(input: {

@@ -1,7 +1,16 @@
-import { platformAuthenticatorIsAvailable, startRegistration } from "@simplewebauthn/browser";
+import {
+  platformAuthenticatorIsAvailable,
+  startAuthentication,
+  startRegistration,
+} from "@simplewebauthn/browser";
 
 import { getStored, setStored } from "@/lib/client/storage";
-import { beginPasskeyRegistrationFn, finishPasskeyRegistrationFn } from "../passkeys.functions";
+import {
+  beginPasskeyAuthenticationFn,
+  beginPasskeyRegistrationFn,
+  finishPasskeyAuthenticationFn,
+  finishPasskeyRegistrationFn,
+} from "../passkeys.functions";
 
 export type PasskeyDevice = {
   /** A passkey has worked in this browser, so it is the quickest way back in. */
@@ -14,6 +23,12 @@ export function passkeyMethod(userAgent: string): string | null {
   if (/iPhone/.test(userAgent)) return "Face ID";
   if (/Android/.test(userAgent)) return "my fingerprint";
   return null;
+}
+
+/** What to call a new passkey, so a list of them can be told apart. They can rename it. */
+export function deviceName(userAgent: string): string {
+  const known = /iPhone|iPad|Android|Macintosh|Windows/.exec(userAgent)?.[0];
+  return known === "Macintosh" ? "Mac" : (known ?? "This device");
 }
 
 export const passkeyDevice = (): PasskeyDevice => ({
@@ -44,6 +59,17 @@ export async function registerPasskey(setup: PasskeySetup, label: string) {
   if (!finished.ok) throw new Error(finished.error);
   rememberPasskeyHere();
   return finished.value.passkey;
+}
+
+/** A real sign-in with this one passkey, so a pass means it will work next time. */
+export async function testPasskey(passkeyId: string): Promise<void> {
+  const begun = await beginPasskeyAuthenticationFn({ data: { returnTo: "/my", passkeyId } });
+  if (!begun.ok) throw new Error(begun.error);
+  const response = await startAuthentication({ optionsJSON: begun.value.options });
+  const finished = await finishPasskeyAuthenticationFn({
+    data: { ceremonyId: begun.value.ceremonyId, response },
+  });
+  if (!finished.ok) throw new Error(finished.error);
 }
 
 /**

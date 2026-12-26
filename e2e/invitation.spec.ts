@@ -232,7 +232,7 @@ test("a returning guest verifies their inbox and edits an existing RSVP", async 
     [challenge, email, hash(email), hash(token), hash("unused"), path],
   );
   await page.goto(`/access/verify#challenge=${challenge}&token=${token}`);
-  await page.getByRole("button", { name: "continue securely" }).click();
+  await page.getByRole("button", { name: "Open my RSVP" }).click();
   // Their own page first. Changing something is one tap further.
   await expect(page.getByRole("heading", { name: "I've got you down, Sam." })).toBeVisible({
     timeout: 15000,
@@ -335,6 +335,17 @@ test("a code signs somebody in on its last character, and a passkey replaces it 
     timeout: 15_000,
   });
 
+  // The account page can prove it works, and the email about it can take it away.
+  await page.goto(new URL("/my", access).href);
+  await waitForAppHydration(page);
+  await page.getByText("sign-in security").click();
+  await page.getByRole("button", { name: /^test / }).click();
+  await expect(page.getByText("It works. You can sign in with this one.")).toBeVisible();
+  await page.getByRole("button", { name: /^edit / }).click();
+  await page.getByLabel("passkey name").fill("My phone");
+  await page.getByRole("button", { name: "save" }).click();
+  await expect(page.getByRole("button", { name: "test My phone" })).toBeVisible();
+
   await context.clearCookies();
   // A real phone waits for the button. This one would answer the email box's own prompt first.
   const touch = (enabled: boolean) =>
@@ -342,11 +353,30 @@ test("a code signs somebody in on its last character, and a passkey replaces it 
   await touch(false);
   await page.goto(access.href);
   await expect(page.getByRole("heading", { name: "Welcome back" })).toBeVisible();
-  await page.getByRole("button", { name: "Use my passkey" }).click();
+  // It only touches prompts that open after this, so let the email box's own one open first.
+  await page.waitForLoadState("networkidle");
   await touch(true);
+  await page.getByRole("button", { name: "Use my passkey" }).click();
   await expect(page.getByRole("heading", { name: "I've got you down, Ife." })).toBeVisible({
     timeout: 15_000,
   });
+
+  const { rows } = await pool.query(
+    `select passkey.id::text from person_passkeys passkey
+       join event_person_identifiers mine on mine.person_id = passkey.person_id
+      where mine.email_address = $1`,
+    [email],
+  );
+  process.env.AUTH_SECRET = "playwright-auth-secret-at-least-thirty-two-characters";
+  const { createSecureToken } = await import("../features/attendee-access/secure-link.server");
+  const token = createSecureToken({ kind: "passkey", id: rows[0].id });
+  await page.goto(new URL(`/access/secure#${token}`, access).href);
+  await expect(page.getByRole("heading", { name: "Remove this passkey?" })).toBeVisible();
+  await expect(page).toHaveURL(/\/access\/secure$/);
+  await page.getByRole("button", { name: "Remove it" }).click();
+  await expect(page.getByRole("heading", { name: "It’s gone." })).toBeVisible();
+  await page.goto(new URL("/my", access).href);
+  await expect(page.getByRole("heading", { name: /sign in|Welcome back/ })).toBeVisible();
 });
 
 test("a guest adds their +1 from the email, and Abel sees who's bringing who", async ({ page }) => {

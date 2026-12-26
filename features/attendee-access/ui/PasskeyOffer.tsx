@@ -2,6 +2,7 @@ import { useState } from "react";
 
 import { setStored } from "@/lib/client/storage";
 import {
+  deviceName,
   passkeyMethod,
   passkeyProblem,
   registerPasskey,
@@ -30,10 +31,7 @@ export function PasskeyOffer({
     setBusy(true);
     setMessage("");
     try {
-      await registerPasskey(
-        setup,
-        method === "Face ID" ? "iPhone" : method ? "Android" : "This device",
-      );
+      await registerPasskey(setup, deviceName(navigator.userAgent));
     } catch (error) {
       setMessage(passkeyProblem(error));
       setBusy(false);

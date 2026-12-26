@@ -42,8 +42,8 @@ test("an emailed access link requires deliberate confirmation before redemption"
       `/access/verify?returnTo=%2Fmy#challenge=${encodeURIComponent(challengeId)}&token=${encodeURIComponent(token)}`,
     );
 
-    await expect(page.getByRole("heading", { name: "continue signing in" })).toBeVisible();
-    const continueButton = page.getByRole("button", { name: "continue securely" });
+    await expect(page.getByRole("heading", { name: "Sign in to Milk & Henny?" })).toBeVisible();
+    const continueButton = page.getByRole("button", { name: "Sign in" });
     await expect(continueButton).toBeEnabled();
     await expect(page).toHaveURL(/\/access\/verify$/);
     await continueButton.click();

@@ -337,7 +337,7 @@ function EmailCodeForm({
         type="submit"
         disabled={busy || code.length !== 8 || !email.trim()}
         aria-busy={busy}
-        className="mh-action mt-5 w-full disabled:opacity-45"
+        className="mh-action mh-action--primary mt-5 w-full disabled:opacity-45"
       >
         {busy ? "Signing in…" : "Sign in"}
       </button>

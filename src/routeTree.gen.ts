@@ -33,6 +33,7 @@ import { Route as ThingsRouteImport } from './routes/things'
 import { Route as UploadRouteImport } from './routes/upload'
 import { Route as WorkRouteImport } from './routes/work'
 import { Route as AccessMfaRouteImport } from './routes/access_.mfa'
+import { Route as AccessSecureRouteImport } from './routes/access_.secure'
 import { Route as AccessVerifyRouteImport } from './routes/access_.verify'
 import { Route as ActionTokenRouteImport } from './routes/action/$token'
 import { Route as AdminIndexRouteImport } from './routes/admin/index'
@@ -376,6 +377,11 @@ const WorkRoute = WorkRouteImport.update({
 const AccessMfaRoute = AccessMfaRouteImport.update({
   id: '/access_/mfa',
   path: '/access/mfa',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const AccessSecureRoute = AccessSecureRouteImport.update({
+  id: '/access_/secure',
+  path: '/access/secure',
   getParentRoute: () => rootRouteImport,
 } as any)
 const AccessVerifyRoute = AccessVerifyRouteImport.update({
@@ -1639,6 +1645,7 @@ export interface FileRoutesByFullPath {
   '/api/reports': typeof ApiReportsRouteRoute
   '/api/words': typeof ApiWordsRouteRouteWithChildren
   '/access/mfa': typeof AccessMfaRoute
+  '/access/secure': typeof AccessSecureRoute
   '/access/verify': typeof AccessVerifyRoute
   '/action/$token': typeof ActionTokenRoute
   '/admin/cli-auth': typeof AdminCliAuthRoute
@@ -1889,6 +1896,7 @@ export interface FileRoutesByTo {
   '/api/reports': typeof ApiReportsRouteRoute
   '/api/words': typeof ApiWordsRouteRouteWithChildren
   '/access/mfa': typeof AccessMfaRoute
+  '/access/secure': typeof AccessSecureRoute
   '/access/verify': typeof AccessVerifyRoute
   '/action/$token': typeof ActionTokenRoute
   '/admin/cli-auth': typeof AdminCliAuthRoute
@@ -2140,6 +2148,7 @@ export interface FileRoutesById {
   '/api/reports': typeof ApiReportsRouteRoute
   '/api/words': typeof ApiWordsRouteRouteWithChildren
   '/access_/mfa': typeof AccessMfaRoute
+  '/access_/secure': typeof AccessSecureRoute
   '/access_/verify': typeof AccessVerifyRoute
   '/action/$token': typeof ActionTokenRoute
   '/admin/cli-auth': typeof AdminCliAuthRoute
@@ -2392,6 +2401,7 @@ export interface FileRouteTypes {
     | '/api/reports'
     | '/api/words'
     | '/access/mfa'
+    | '/access/secure'
     | '/access/verify'
     | '/action/$token'
     | '/admin/cli-auth'
@@ -2642,6 +2652,7 @@ export interface FileRouteTypes {
     | '/api/reports'
     | '/api/words'
     | '/access/mfa'
+    | '/access/secure'
     | '/access/verify'
     | '/action/$token'
     | '/admin/cli-auth'
@@ -2892,6 +2903,7 @@ export interface FileRouteTypes {
     | '/api/reports'
     | '/api/words'
     | '/access_/mfa'
+    | '/access_/secure'
     | '/access_/verify'
     | '/action/$token'
     | '/admin/cli-auth'
@@ -3143,6 +3155,7 @@ export interface RootRouteChildren {
   ApiReportsRouteRoute: typeof ApiReportsRouteRoute
   ApiWordsRouteRoute: typeof ApiWordsRouteRouteWithChildren
   AccessMfaRoute: typeof AccessMfaRoute
+  AccessSecureRoute: typeof AccessSecureRoute
   AccessVerifyRoute: typeof AccessVerifyRoute
   ActionTokenRoute: typeof ActionTokenRoute
   AdminCliAuthRoute: typeof AdminCliAuthRoute
@@ -3435,6 +3448,13 @@ declare module '@tanstack/react-router' {
       path: '/access/mfa'
       fullPath: '/access/mfa'
       preLoaderRoute: typeof AccessMfaRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/access_/secure': {
+      id: '/access_/secure'
+      path: '/access/secure'
+      fullPath: '/access/secure'
+      preLoaderRoute: typeof AccessSecureRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/access_/verify': {
@@ -5499,6 +5519,7 @@ const rootRouteChildren: RootRouteChildren = {
   ApiReportsRouteRoute: ApiReportsRouteRoute,
   ApiWordsRouteRoute: ApiWordsRouteRouteWithChildren,
   AccessMfaRoute: AccessMfaRoute,
+  AccessSecureRoute: AccessSecureRoute,
   AccessVerifyRoute: AccessVerifyRoute,
   ActionTokenRoute: ActionTokenRoute,
   AdminCliAuthRoute: AdminCliAuthRoute,

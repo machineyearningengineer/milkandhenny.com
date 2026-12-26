@@ -1,5 +1,8 @@
 /** What every hand-made page here is served with. */
 
+/** Remembers which of the five someone was dealt, so coming back is the same invitation. */
+export const DESIGN_COOKIE = "mh-invitation";
+
 export function cookie(request: Request, name: string): string | undefined {
   for (const part of request.headers.get("cookie")?.split(";") ?? []) {
     const [key, ...value] = part.trim().split("=");
