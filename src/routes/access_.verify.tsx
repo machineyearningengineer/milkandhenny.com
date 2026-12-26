@@ -1,6 +1,6 @@
 import { SONG_RETURN } from "@/features/attendee-access/types";
 import { managedEvent } from "@/features/invitation/types";
-import { useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { createFileRoute, Link, useNavigate, useRouter } from "@tanstack/react-router";
 
 import {
@@ -50,6 +50,15 @@ function AccessVerificationPage() {
   const managing = managedEvent(returnTo);
   const [offer, setOffer] = useState<{ setup: PasskeySetup; destination: string }>();
 
+  const continueTo = useCallback(
+    async (destination: string) => {
+      if (managedEvent(destination) || destination === SONG_RETURN)
+        return window.location.replace(destination);
+      await navigate({ to: destination, replace: true });
+    },
+    [navigate],
+  );
+
   useEffect(() => {
     if (inspectionStarted.current) return;
     inspectionStarted.current = true;
@@ -81,6 +90,10 @@ function AccessVerificationPage() {
           return;
         }
         credential.current = null;
+        if ("signedIn" in result && result.signedIn) {
+          void continueTo(destination);
+          return;
+        }
         void navigate({
           to: "/access",
           search: { returnTo: destination, issue: result.issue ?? "invalid" },
@@ -94,13 +107,11 @@ function AccessVerificationPage() {
     return () => {
       cancelled = true;
     };
-  }, [navigate, search.returnTo]);
+  }, [continueTo, navigate, search.returnTo]);
 
   async function finish(destination: string) {
     await resetAuthenticatedData(router);
-    if (managedEvent(destination) || destination === SONG_RETURN)
-      return window.location.replace(destination);
-    await navigate({ to: destination, replace: true });
+    await continueTo(destination);
   }
 
   async function confirm() {

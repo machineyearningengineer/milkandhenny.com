@@ -113,7 +113,13 @@ export const verifyAttendeeAccessFn = createServerFn({ method: "POST" })
 
 export const inspectAttendeeAccessLinkFn = createServerFn({ method: "GET" })
   .validator((data: { challengeId?: string; token?: string }) => data)
-  .handler(({ data }) => inspectAttendeeAccessLink(data));
+  .handler(async ({ data }) => {
+    const { consumedPersonId, ...link } = await inspectAttendeeAccessLink(data);
+    if (!consumedPersonId) return link;
+    // Opening a used link again should carry on, not ask a signed-in person to sign in.
+    const session = await getAttendeeSession();
+    return { ...link, signedIn: session?.personId === consumedPersonId && !session.pendingMfa };
+  });
 
 export const inspectSecureLinkFn = createServerFn({ method: "POST" })
   .validator((data: { token: string }) => data)
