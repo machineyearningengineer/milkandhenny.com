@@ -259,7 +259,7 @@ test("a guest adds their +1 from the email, and Abel sees who's bringing who", a
   await page.getByLabel("Their email").fill("kemi.invitation@example.com");
   await page.getByLabel(/Who are they/).fill("my sister");
   await page.getByRole("button", { name: "SEND THEIRS" }).click();
-  await expect(page.getByText("Kemi's got one to sign too.")).toBeVisible();
+  await expect(page.getByText("I've emailed Kemi their own invite.")).toBeVisible();
   await expect(page.getByRole("button", { name: "Add a +1" })).toBeHidden();
 
   await page.goto("/admin?view=events&eventWorkspace=events");

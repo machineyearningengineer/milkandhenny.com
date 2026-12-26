@@ -626,6 +626,9 @@ const live = (() => {
       const { ticket, plusOnesLeft } = this.guest || {};
       return Boolean(ticket && plusOnesLeft > 0);
     },
+    /* Said once their +1's email has gone. True whether or not Abel says who gets in. */
+    brought: (name) =>
+      `I've emailed ${name} their own invite. They're not on the list until they RSVP from it.`,
     async bring(name, email, relation) {
       const sent = await post("plus-one", { ticket: this.guest.ticket, name, email, relation });
       this.guest.plusOnesLeft = sent.left;

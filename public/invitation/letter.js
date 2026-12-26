@@ -1150,8 +1150,7 @@ function invite(el, mode) {
         if (!sent) return;
         shutPlus();
         f.reset();
-        $(".done p").textContent =
-          `${sent.name}'s getting their own post. They have to sign for it too.`;
+        $(".done p").textContent = live.brought(sent.name);
         $(".share").hidden = !live.canBring();
       });
   };

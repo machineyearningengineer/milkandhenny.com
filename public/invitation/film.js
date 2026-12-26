@@ -1588,8 +1588,7 @@
         adding(false);
         $("#pf").reset();
         $(".plus").hidden = !live.canBring();
-        $("#donep").textContent =
-          `Your ticket's in your email. ${sent.name}'s got one to sign too.`;
+        $("#donep").textContent = live.brought(sent.name);
         $("#doneh").focus({ preventScroll: true });
       });
   });

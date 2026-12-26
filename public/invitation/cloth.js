@@ -2726,8 +2726,7 @@ void main(){float cd=1.;if(cutM>.5)cd=sd(C);if(cutM>1.5&&cd<0.)discard;
       )
       .then((sent) => {
         if (!sent) return;
-        const f = sent.name;
-        $("#dt").textContent = `${f}'s invite is on its way. No signature, no ${f}, so chase them.`;
+        $("#dt").textContent = live.brought(sent.name);
         $("#share").hidden = !live.canBring();
         pf.reset();
         page("done");

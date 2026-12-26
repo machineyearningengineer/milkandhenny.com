@@ -1432,7 +1432,7 @@ function makeGL(cv, scr, gly, eng, sig) {
     if (mode === "done") {
       h = (live.standing() === "waiting" ? "Got you down, " : "You're in, ") + first + ".";
       b = guest
-        ? [guest + "'s invite is on its way.", "They sign their own."]
+        ? [`I've emailed ${guest}.`, "They still have to RSVP."]
         : {
             waiting: ["I'll let you know when I", "accept your RSVP."],
             late: ["Your ticket email's late,", "but you're on the list."],
@@ -1712,7 +1712,7 @@ function makeGL(cv, scr, gly, eng, sig) {
       play: T[tr].h + " " + T[tr].b.join(" "),
       done:
         `${live.title(first, `You're in, ${first}.`)} ${live.ticketLine("Your ticket's in your email. Go and find your shine.")}` +
-        (guest ? ` ${guest}'s invite is on its way.` : ""),
+        (guest ? ` ${live.brought(guest)}` : ""),
       no: "Fair enough. I'll live.",
       form: "Card out. Fill it in, then slot it back in.",
       feed: "Reading your card.",
