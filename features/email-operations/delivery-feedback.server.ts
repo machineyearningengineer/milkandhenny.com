@@ -30,6 +30,37 @@ function outcomeLabel(type: EmailDeliveryEvent["type"]): string {
   return "bounce";
 }
 
+/** Follows corrections back from a delivered email, so fixing a typo twice settles both addresses. */
+const CORRECTED_ADDRESSES = `with recursive corrected(recipient_hash, at) as (
+  select context->>'replacesRecipient', created_at from email_outbox
+   where provider_message_id = $1 and provider_delivery_status = 'delivered'
+     and context ? 'replacesRecipient'
+  union
+  select earlier.context->>'replacesRecipient', earlier.created_at
+    from email_outbox earlier join corrected on earlier.recipient_hash = corrected.recipient_hash
+   where earlier.context ? 'replacesRecipient' and earlier.created_at < corrected.at
+)`;
+
+/** Someone gave a new address and it works. The old one stays blocked, but nobody has to look at it. */
+async function closeCorrectedBounces(providerMessageId: string): Promise<void> {
+  await transaction(async (client) => {
+    const corrected = await client.query<{ recipient_hash: string }>(
+      `${CORRECTED_ADDRESSES}
+       select distinct corrected.recipient_hash from corrected
+         join email_suppressions suppression using (recipient_hash)
+        where suppression.reason = 'bounced'`,
+      [providerMessageId],
+    );
+    for (const { recipient_hash } of corrected.rows) {
+      await resolveNotifications(
+        client,
+        recipient_hash,
+        "They gave a new address and the email arrived. The old address stays blocked",
+      );
+    }
+  });
+}
+
 async function createDeliveryAttention(
   record: DeliveryRecord,
   type: EmailDeliveryEvent["type"],
@@ -71,6 +102,7 @@ export async function recordEmailDeliveryFeedback(event: EmailDeliveryEvent): Pr
         event.occurredAt,
       );
     }
+    await closeCorrectedBounces(event.providerMessageId);
     return;
   }
   if (!createsAttention(event.type)) return;
@@ -105,6 +137,17 @@ export async function recordEmailDeliveryFeedback(event: EmailDeliveryEvent): Pr
       recipientHash,
       record.first_occurred_at?.toISOString() ?? event.eventId,
     );
+    // A slow bounce can land after the corrected email already arrived.
+    if (event.type === "bounced") {
+      const replacements = await query<{ provider_message_id: string }>(
+        `select provider_message_id from email_outbox
+          where context->>'replacesRecipient' = $1 and provider_delivery_status = 'delivered'
+            and created_at > (select created_at from email_outbox where id = $2)`,
+        [recipientHash, record.id],
+      );
+      for (const replacement of replacements)
+        await closeCorrectedBounces(replacement.provider_message_id);
+    }
   }
 }
 
@@ -203,6 +246,20 @@ export async function reconcileEmailDeliveryAttention(): Promise<number> {
     );
   }
   return records.length;
+}
+
+/** Close the operator case and leave the address blocked, for a fake or abandoned address. */
+export async function keepEmailDeliveryBlock(recipientHash: string): Promise<boolean> {
+  await reconcileEmailDeliveryAttention();
+  return transaction(async (client) => {
+    const suppression = await client.query(
+      `select 1 from email_suppressions where recipient_hash = $1 for update`,
+      [recipientHash],
+    );
+    if (!suppression.rows[0]) return false;
+    await resolveNotifications(client, recipientHash, "Reviewed by an administrator. Block kept");
+    return true;
+  });
 }
 
 /** Remove a suppression and close its operator case as one durable state change. */

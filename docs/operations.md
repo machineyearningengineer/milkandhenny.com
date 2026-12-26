@@ -101,6 +101,12 @@ Email is deliberately transient:
 - bounce and complaint suppressions keep only a recipient hash and masked hint until an operator
   reviews them, because forgetting them would cause repeat delivery to a bad or objecting address.
 
+A bounce opens one warning per address. It closes when an email reaches that address, or when a
+corrected address receives the email that replaced it. The bad address stays blocked in the second case.
+Any feature that lets someone correct their address gets this by passing the old one as
+`replacesRecipient: hashEmailRecipient(oldAddress)` in the email's `context`. For a fake address, use
+**keep blocked + close warning** or `pnpm cli email keep-blocked <recipient-hash>`.
+
 Payment, refund, ticket and consent records have their own retention rules and are not deleted by
 email cleanup. Run `pnpm cli email status` to inspect the policy, `pnpm cli email drain` to process
 the queue, and `pnpm cli email cleanup --step-up` to apply retention immediately.

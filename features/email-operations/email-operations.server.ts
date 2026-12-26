@@ -1,6 +1,6 @@
 import { randomUUID } from "node:crypto";
 
-import { resolveEmailDeliveryBlock } from "./delivery-feedback.server";
+import { keepEmailDeliveryBlock, resolveEmailDeliveryBlock } from "./delivery-feedback.server";
 import { getEvent } from "@/features/events/store.server";
 import { sendRefundEmail, sendTicketEmail } from "@/features/tickets/email.server";
 import { listTicketsForOrder, updateTicketOrderEmail } from "@/features/tickets/store.server";
@@ -54,6 +54,7 @@ interface LedgerRow {
   suppression_first_occurred_at: Date | null;
   suppression_last_occurred_at: Date | null;
   suppression_recipient_hash: string | null;
+  suppression_reviewed: boolean | null;
   subject_hint: string | null;
   status: string;
   provider_delivery_status: string | null;
@@ -80,6 +81,7 @@ interface SuppressionRow {
   reason: string;
   first_occurred_at: Date;
   last_occurred_at: Date;
+  reviewed: boolean;
 }
 
 interface OverviewRow {
@@ -94,6 +96,14 @@ interface OverviewRow {
   latest_delivery_event_at: Date | null;
   suppression_count: string;
 }
+
+const SUPPRESSION_REVIEWED = `exists (
+                select 1 from admin_notifications notification
+                  join attendee_domain_events domain on domain.id = notification.source_event_id
+                 where notification.category = 'email-delivery'
+                   and notification.status in ('resolved','dismissed')
+                   and notification.resolved_at >= s.last_occurred_at
+                   and domain.entity_refs->>'recipientHash' = s.recipient_hash)`;
 
 export class EmailOperationError extends Error {
   constructor(
@@ -180,6 +190,7 @@ function entryFromRow(row: LedgerRow): EmailLedgerEntry {
             reason: row.suppression_reason,
             firstOccurredAt: row.suppression_first_occurred_at.toISOString(),
             lastOccurredAt: row.suppression_last_occurred_at.toISOString(),
+            reviewed: row.suppression_reviewed === true,
           }
         : null,
     subject: row.subject_hint,
@@ -264,8 +275,9 @@ async function readOverview(): Promise<EmailOperationsOverview> {
       [FEEDBACK_GRACE_MINUTES],
     ),
     query<SuppressionRow>(
-      `select recipient_hash, recipient_hint, reason, first_occurred_at, last_occurred_at
-         from email_suppressions
+      `select recipient_hash, recipient_hint, reason, first_occurred_at, last_occurred_at,
+              ${SUPPRESSION_REVIEWED} as reviewed
+         from email_suppressions s
         order by last_occurred_at desc, recipient_hash
         limit 50`,
     ),
@@ -282,6 +294,7 @@ async function readOverview(): Promise<EmailOperationsOverview> {
             reason: row.reason,
             firstOccurredAt: row.first_occurred_at.toISOString(),
             lastOccurredAt: row.last_occurred_at.toISOString(),
+            reviewed: row.reviewed,
           },
         ]
       : [],
@@ -379,6 +392,8 @@ export async function listEmailLedger(input: EmailLedgerQuery): Promise<EmailLed
                 as suppression_last_occurred_at,
               (select recipient_hash from email_suppressions s where s.recipient_hash = email_outbox.recipient_hash)
                 as suppression_recipient_hash,
+              (select ${SUPPRESSION_REVIEWED} from email_suppressions s where s.recipient_hash = email_outbox.recipient_hash)
+                as suppression_reviewed,
               attempts, provider_status, provider_message_id, last_error,
               message is not null as payload_retained,
               next_attempt_at, created_at, updated_at, accepted_at, delivered_at,
@@ -579,6 +594,11 @@ export async function removeEmailSuppression(recipientHash: string): Promise<voi
     "Delivery block removed by an administrator",
   );
   if (!resolved) throw new EmailOperationError(404, "Suppression not found");
+}
+
+export async function keepEmailSuppression(recipientHash: string): Promise<void> {
+  if (!(await keepEmailDeliveryBlock(recipientHash)))
+    throw new EmailOperationError(404, "Suppression not found");
 }
 
 export async function correctTicketRecipientAndResend(

@@ -365,6 +365,20 @@ export function EmailOperationsPanel({
     }
   };
 
+  const keepBlocked = async (recipientHash: string, recipientHint: string | null) => {
+    setBusy(recipientHash);
+    onError("");
+    try {
+      await post({ action: "keep-block", recipientHash });
+      onStatus(`${recipientHint ?? "Recipient"} stays blocked · warning closed.`);
+      await load();
+    } catch (error) {
+      onError(error instanceof Error ? error.message : "Could not close the warning");
+    } finally {
+      setBusy(null);
+    }
+  };
+
   const recoverTicketDelivery = async (entry: LedgerEntry) => {
     const suppression = entry.suppression;
     const recipientEmail = suppression
@@ -416,9 +430,7 @@ export function EmailOperationsPanel({
   const deliveryThreads = groupDeliveryThreads(data?.entries ?? []);
   const deliveryIncidents = groupEmailDeliveryIncidents(data?.entries ?? []);
   const visibleSuppressionHashes = new Set(
-    data?.entries.flatMap((entry) =>
-      entry.suppression ? [entry.suppression.recipientHash] : [],
-    ) ?? [],
+    deliveryIncidents.map((incident) => incident.recipientHash),
   );
   const otherSuppressions =
     overview?.suppressions.filter(
@@ -702,8 +714,8 @@ export function EmailOperationsPanel({
                 </AdminStatus>
                 <p className="mt-1 theme-muted">
                   {suppression.recipientHint ?? "This recipient"} is blocked. This one incident
-                  affects {incident.entries.length} email{incident.entries.length === 1 ? "" : "s"}
-                  shown below.
+                  affects {incident.entries.length}{" "}
+                  {incident.entries.length === 1 ? "email" : "emails"} shown below.
                 </p>
                 {incident.lateJoinCount > 0 ? (
                   <p className="mt-1 theme-muted">
@@ -713,8 +725,9 @@ export function EmailOperationsPanel({
                   </p>
                 ) : null}
                 <p className="mt-1 theme-faint">
-                  A newer confirmed delivery will clear a bounce automatically. Complaints always
-                  require manual review. Removing a block alone never sends mail.
+                  This closes by itself once an email reaches them, here or at a corrected address.
+                  If the address is fake or no longer matters, keep it blocked. Neither button sends
+                  mail.
                 </p>
                 {recoveryEntry ? (
                   <form
@@ -773,16 +786,28 @@ export function EmailOperationsPanel({
                     </div>
                   </form>
                 ) : null}
-                <button
-                  type="button"
-                  disabled={busy !== null}
-                  onClick={() =>
-                    void unsuppress(suppression.recipientHash, suppression.recipientHint)
-                  }
-                  className="mt-2 min-h-11 theme-muted underline underline-offset-4 disabled:opacity-50"
-                >
-                  remove block only — do not send
-                </button>
+                <div className="mt-2 flex flex-wrap gap-x-5">
+                  <button
+                    type="button"
+                    disabled={busy !== null}
+                    onClick={() =>
+                      void keepBlocked(suppression.recipientHash, suppression.recipientHint)
+                    }
+                    className="min-h-11 font-bold underline underline-offset-4 disabled:opacity-50"
+                  >
+                    keep blocked + close warning
+                  </button>
+                  <button
+                    type="button"
+                    disabled={busy !== null}
+                    onClick={() =>
+                      void unsuppress(suppression.recipientHash, suppression.recipientHint)
+                    }
+                    className="min-h-11 theme-muted underline underline-offset-4 disabled:opacity-50"
+                  >
+                    remove block only — do not send
+                  </button>
+                </div>
               </div>
             );
           })}
@@ -793,7 +818,9 @@ export function EmailOperationsPanel({
         {deliveryThreads.map((thread) => {
           const entry = thread[0];
           if (!entry) return null;
-          const hasActiveIncident = thread.some((attempt) => attempt.suppression !== null);
+          const hasActiveIncident = thread.some(
+            (attempt) => attempt.suppression?.reviewed === false,
+          );
           return (
             <article key={deliveryThreadKey(entry)} className="py-5">
               <div className="flex flex-wrap items-start justify-between gap-3">
@@ -1001,11 +1028,10 @@ export function EmailOperationsPanel({
           className="border-t theme-border pt-5"
         >
           <h4 id="email-suppressions-heading" className="font-serif text-xl">
-            Other delivery blocks
+            Blocked addresses
           </h4>
           <p className="mt-1 font-mono text-xs theme-muted">
-            Bounce and complaint blocks prevent repeated unwanted delivery. They are tiny hashes and
-            remain until reviewed.
+            The site won&apos;t email these. Leave them unless the address owner says it works now.
           </p>
           <ul className="mt-3 divide-y theme-border-faint">
             {otherSuppressions.map((item) => (
@@ -1015,7 +1041,9 @@ export function EmailOperationsPanel({
               >
                 <span className="flex flex-wrap items-center gap-x-2 gap-y-1">
                   <span>{item.recipientHint ?? "masked recipient"}</span>
-                  <AdminStatus tone="danger">{item.reason}</AdminStatus>
+                  <AdminStatus tone={item.reviewed ? "neutral" : "danger"}>
+                    {item.reason}
+                  </AdminStatus>
                   <span className="theme-muted">{dateTime(item.lastOccurredAt)}</span>
                 </span>
                 <button

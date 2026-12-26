@@ -50,6 +50,7 @@ import { hashEmail } from "@/features/tickets/qr.server";
 import { getTicketByCurrentReference, listTicketsForEmail } from "@/features/tickets/store.server";
 import { TicketsService } from "@/features/tickets/tickets-service.server";
 import { isValidTicketId, type TicketRecord } from "@/features/tickets/types";
+import { hashEmailRecipient } from "@/lib/platform/email-outbox.server";
 import { sendEmail } from "@/lib/platform/email.server";
 import { log } from "@/lib/platform/logger.server";
 import { assessEmailAddress, normaliseEmail } from "@/lib/shared/email-address";
@@ -264,6 +265,7 @@ async function sendStanding(
   standing: "waiting" | "declined" | "removed",
   context: SendContext,
   reference: string,
+  replacesRecipient?: string,
 ): Promise<boolean> {
   const message = renderStandingEmail({ event, ...guest, standing, origin: context.origin });
   const sent = await sendEmail(
@@ -272,7 +274,7 @@ async function sendStanding(
       idempotencyKey: `invitation:${standing}:${reference}`,
       kind: "invitation",
       source: standing === "waiting" ? "self-service" : "admin",
-      context: { eventSlug: event.slug },
+      context: { eventSlug: event.slug, replacesRecipient },
     },
   );
   return sent.ok;
@@ -353,7 +355,11 @@ export async function correctRequestEmail(
   }
   if (saved.status !== "waiting") return { ok: true, emailed: true };
   const reference = `${saved.id}:${Date.now()}`;
-  return { ok: true, emailed: await sendStanding(event, saved, "waiting", context, reference) };
+  const replaces = hashEmailRecipient(request.email);
+  return {
+    ok: true,
+    emailed: await sendStanding(event, saved, "waiting", context, reference, replaces),
+  };
 }
 
 /** A guest who has just answered spots a mistake in their own email. */

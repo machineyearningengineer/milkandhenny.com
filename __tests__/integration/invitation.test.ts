@@ -571,6 +571,10 @@ describeWithDatabase("invitation (postgres)", () => {
       expect(sendEmail.mock.calls.map(([message]) => [message.to, message.subject])).toEqual([
         ["ada.l@example.com", "I've got you down, Ada."],
       ]);
+      // So the old address's bounce closes itself when this one arrives.
+      expect(sendEmail.mock.calls[0][1].context.replacesRecipient).toBe(
+        hashEmailRecipient("ada@example.com"),
+      );
       expect(await approveRequest(id, context)).toMatchObject({ ok: true });
       expect((await readAdminView(SLUG)).replies[0].email).toBe("ada.l@example.com");
       expect(await fix("new@example.com")).toMatchObject({ ok: false, status: 404 });
