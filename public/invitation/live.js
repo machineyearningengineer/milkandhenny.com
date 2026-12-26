@@ -120,7 +120,7 @@ const live = (() => {
     ".wa{display:flex;align-items:center;justify-content:center;text-decoration:none;pointer-events:auto}" +
     ".wa i{font-style:inherit}.pair>:not([hidden])+.wa i{display:none}";
   style.textContent +=
-    ".chk{pointer-events:auto;overflow-wrap:anywhere;text-wrap:balance}" +
+    ".chk{pointer-events:auto;overflow-wrap:anywhere;text-wrap:balance}#done .chk,#in .chk{font-size:15px}" +
     ".chk button{display:inline;width:auto;height:auto;min-height:0;margin:-14px -8px;padding:14px 8px;border:0;background:none;color:inherit;font:inherit;letter-spacing:inherit;white-space:nowrap;cursor:pointer;text-decoration:underline;text-underline-offset:4px;text-decoration-thickness:1px}";
   document.head.append(style);
 
@@ -204,9 +204,9 @@ const live = (() => {
       }[this.standing()];
     },
 
-    /* Shows somebody waiting the address they gave, under `line`, so a typo gets caught while they're still here. */
+    /* Keep the screenshot free of email addresses. Only the dialog shows the address. */
     checkEmail(line, look = "") {
-      if (!answer?.check) return null;
+      if (!answer?.check?.fix) return null;
       document.querySelector(".chk")?.remove(); // some of them draw the last screen more than once
       const note = document.createElement("p");
       note.className = `chk ${look}`;
@@ -214,17 +214,15 @@ const live = (() => {
       const said = document.createElement("span");
       const button = document.createElement("button");
       button.type = "button";
-      button.textContent = "Fix it";
+      button.textContent = "Check address";
       const show = () => {
-        said.textContent = answer.emailed
-          ? `I've emailed ${answer.check.email}. Wrong? `
-          : `Your email's running late. It's going to ${answer.check.email}. Wrong? `;
+        said.textContent = answer.emailed ? "Didn’t get an email? " : "Your email’s running late. ";
         button.hidden = !answer.check.fix;
       };
       button.onclick = () => {
         const open = box(
-          "Fix your email",
-          '<form novalidate><label for="e">Your email</label><input id="e" type="email" inputmode="email" autocomplete="email" autocapitalize="none" spellcheck="false" aria-describedby="s"><p class="said" id="s" role="alert"></p><button>Send it again</button><button type="button">Leave it</button></form>',
+          "Check your email address",
+          '<form novalidate><label for="e">Your email</label><input id="e" type="email" inputmode="email" autocomplete="email" autocapitalize="none" spellcheck="false" aria-describedby="s"><p class="said" id="s" role="alert"></p><button>Save and resend</button><button type="button">Close</button></form>',
         );
         if (!open) return;
         const [form, input, problem, send, leave] = open.find("form,input,.said,button");
