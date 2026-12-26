@@ -462,27 +462,28 @@ export function MyAccountPage({
 
   return (
     <main id="main" className="mx-auto min-h-screen w-full max-w-md px-6 pb-14 pt-6">
-      <Link
-        to="/"
-        className="inline-flex min-h-11 items-center font-mono text-sm font-bold hover:opacity-70"
-      >
-        milk &amp; henny
-      </Link>
+      {/* The way back takes the logo's place, so there is only ever one thing up here to press. */}
+      {show ? (
+        <button
+          type="button"
+          onClick={back}
+          className="inline-flex min-h-11 items-center font-mono text-xs theme-muted transition-colors hover:text-foreground"
+        >
+          ← {INSIDE_SECURITY.includes(show) ? "signing in" : "account"}
+        </button>
+      ) : (
+        <Link
+          to="/"
+          className="inline-flex min-h-11 items-center font-mono text-sm font-bold hover:opacity-70"
+        >
+          milk &amp; henny
+        </Link>
+      )}
       <div key={show ?? "home"} className="account-step">
-        {/* On the left, clear of the light switch that hangs in the other corner. */}
-        {show ? (
-          <button
-            type="button"
-            onClick={back}
-            className="mt-4 inline-flex min-h-11 items-center font-mono text-sm underline underline-offset-4 hover:opacity-70"
-          >
-            Back
-          </button>
-        ) : null}
         <h1
           ref={heading}
           tabIndex={-1}
-          className={`${show ? "mt-3" : "mt-8"} break-words font-serif text-4xl outline-none`}
+          className="mt-8 break-words font-serif text-4xl outline-none"
         >
           {title}
         </h1>

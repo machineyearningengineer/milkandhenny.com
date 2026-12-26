@@ -53,6 +53,10 @@ footer > * {
   display: flex;
   align-items: center;
 }
+header a {
+  color: var(--quiet);
+  text-decoration: none;
+}
 header b {
   font-weight: 800;
 }
