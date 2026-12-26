@@ -51,6 +51,10 @@ for (const design of INVITATION_DESIGNS) {
     await page.waitForTimeout(500);
     // Only the homepage offers the way past.
     await expect(page.getByRole("button", { name: /site/i })).toHaveCount(0);
+    // An empty page has a button and no faults too. A plain colour squashes to next to nothing.
+    await expect
+      .poll(async () => (await page.screenshot()).length, { timeout: 15_000 })
+      .toBeGreaterThan(20_000);
     expect(faults).toEqual([]);
   });
 }
