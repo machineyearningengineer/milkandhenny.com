@@ -1,6 +1,6 @@
 import { createFileRoute } from "@tanstack/react-router";
 
-import { createFixToken } from "@/features/invitation/fix-token.server";
+import { createFixToken, requestIdFromFixToken } from "@/features/invitation/fix-token.server";
 import { answerInvitation } from "@/features/event-operations/invitation-reply.server";
 import {
   cleanName,
@@ -10,6 +10,7 @@ import {
   tooMany,
 } from "@/features/invitation/request.server";
 import { isInvitationDesign, parseInstagram, parseSignature } from "@/features/invitation/types";
+import { rememberPhone } from "@/features/invitation/you.server";
 import { messageHostUrl, whatsappGroupUrl } from "@/features/invitation/whatsapp.server";
 import { apiErrorFromRequest } from "@/lib/platform/api-error";
 import { getBaseUrlForRequest } from "@/lib/shared/config";
@@ -66,7 +67,13 @@ async function handlePOST(request: Request) {
           // Their Instagram would have told him who they are.
           message: result.check && !instagram ? messageHostUrl(name) : undefined,
         },
-        { headers: { "Cache-Control": "private, no-store" } },
+        {
+          headers: {
+            "Cache-Control": "private, no-store",
+            // Only for a new answer: knowing somebody's email is not being them.
+            ...(result.check && rememberPhone(requestIdFromFixToken(result.check.fix))),
+          },
+        },
       );
     }
     return Response.json(
@@ -79,7 +86,12 @@ async function handlePOST(request: Request) {
             redo: createFixToken({ id: result.ticketId, email: email.normalized }),
             whatsapp,
           },
-      { headers: { "Cache-Control": "private, no-store" } },
+      {
+        headers: {
+          "Cache-Control": "private, no-store",
+          ...(!result.already && rememberPhone(result.ticketId)),
+        },
+      },
     );
   } catch (error) {
     return apiErrorFromRequest(

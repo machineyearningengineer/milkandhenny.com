@@ -392,6 +392,14 @@ export async function fixOwnEmail(
   };
 }
 
+/** The same yes from somebody signed in, on their own page. */
+export function inviteGuestToNext(guest: { email: string; name: string }): Promise<boolean> {
+  return rememberConsent(
+    { ...guest, marketingOptIn: true },
+    `invitation:${hashEmail(normaliseEmail(guest.email))}`,
+  );
+}
+
 /** A guest who has just answered asks to hear about the next one, from the last screen. */
 export async function inviteToNext(fix: string): Promise<{ ok: true } | Failure> {
   const id = requestIdFromFixToken(fix);

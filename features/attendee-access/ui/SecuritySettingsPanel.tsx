@@ -1,6 +1,5 @@
 import { Disclosure, DisclosureSummary } from "@/components/Disclosure";
 import { type FormEvent, useState } from "react";
-import { startRegistration } from "@simplewebauthn/browser";
 import { useNavigate, useRouter } from "@tanstack/react-router";
 import { useQueryClient, useSuspenseQuery } from "@tanstack/react-query";
 
@@ -10,7 +9,6 @@ import { resetAuthenticatedData } from "@/lib/client/reset-authenticated-data";
 import { myAccountQuery } from "../account.queries";
 import {
   beginPasskeyRegistrationFn,
-  finishPasskeyRegistrationFn,
   renamePasskeyFn,
   revokePasskeyFn,
 } from "../passkeys.functions";
@@ -21,6 +19,7 @@ import {
   regenerateRecoveryCodesFn,
 } from "../totp.functions";
 import { PasskeySignIn } from "./PasskeySignIn";
+import { passkeyProblem, registerPasskey } from "./passkey-device";
 
 type Passkey = {
   id: string;
@@ -85,15 +84,11 @@ export function SecuritySettingsPanel() {
     try {
       const begun = await beginPasskeyRegistrationFn();
       if (!begun.ok) throw new Error(begun.error);
-      const response = await startRegistration({ optionsJSON: begun.value.options });
-      const finished = await finishPasskeyRegistrationFn({
-        data: { ceremonyId: begun.value.ceremonyId, response, label: passkeyLabel },
-      });
-      if (!finished.ok) throw new Error(finished.error);
-      setPasskeys((current) => [finished.value.passkey, ...current]);
+      const passkey = await registerPasskey(begun.value, passkeyLabel);
+      setPasskeys((current) => [passkey, ...current]);
       setMessage("Passkey added. You can use it from the sign-in screen.");
     } catch (error) {
-      setMessage(error instanceof Error ? error.message : "The passkey could not be added");
+      setMessage(passkeyProblem(error));
     } finally {
       setBusy(false);
     }

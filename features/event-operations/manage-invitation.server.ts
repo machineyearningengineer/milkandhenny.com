@@ -11,6 +11,8 @@ import {
   updateTicketHolderInTransaction,
 } from "@/features/tickets/store.server";
 import { invitationIsOpen } from "@/features/invitation/takeover.server";
+import { signedInGuest } from "@/features/invitation/you.server";
+import { inviteGuestToNext } from "./invitation-reply.server";
 import {
   cleanName,
   readPhone,
@@ -206,6 +208,13 @@ export async function manageRequest(request: Request, event: RsvpEvent) {
     const limit = await tooMany(request, "manage", 100);
     if (limit) return limit;
     const body = await readRecord(request);
+    if (body?.action === "next") {
+      const you = await signedInGuest(request, null);
+      if (!you) return failed(401, "Sign in again.");
+      return (await inviteGuestToNext(you))
+        ? Response.json({ saved: true }, { headers })
+        : failed(502, "That didn't save. Try again.");
+    }
     if (!body || !(await invitationIsOpen(event.slug)))
       return failed(400, "This invitation is closed.");
     if (body.action === "redo") return await redoSignature(body, event);

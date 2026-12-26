@@ -17,6 +17,8 @@ export const LOCAL_KEYS = {
   icebreakerPlayerId: "mah-icebreaker-player-id",
   swipeHintCount: "mah-swipe-hint-count",
   mapProvider: "mah-map-provider",
+  passkeyHere: "mah-passkey-here",
+  passkeyOffered: "mah-passkey-offered",
 } as const;
 
 export type StorageKeyName = keyof typeof LOCAL_KEYS;

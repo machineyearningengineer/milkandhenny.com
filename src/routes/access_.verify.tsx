@@ -7,6 +7,11 @@ import {
   inspectAttendeeAccessLinkFn,
   verifyAttendeeAccessFn,
 } from "@/features/attendee-access/access.functions";
+import { PasskeyOffer } from "@/features/attendee-access/ui/PasskeyOffer";
+import {
+  preparePasskeyOffer,
+  type PasskeySetup,
+} from "@/features/attendee-access/ui/passkey-device";
 import { safeReturnTo } from "@/features/attendee-access/types";
 import { resetAuthenticatedData } from "@/lib/client/reset-authenticated-data";
 import { SITE_NAME } from "@/lib/shared/config";
@@ -41,6 +46,7 @@ function AccessVerificationPage() {
   const [available, setAvailable] = useState(false);
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState("");
+  const [offer, setOffer] = useState<{ setup: PasskeySetup; destination: string }>();
 
   useEffect(() => {
     if (inspectionStarted.current) return;
@@ -85,6 +91,13 @@ function AccessVerificationPage() {
     };
   }, [navigate, search.returnTo]);
 
+  async function finish(destination: string) {
+    await resetAuthenticatedData(router);
+    if (managedEvent(destination) || destination === SONG_RETURN)
+      return window.location.replace(destination);
+    await navigate({ to: destination, replace: true });
+  }
+
   async function confirm() {
     if (!credential.current) return;
     setBusy(true);
@@ -95,16 +108,22 @@ function AccessVerificationPage() {
       });
       if (!result.ok) throw new Error(result.error);
       credential.current = null;
-      await resetAuthenticatedData(router);
       const destination = result.value.returnTo ?? search.returnTo;
-      if (managedEvent(destination) || destination === SONG_RETURN)
-        return window.location.replace(destination);
-      await navigate({ to: destination, replace: true });
+      const setup = await preparePasskeyOffer(destination);
+      if (setup) return setOffer({ setup, destination });
+      await finish(destination);
     } catch (error) {
       setMessage(error instanceof Error ? error.message : "That link could not be verified");
       setBusy(false);
     }
   }
+
+  if (offer)
+    return (
+      <main id="main" className="mx-auto flex min-h-screen w-full max-w-md flex-col px-6 py-12">
+        <PasskeyOffer setup={offer.setup} onDone={() => finish(offer.destination)} />
+      </main>
+    );
 
   return (
     <main id="main" className="mx-auto flex min-h-screen w-full max-w-md flex-col px-6 py-12">

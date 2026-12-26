@@ -76,6 +76,28 @@ Asking first is the default. Replies to these emails reach a person. The ordinar
 closed for this event, so the invitation is the only way on. An issued ticket can still be passed on
 with the site's normal transfer.
 
+## A guest's own page
+
+Somebody who has answered gets their own page, in their design's colours, instead of the invitation:
+at `/shiny-shokoto`, on the homepage while the switch is on, and from **Manage my RSVP**. It has one
+main button.
+
+| When                          | It says               | The main button             |
+| ----------------------------- | --------------------- | --------------------------- |
+| Waiting for a yes             | "I've got you down"   | Join the WhatsApp           |
+| In                            | "You're in"           | Show my ticket              |
+| The day of the party          | "It's tonight"        | None: the door code is open |
+| Checked in                    | "You're here"         | None                        |
+| Over, and they came           | "You actually danced" | See the photos              |
+| Over, and they didn't make it | "I missed you"        | See the photos              |
+
+- The phone they answered on is remembered for 60 days (`mh-rsvp`). Without signing in it shows only
+  a first name and how they stand. The ticket, the address and who they're bringing need a sign-in.
+- **Not Ada?** forgets the phone. `?design=`, `?ticket=`, `?to=` and `?play=1` always show the invitation.
+- "Tonight" lasts the whole day in the event's timezone, then until it ends, or eight hours after it
+  starts if no end is set. The homepage keeps finding guests their code after new RSVPs close.
+- **Invite me to the next one** works from here once the party is over.
+
 ## Where things are
 
 | Part                                               | Place                                                  |
@@ -84,6 +106,7 @@ with the site's normal transfer.
 | Drawing, sound and dancing                         | `public/invitation/`                                   |
 | What every invitation shares (reply, +1, presents) | `public/invitation/live.js`, `after.js`, `dance.js`    |
 | Choosing one, and the homepage switch              | `features/invitation/document.server.ts`               |
+| A guest's own page                                 | `features/invitation/you.server.ts`                    |
 | Reply, ticket, +1                                  | `features/event-operations/invitation-reply.server.ts` |
 | Emails                                             | `features/invitation/email.server.ts`                  |
 | Tables                                             | `invitations` and the `invitation_*` tables            |
@@ -94,8 +117,9 @@ with the site's normal transfer.
 - While the switch is on, `/` is the invitation on every visit and for link previews. Nothing on it
   leads to the ordinary site. `/?site=1` still opens it.
 - `?design=ring` shows one without dealing it. `?ticket=…` reopens a guest's own, already signed.
-- **Already RSVP’d?** and **Manage my RSVP** open `/shiny-shokoto?manage=1`. The existing
-  attendee link, code or passkey verifies the guest. A ticket link alone cannot edit details.
+- **Already RSVP’d?** and **Manage my RSVP** open `/shiny-shokoto?manage=1`, a guest's own page. The
+  existing attendee link, code or passkey verifies them. A ticket link alone cannot edit details.
+  `&edit=1` opens their details over the invitation, and `&play=1` plays it.
   Active verified emails find waiting requests and valid, unused invitation tickets, including
   replies from before these links were added. Adding an address also adds it to the account.
 - For 30 minutes the browser that just submitted can redo the signature without opening email.
