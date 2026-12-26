@@ -6,12 +6,16 @@ const labels = { djName: "DJ name", vibe: "Set title", sound: "Note" };
 export function SlotDetails({
   slot,
   cues,
+  claiming,
+  onHighlight,
   editable,
   mine,
   save,
 }: {
   slot: LineupSlot;
   cues: React.ReactNode[];
+  claiming: React.ReactNode;
+  onHighlight?: () => void;
   editable: boolean;
   mine: boolean;
   save: (change: SlotEdit) => Promise<boolean>;
@@ -40,15 +44,17 @@ export function SlotDetails({
     const change = draft;
     return (
       <span
-        className="flex flex-wrap items-center justify-end gap-1 py-1"
+        className="flex min-w-0 items-center gap-0.5"
         onKeyDown={(event) => {
           if (event.key === "Escape" && !busy) setDraft(null);
         }}
       >
-        <input
+        <textarea
+          rows={1}
+          enterKeyHint="done"
           ref={focusDetail}
           aria-label={label}
-          className="min-w-0 basis-full font-serif text-base font-normal"
+          className="lineup-inline"
           value={change.value}
           disabled={busy}
           maxLength={LINEUP_LIMITS[field === "djName" ? "name" : field]}
@@ -62,7 +68,7 @@ export function SlotDetails({
         />
         <button
           type="button"
-          className="grid size-10 place-items-center"
+          className="grid size-8 shrink-0 place-items-center"
           aria-label={"Save " + label}
           disabled={busy || (!change.value.trim() && field !== "sound")}
           onClick={commit}
@@ -71,7 +77,7 @@ export function SlotDetails({
         </button>
         <button
           type="button"
-          className="grid size-10 place-items-center"
+          className="grid size-8 shrink-0 place-items-center"
           aria-label="Cancel edit"
           disabled={busy}
           onClick={() => setDraft(null)}
@@ -89,20 +95,50 @@ export function SlotDetails({
   }
   return (
     <div className="lineup-details font-serif text-sm leading-snug [overflow-wrap:anywhere]">
+      {slot.bigMoment &&
+        (onHighlight ? (
+          <button
+            type="button"
+            className="lineup-highlight"
+            onClick={onHighlight}
+            aria-label="The big moment, edit slot settings"
+          >
+            The big moment
+          </button>
+        ) : (
+          <p className="lineup-highlight">The big moment</p>
+        ))}
       <h3 className="text-lg font-semibold leading-tight tracking-tight">
-        {detail(slot.claimable ? "djName" : "vibe")}
+        {claiming ?? detail(slot.claimable ? "djName" : "vibe")}
         {mine && !draft && <span className="font-mono text-xs font-normal"> (you)</span>}
       </h3>
-      <div>{slot.claimable ? detail("vibe") : "Pre-made mix"}</div>
+      <div className="lineup-title">
+        {slot.claimable ? (
+          <>
+            <span className="lineup-caption">Set</span>
+            <div className="min-w-0 flex-1">{detail("vibe")}</div>
+          </>
+        ) : (
+          "Pre-made mix"
+        )}
+      </div>
       {(slot.sound || editable || cues.length > 0) && (
         <div className="lineup-notes">
-          {(slot.sound || editable) && <div>{detail("sound")}</div>}
+          {(slot.sound || editable) && (
+            <div>
+              {(slot.sound || draft?.field === "sound") && (
+                <span className="lineup-caption block">Note</span>
+              )}
+              {detail("sound")}
+            </div>
+          )}
+          {cues.length > 0 && <span className="lineup-caption mt-1">Timed cues</span>}
           {cues}
         </div>
       )}
     </div>
   );
 }
-function focusDetail(input: HTMLInputElement | null) {
+function focusDetail(input: HTMLTextAreaElement | null) {
   input?.select();
 }

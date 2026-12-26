@@ -122,7 +122,7 @@ function TimelineItem({
               if (
                 !(el instanceof Element) ||
                 el.closest(
-                  ".lineup-slot-set,.lineup-lanes,input,details,button:not(.lineup-detail)",
+                  ".lineup-slot-set,.lineup-lanes,input,textarea,details,button:not(.lineup-detail)",
                 )
               )
                 return;
@@ -144,12 +144,7 @@ function TimelineItem({
       </p>
       <div className="lineup-slot-body">
         {slot ? (
-          <>
-            {slot.bigMoment && (
-              <p className="font-mono text-[0.6875rem] font-bold">The big moment</p>
-            )}
-            {details}
-          </>
+          details
         ) : (
           <p className="font-mono text-xs theme-muted">No DJ until {formatTime(row.endsAt)}</p>
         )}
