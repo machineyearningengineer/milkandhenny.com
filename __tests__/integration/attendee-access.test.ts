@@ -7,6 +7,7 @@ import {
   attendeeAccount,
   attendeeEmailAddress,
   claimTicketForPerson,
+  inspectAttendeeAccessLink,
   managedOrderIdsForPerson,
   releaseOwnTicketClaim,
   verifyAttendeeAccess,
@@ -121,6 +122,33 @@ describeWithDatabase("attendee person access", () => {
 
   afterAll(async () => {
     await closeDatabase();
+  });
+
+  it("remembers where a used or expired link was going, only for its holder", async () => {
+    await insertChallenge({ id: "live", email: BUYER_EMAIL, token: "live-token" });
+    await insertChallenge({
+      id: "old",
+      email: GUEST_EMAIL,
+      token: "old-token",
+      expires: "2020-01-01T00:00:00Z",
+    });
+    await query(`update event_person_login_challenges set return_to = '/ticket/abc'`);
+    expect(await inspectAttendeeAccessLink({ challengeId: "old", token: "old-token" })).toEqual({
+      available: false,
+      issue: "expired",
+      returnTo: "/ticket/abc",
+    });
+    expect(await inspectAttendeeAccessLink({ challengeId: "old", token: "wrong" })).toEqual({
+      available: false,
+      issue: "invalid",
+    });
+    const verified = await verify("live", "live-token", "session-a");
+    expect(await inspectAttendeeAccessLink({ challengeId: "live", token: "live-token" })).toEqual({
+      available: false,
+      issue: "used",
+      returnTo: "/ticket/abc",
+      consumedPersonId: verified.ok ? verified.value.personId : "",
+    });
   });
 
   it("adds the identity schema without changing an already sold ticket", async () => {
