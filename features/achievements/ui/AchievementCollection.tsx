@@ -1,9 +1,9 @@
 import type { AchievementProgress, AchievementView } from "../types";
 import { AchievementIcon } from "./AchievementIcon";
 
-function AchievementList({ achievements }: { achievements: AchievementProgress[] }) {
+export function AchievementList({ achievements }: { achievements: AchievementProgress[] }) {
   return (
-    <ul className="divide-y border-y theme-border">
+    <ul className="divide-y theme-divide border-y theme-border">
       {achievements.map((achievement) => {
         const unlocked = Boolean(achievement.unlockedAt);
         const percentage = Math.min(100, (achievement.current / achievement.target) * 100);
@@ -84,29 +84,6 @@ export function TicketAchievementCollection({ view }: { view: AchievementView })
           <AchievementList achievements={view.permanent} />
         </div>
       ) : null}
-    </section>
-  );
-}
-
-export function AchievementCabinet({ achievements }: { achievements: AchievementProgress[] }) {
-  if (achievements.length === 0) return null;
-  const unlocked = achievements.filter((achievement) => achievement.unlockedAt).length;
-  return (
-    <section className="mt-10 border-t theme-border pt-6" aria-labelledby="cabinet-heading">
-      <div className="flex items-baseline justify-between gap-4">
-        <h2 id="cabinet-heading" className="font-serif text-2xl">
-          Achievement cabinet
-        </h2>
-        <span className="font-mono text-micro theme-muted">
-          {unlocked}/{achievements.length}
-        </span>
-      </div>
-      <p className="mt-2 max-w-md font-mono text-micro leading-relaxed theme-muted">
-        Permanent unlocks from your claimed tickets, games and pitches.
-      </p>
-      <div className="mt-5">
-        <AchievementList achievements={achievements} />
-      </div>
     </section>
   );
 }

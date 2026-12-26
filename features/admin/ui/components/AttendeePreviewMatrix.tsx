@@ -2,7 +2,7 @@ import { type FormEvent, useEffect, useMemo, useState } from "react";
 
 import { AppSelect } from "@/components/AppSelect";
 import { TicketIdentityControlsView } from "@/features/attendee-access/ui/TicketIdentityControls";
-import { AttendeeOperationRow } from "@/features/attendee-access/ui/MyAccountPage";
+import { AttendeeOperationRow } from "@/features/attendee-access/ui/AccountSections";
 import type { AttendeeTicketOperation } from "@/features/attendee-access/types";
 import type { TicketHolderEvent } from "@/features/events/types";
 import { TicketPage } from "@/features/tickets/ui/TicketPage";

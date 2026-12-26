@@ -35,7 +35,13 @@ export function GamePoolEntranceApp({
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState<string | null>(initialView.message ?? null);
   const [targetRejected, setTargetRejected] = useState(false);
-  const { loaded: nameLoaded, name: playerName, remember } = useRememberedPlayerName(32);
+  const {
+    loaded: nameLoaded,
+    name: playerName,
+    setName: setPlayerName,
+    remember,
+  } = useRememberedPlayerName(32);
+  const canJoin = nameLoaded && !busy && Boolean(playerName.trim());
   const actionInFlight = useRef(false);
   const assignmentRequest = useRef<AbortController | null>(null);
   const reconciliation = useRef<AbortController | null>(null);
@@ -125,7 +131,7 @@ export function GamePoolEntranceApp({
         await navigate({ to: gamePoolPlayerPath(assignment.game, assignment.roomId) });
       } catch (cause) {
         if (controller.signal.aborted) return;
-        const error = cause instanceof Error ? cause.message : "Could not join. Try again.";
+        const error = (cause instanceof Error && cause.message) || "Could not join. Try again.";
         if (typeof choice === "object" && error === "That room is no longer available.") {
           setTargetRejected(true);
           setMessage("That room is full or playing. Choose another room.");
@@ -171,30 +177,49 @@ export function GamePoolEntranceApp({
             ) : null}
             {accepting ? (
               <section className="mt-8" aria-label="Join a game">
-                <p className="mb-4 font-mono text-xs theme-muted">
-                  joining as {playerName || "guest"}
-                </p>
-                <button
-                  type="button"
-                  disabled={busy || !nameLoaded}
-                  onClick={() =>
-                    void assign(requestedGamePoolChoice(requestedRoomId, targetRejected))
-                  }
-                  className="mh-action mh-action--primary w-full"
-                  aria-describedby={message ? messageId : undefined}
+                <form
+                  onSubmit={(event) => {
+                    event.preventDefault();
+                    void assign(requestedGamePoolChoice(requestedRoomId, targetRejected));
+                  }}
                 >
-                  {busy
-                    ? "joining…"
-                    : requestedRoomId && !targetRejected
-                      ? "join invited room"
-                      : activeMembership
-                        ? "find another room"
-                        : "join a room"}
-                </button>
+                  <label className="font-mono text-xs theme-muted">
+                    your name
+                    <input
+                      name="playerName"
+                      required
+                      disabled={!nameLoaded}
+                      autoComplete="name"
+                      enterKeyHint="go"
+                      maxLength={32}
+                      value={playerName}
+                      onChange={(event) => {
+                        setPlayerName(event.target.value);
+                        setMessage(null);
+                      }}
+                      aria-describedby={message ? messageId : undefined}
+                      className="mt-1 block min-h-14 w-full border-b theme-border-strong bg-transparent font-serif text-2xl text-foreground"
+                    />
+                  </label>
+                  <button
+                    type="submit"
+                    disabled={!canJoin}
+                    className="mh-action mh-action--primary mt-6 w-full"
+                    aria-describedby={message ? messageId : undefined}
+                  >
+                    {busy
+                      ? "joining…"
+                      : requestedRoomId && !targetRejected
+                        ? "join invited room"
+                        : activeMembership
+                          ? "find another room"
+                          : "join a room"}
+                  </button>
+                </form>
                 {view.run?.allowNewRooms ? (
                   <button
                     type="button"
-                    disabled={busy || !nameLoaded}
+                    disabled={!canJoin}
                     onClick={() => void assign("new")}
                     className="mh-action mh-action--secondary mt-3 w-full"
                   >
@@ -239,8 +264,7 @@ export function GamePoolEntranceApp({
                           <button
                             type="button"
                             disabled={
-                              busy ||
-                              !nameLoaded ||
+                              !canJoin ||
                               room.status !== "open" ||
                               room.playerCount >= room.capacity
                             }

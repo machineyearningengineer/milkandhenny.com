@@ -1,4 +1,3 @@
-import QRCode from "qrcode";
 import jsQR from "jsqr";
 import { useStorage as getStorage } from "nitro/storage";
 import sharp from "sharp";
@@ -8,6 +7,7 @@ import { createRequire } from "node:module";
 import { resolve as resolvePath } from "node:path";
 
 import { getEvent } from "@/features/events/store.server";
+import { qrPng } from "@/lib/platform/qr-image.server";
 import { BASE_URL } from "@/lib/shared/config";
 import {
   discoveryClueCredential,
@@ -105,21 +105,13 @@ export async function buildDiscoveryPrintPack(input: {
   if (errors.length > 0) return { ok: false, status: 422, error: errors.join("; ") };
   const qrDataUrls: Record<string, string> = {};
   for (const item of pack.items) {
-    const dataUrl = await QRCode.toDataURL(item.destination, {
-      margin: 4,
-      width: 512,
-    });
-    const encoded = dataUrl.split(",", 2)[1];
-    if (!encoded) return { ok: false, status: 500, error: `QR generation failed for ${item.id}` };
-    const decoded = await sharp(Buffer.from(encoded, "base64"))
-      .ensureAlpha()
-      .raw()
-      .toBuffer({ resolveWithObject: true });
+    const png = await qrPng(item.destination, 1024);
+    const decoded = await sharp(png).ensureAlpha().raw().toBuffer({ resolveWithObject: true });
     const code = jsQR(new Uint8ClampedArray(decoded.data), decoded.info.width, decoded.info.height);
     if (!code || code.data !== item.destination) {
       return { ok: false, status: 422, error: `QR validation failed for ${item.id}` };
     }
-    qrDataUrls[item.id] = dataUrl;
+    qrDataUrls[item.id] = `data:image/png;base64,${png.toString("base64")}`;
   }
   return { ok: true, pack, qrDataUrls };
 }
@@ -317,13 +309,9 @@ export async function buildEventPrintPack(input: {
   };
   const errors = validatePrintPack(pack);
   if (errors.length > 0) return { ok: false as const, status: 422, error: errors.join("; ") };
-  const dataUrl = await QRCode.toDataURL(destination, { margin: 4, width: 512 });
-  const encoded = dataUrl.split(",", 2)[1];
-  if (!encoded) return { ok: false as const, status: 500, error: "QR generation failed" };
-  const decoded = await sharp(Buffer.from(encoded, "base64"))
-    .ensureAlpha()
-    .raw()
-    .toBuffer({ resolveWithObject: true });
+  const png = await qrPng(destination, 1024);
+  const dataUrl = `data:image/png;base64,${png.toString("base64")}`;
+  const decoded = await sharp(png).ensureAlpha().raw().toBuffer({ resolveWithObject: true });
   const code = jsQR(new Uint8ClampedArray(decoded.data), decoded.info.width, decoded.info.height);
   if (!code || code.data !== destination)
     return { ok: false as const, status: 422, error: "QR validation failed" };

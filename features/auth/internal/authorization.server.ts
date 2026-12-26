@@ -194,7 +194,6 @@ export async function createAdminStepUpToken(
         {
           error: "Use your passkey again to continue with this protected action.",
           code: "FRESH_PASSKEY_REQUIRED",
-          returnTo: "/admin",
         },
         { status: 428 },
       );

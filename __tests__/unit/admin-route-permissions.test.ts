@@ -88,6 +88,7 @@ const EXPECTED: Record<string, { GET: string | null; POST: string | null }> = {
     GET: "viewOperations",
     POST: "manageEvents",
   },
+  "/api/admin/events/sample-slug/invitation": { GET: "viewOperations", POST: "manageEvents" },
   "/api/admin/events/sample-slug/scanner-links": {
     GET: "viewOperations",
     POST: "manageEvents",

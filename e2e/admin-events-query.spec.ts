@@ -1,7 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { expect, test } from "@playwright/test";
 import { Pool } from "pg";
-import { waitForAppHydration } from "./support/multiplayer";
+import { waitForAppHydration } from "./support/hydration";
 
 test("ticket invitations load when the event ticket tool opens", async ({ page }) => {
   test.setTimeout(120_000);

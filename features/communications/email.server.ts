@@ -1,4 +1,12 @@
-import { escapeEmailHtml, renderBrandedEmail } from "@/lib/shared/email-design";
+import { LOOKS, button, renderEventFrame } from "@/features/invitation/email-frame.server";
+import { INVITATION_EVENT_SLUG, type InvitationDesign } from "@/features/invitation/types";
+import {
+  EMAIL_COLOURS,
+  emailButton,
+  emailSubheading,
+  escapeEmailHtml,
+  withoutSignoff,
+} from "@/lib/shared/email-design";
 import { BASE_URL } from "@/lib/shared/config";
 import { buildAppUrl } from "@/lib/shared/app-url";
 import { isValidEmail } from "@/lib/shared/email-address";
@@ -242,7 +250,11 @@ function unescapeEmailHtml(value: string): string {
     .replaceAll("&#39;", "'");
 }
 
-function inlineHtml(value: string, trackingLinks?: ReadonlyMap<string, string>): string {
+export function inlineHtml(
+  value: string,
+  trackingLinks?: ReadonlyMap<string, string>,
+  linkColour: string = EMAIL_COLOURS.brandy,
+): string {
   const escaped = escapeEmailHtml(value);
   const withLinks = replaceMarkdownLinks(escaped, (label, url) => {
     const rawUrl = unescapeEmailHtml(url);
@@ -250,7 +262,7 @@ function inlineHtml(value: string, trackingLinks?: ReadonlyMap<string, string>):
     const key = safe ? communicationLinkKey(safe) : null;
     const tracked = key ? trackingLinks?.get(key) : undefined;
     return safe
-      ? `<a href="${escapeEmailHtml(tracked ?? safe)}" style="color:#a16207;text-decoration:underline;text-underline-offset:3px">${label}</a>`
+      ? `<a href="${escapeEmailHtml(tracked ?? safe)}" style="color:${linkColour};text-decoration:underline;text-underline-offset:3px">${label}</a>`
       : label;
   });
   return withLinks
@@ -258,7 +270,12 @@ function inlineHtml(value: string, trackingLinks?: ReadonlyMap<string, string>):
     .replace(/(?<!\w)_([^_\n]+)_(?!\w)/g, "<em>$1</em>");
 }
 
-function richBodyHtml(value: string, trackingLinks?: ReadonlyMap<string, string>): string {
+function richBodyHtml(
+  value: string,
+  trackingLinks?: ReadonlyMap<string, string>,
+  design?: InvitationDesign,
+): string {
+  const colour = design ? LOOKS[design].text : undefined;
   const lines = value.replaceAll("\r\n", "\n").replaceAll("\r", "\n").trim().split("\n");
   const blocks: string[] = [];
   let paragraph: string[] = [];
@@ -266,15 +283,33 @@ function richBodyHtml(value: string, trackingLinks?: ReadonlyMap<string, string>
 
   const flushParagraph = () => {
     if (paragraph.length === 0) return;
+    if (paragraph.length === 1) {
+      const line = paragraph[0].trim();
+      const [link] = extractCommunicationLinks(line);
+      if (link && line === `[${link.label}](${link.url})`) {
+        const safe = safeLinkUrl(link.url);
+        if (safe) {
+          const key = communicationLinkKey(safe);
+          const url = (key && trackingLinks?.get(key)) || safe;
+          blocks.push(
+            design
+              ? `<div style="padding-bottom:18px">${button(LOOKS[design], escapeEmailHtml(link.label), url)}</div>`
+              : emailButton(link.label, url, "8px auto 24px"),
+          );
+          paragraph = [];
+          return;
+        }
+      }
+    }
     blocks.push(
-      `<p style="margin:0 0 18px;line-height:1.7">${paragraph.map((line) => inlineHtml(line, trackingLinks)).join("<br>")}</p>`,
+      `<p style="margin:0 0 18px;line-height:1.7">${paragraph.map((line) => inlineHtml(line, trackingLinks, colour)).join("<br>")}</p>`,
     );
     paragraph = [];
   };
   const flushList = () => {
     if (list.length === 0) return;
     blocks.push(
-      `<ul style="margin:0 0 20px;padding-left:22px">${list.map((item) => `<li style="margin:0 0 8px;padding-left:4px">${inlineHtml(item, trackingLinks)}</li>`).join("")}</ul>`,
+      `<ul style="margin:0 0 20px;padding-left:22px;text-align:left">${list.map((item) => `<li style="margin:0 0 8px;padding-left:4px">${inlineHtml(item, trackingLinks, colour)}</li>`).join("")}</ul>`,
     );
     list = [];
   };
@@ -296,7 +331,9 @@ function richBodyHtml(value: string, trackingLinks?: ReadonlyMap<string, string>
       flushParagraph();
       flushList();
       blocks.push(
-        `<h2 style="margin:24px 0 10px;font:600 20px/1.25 Georgia,serif">${inlineHtml(heading[1].trim())}</h2>`,
+        design
+          ? `<h2 style="margin:24px 0 10px;font:600 20px/1.25 Georgia,serif">${inlineHtml(heading[1].trim(), trackingLinks, colour)}</h2>`
+          : emailSubheading(inlineHtml(heading[1].trim(), trackingLinks)),
       );
       continue;
     }
@@ -307,7 +344,7 @@ function richBodyHtml(value: string, trackingLinks?: ReadonlyMap<string, string>
   return blocks.join("");
 }
 
-function plainTextBody(value: string, trackingLinks?: ReadonlyMap<string, string>): string {
+export function plainTextBody(value: string, trackingLinks?: ReadonlyMap<string, string>): string {
   return replaceMarkdownLinks(value, (label, url) => {
     const safe = safeLinkUrl(url);
     const key = safe ? communicationLinkKey(safe) : null;
@@ -336,15 +373,33 @@ function mediaHtml(
         const poster = item.posterUrl ? safeUrl(item.posterUrl) : null;
         const image = poster
           ? `<img src="${escapeEmailHtml(poster)}" alt="${alt}" style="display:block;width:100%;height:auto;border:0">`
-          : `<span style="display:block;padding:28px 16px;border:1px solid #e7e5e4;text-align:center">watch the video →</span>`;
-        return `<p style="margin:24px 0"><a href="${escapeEmailHtml(tracked ?? url)}" style="color:#b45309;text-decoration:none">${image}</a></p>`;
+          : `<span style="display:block;padding:28px 16px;border:1px solid ${EMAIL_COLOURS.band};text-align:center">watch the video →</span>`;
+        return `<p style="margin:24px 0"><a href="${escapeEmailHtml(tracked ?? url)}" style="color:${EMAIL_COLOURS.brandy};text-decoration:none">${image}</a></p>`;
       }
       return `<p style="margin:24px 0"><img src="${escapeEmailHtml(url)}" alt="${alt}" style="display:block;width:100%;height:auto;border:0"></p>`;
     })
     .join("");
 }
 
+const isKidScene = (item: CommunicationMedia) =>
+  item.kind !== "video" && item.url.includes("/media/email/mascots/");
+
+/** Headings, lists and long copy are hard to follow when every line starts somewhere new. */
+function readsBetterFromTheLeft(body: string): boolean {
+  return /^(?:#{1,6}|[-*+])\s/m.test(body) || body.length > 420;
+}
+
+/** The first thing the message says, without the greeting the inbox already implies. */
+function inboxPreview(body: string): string | undefined {
+  return plainTextBody(body)
+    .split("\n")
+    .map((line) => line.replace(/\s*\(https?:[^)]*\)/g, "").trim())
+    .find((line) => line && !/^hi\b[^,]*,$/i.test(line))
+    ?.slice(0, 140);
+}
+
 export function renderCommunicationMessage(input: {
+  design?: InvitationDesign;
   kind: CommunicationKind;
   subject: string;
   body: string;
@@ -362,16 +417,25 @@ export function renderCommunicationMessage(input: {
     recipientName: input.recipientName ?? input.context?.recipientName,
   };
   const subject = replaceTokens(input.subject, context, origin);
-  const body = replaceTokens(input.body, context, origin);
+  const body = withoutSignoff(replaceTokens(input.body, context, origin));
+  const design =
+    context.event?.slug === INVITATION_EVENT_SLUG ? (input.design ?? "letter") : undefined;
   const bodyStartsWithGreeting = /^hi\b[^\n,]*,\s*(?:\n|$)/i.test(body.trimStart());
   const greeting =
     input.recipientName && !bodyStartsWithGreeting ? `Hi ${input.recipientName},` : "";
-  const paragraphs = richBodyHtml(body, input.trackingLinks);
+  const paragraphs = richBodyHtml(body, input.trackingLinks, design);
   const contentHtml = [
     greeting ? `<p style="margin:0 0 14px;line-height:1.6">${escapeEmailHtml(greeting)}</p>` : "",
     paragraphs,
   ].join("");
-  const media = mediaHtml(input.media ?? [], input.trackingLinks);
+  // The pixel kid stands on the footer. Everything else sits with the words.
+  const allMedia = input.media ?? [];
+  const kid = design ? undefined : allMedia.find(isKidScene);
+  const kidUrl = kid ? safeUrl(kid.url) : null;
+  const media = mediaHtml(
+    allMedia.filter((item) => item !== kid),
+    input.trackingLinks,
+  );
   const label =
     input.kind === "newsletter"
       ? "news from milk & henny"
@@ -385,20 +449,27 @@ export function renderCommunicationMessage(input: {
   const footerLink = input.unsubscribeUrl
     ? { label: "stop marketing emails", url: input.unsubscribeUrl }
     : undefined;
-  const rendered = renderBrandedEmail({
-    origin,
-    label,
-    title: subject,
-    meta: input.kind === "event_service" || input.kind === "feedback" ? undefined : input.meta,
-    contentHtml,
-    footerLink,
-    afterFooterHtml: media,
-  });
+  const rendered = renderEventFrame(
+    {
+      origin,
+      label: design ? (context.event?.title ?? subject) : label,
+      title: subject,
+      meta: input.kind === "event_service" || input.kind === "feedback" ? undefined : input.meta,
+      contentHtml,
+      footerLink,
+      preheader: inboxPreview(body),
+      align: readsBetterFromTheLeft(body) ? "left" : "center",
+      mediaHtml: media,
+      scene: kid && kidUrl ? { url: kidUrl, alt: kid.alt } : undefined,
+    },
+    design,
+  );
   return {
     subject,
     text: [
       greeting,
       plainTextBody(body, input.trackingLinks),
+      "\nAbel",
       ...(input.media?.length ? ["", "Media is included in the HTML version."] : []),
       ...(input.unsubscribeUrl ? ["", `Stop marketing emails: ${input.unsubscribeUrl}`] : []),
       "",

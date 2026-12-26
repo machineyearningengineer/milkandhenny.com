@@ -22,6 +22,7 @@ import {
   retryDeadTransferMediaJobs,
 } from "@/features/transfers/media-queue.server";
 import { getGenerationTransferAssetKeys } from "@/features/transfers/media-state";
+import { reconcilePostgresTransferMedia } from "@/features/transfers/media-reconcile-postgres.server";
 import { requeuePostgresTransferMediaFile } from "@/features/transfers/media-reprocess-postgres.server";
 import type { TransferData } from "@/features/transfers/types";
 import { query, transaction } from "@/lib/platform/postgres.server";
@@ -69,6 +70,27 @@ function job(id: string): TransferMediaJob {
     attempt: 1,
     enqueuedAt: "2026-09-26T18:01:00.000Z",
   };
+}
+
+async function claimFinalAttempt(id: string) {
+  await query("update transfer_media_jobs set max_attempts=attempts+1 where id=$1", [id]);
+  const claim = (await claimPostgresTransferMediaJobs("final-attempt"))[0];
+  if (claim?.id !== id) throw new Error("Expected the final attempt");
+  return claim;
+}
+
+async function fileState(id: string) {
+  const [file] = await query<{
+    processing_status: string;
+    processing_error_code: string | null;
+    processing_generation: number;
+    retry_count: number | null;
+  }>(
+    `select processing_status,processing_error_code,processing_generation,retry_count
+       from transfer_files where transfer_id=$1 and id=$2`,
+    [transfer.id, id],
+  );
+  return file;
 }
 
 describeWithDatabase("Postgres transfer media jobs", () => {
@@ -286,6 +308,200 @@ describeWithDatabase("Postgres transfer media jobs", () => {
     expect((await getPostgresTransferMediaQueueSnapshot()).pending).toBe(2);
   });
 
+  it("requeues failed media from the scheduled worker sweep", async () => {
+    vi.stubEnv("MEDIA_PROCESSOR_MODE", "hybrid");
+    vi.stubEnv("TRANSFER_CATALOGUE_STORE", "postgres");
+    vi.stubEnv("TRANSFER_MEDIA_JOB_STORE", "postgres");
+    vi.stubEnv("REDIS_REST_URL", "");
+    vi.stubEnv("REDIS_REST_TOKEN", "");
+    await query(
+      "update transfer_files set processing_status='failed' where transfer_id=$1 and id='raw-one'",
+      [transfer.id],
+    );
+    const { MediaWorkerService, runMediaEffect } =
+      await import("@/features/system/media-worker-runtime.server");
+    const reconciled = await runMediaEffect(
+      Effect.gen(function* () {
+        return yield* (yield* MediaWorkerService).reconcile;
+      }),
+    );
+    expect(reconciled).toMatchObject({ ran: true, filesRepaired: 1 });
+    expect(await fileState("raw-one")).toMatchObject({
+      processing_status: "queued",
+      processing_generation: 2,
+      retry_count: 1,
+    });
+  });
+
+  it("requeues a failed file once when sweeps overlap", async () => {
+    vi.stubEnv("TRANSFER_CATALOGUE_STORE", "postgres");
+    vi.stubEnv("TRANSFER_MEDIA_JOB_STORE", "postgres");
+    const id = await transaction((client) =>
+      enqueuePostgresTransferMediaJob(client, job("raw-one"), 1),
+    );
+    const claim = await claimFinalAttempt(id);
+    await failPostgresTransferMediaJob(id, claim.claimToken, "processing_failed", 0);
+
+    let sweeps: ReturnType<typeof reconcilePostgresTransferMedia>[] = [];
+    await transaction(async (client) => {
+      // Hold the file so every sweep selects it before any of them can requeue it.
+      await client.query("select id from transfer_files where id='raw-one' for update");
+      sweeps = Array.from({ length: 3 }, () => reconcilePostgresTransferMedia());
+      await vi.waitFor(async () => {
+        const [waiting] = await query<{ count: number }>(
+          `select count(*)::int as count from pg_stat_activity
+            where datname=current_database() and wait_event_type='Lock'
+              and query like '%transfer_files%'`,
+        );
+        expect(waiting!.count).toBe(3);
+      });
+    });
+    const results = await Promise.all(sweeps);
+    expect(results.map(({ filesRepaired }) => filesRepaired).sort()).toEqual([0, 0, 1]);
+    expect(await fileState("raw-one")).toMatchObject({ processing_generation: 2, retry_count: 1 });
+    expect(
+      await query("select generation,status from transfer_media_jobs order by generation"),
+    ).toEqual([
+      { generation: 1, status: "dead" },
+      { generation: 2, status: "pending" },
+    ]);
+  });
+
+  it("fails the file with its last attempt and leaves automatic retry available", async () => {
+    const id = await transaction((client) =>
+      enqueuePostgresTransferMediaJob(client, job("raw-one"), 1),
+    );
+    const early = (await claimPostgresTransferMediaJobs("worker-one"))[0]!;
+    expect(await failPostgresTransferMediaJob(id, early.claimToken, "processing_failed", 0)).toBe(
+      true,
+    );
+    expect(await fileState("raw-one")).toMatchObject({ processing_status: "queued" });
+
+    const last = await claimFinalAttempt(id);
+    expect(await failPostgresTransferMediaJob(id, last.claimToken, "processing_failed", 0)).toBe(
+      true,
+    );
+    expect(await fileState("raw-one")).toMatchObject({
+      processing_status: "failed",
+      processing_error_code: "processing_failed",
+    });
+    expect(
+      await requeuePostgresTransferMediaFile({ transferId: transfer.id, fileId: "raw-one" }),
+    ).toBe("requeued");
+  });
+
+  it("fails the file when the lease on its last attempt expires", async () => {
+    const id = await transaction((client) =>
+      enqueuePostgresTransferMediaJob(client, job("raw-one"), 1),
+    );
+    await claimFinalAttempt(id);
+    await query("update transfer_media_jobs set lease_until=now()-interval '1 second'");
+    expect(await claimPostgresTransferMediaJobs("worker-two")).toEqual([]);
+    expect(await fileState("raw-one")).toMatchObject({
+      processing_status: "failed",
+      processing_error_code: "worker_lease_expired",
+    });
+    expect((await getPostgresTransferMediaQueueSnapshot()).dead).toBe(1);
+  });
+
+  it("leaves a newer generation alone when an older lease expires", async () => {
+    const id = await transaction((client) =>
+      enqueuePostgresTransferMediaJob(client, job("raw-one"), 1),
+    );
+    await claimFinalAttempt(id);
+    await query("update transfer_media_jobs set lease_until=now()-interval '1 second'");
+    await query(
+      "update transfer_files set processing_generation=2 where transfer_id=$1 and id='raw-one'",
+      [transfer.id],
+    );
+    expect(await claimPostgresTransferMediaJobs("worker-two")).toEqual([]);
+    expect((await getPostgresTransferMediaQueueSnapshot()).dead).toBe(1);
+    expect(await fileState("raw-one")).toMatchObject({
+      processing_status: "queued",
+      processing_error_code: null,
+    });
+  });
+
+  it("waits for a concurrent requeue instead of failing the newer generation", async () => {
+    const id = await transaction((client) =>
+      enqueuePostgresTransferMediaJob(client, job("raw-one"), 1),
+    );
+    const claim = await claimFinalAttempt(id);
+    let settled = false;
+    let failing: Promise<boolean> | undefined;
+    await transaction(async (client) => {
+      await client.query(
+        "select id from transfer_files where transfer_id=$1 and id='raw-one' for update",
+        [transfer.id],
+      );
+      failing = failPostgresTransferMediaJob(id, claim.claimToken, "processing_failed", 0).finally(
+        () => {
+          settled = true;
+        },
+      );
+      await vi.waitFor(async () => {
+        const [waiting] = await query<{ count: number }>(
+          `select count(*)::int as count from pg_stat_activity
+            where datname=current_database() and wait_event_type='Lock'
+              and query like '%transfer_files%'`,
+        );
+        expect(settled || waiting!.count > 0).toBe(true);
+      });
+      await client.query(
+        "update transfer_files set processing_generation=2 where transfer_id=$1 and id='raw-one'",
+        [transfer.id],
+      );
+      await client.query(
+        `update transfer_media_jobs
+            set status='cancelled',claim_token=null,claim_owner=null,lease_until=null
+          where id=$1 and status in ('pending','claimed')`,
+        [id],
+      );
+    });
+    expect(await failing).toBe(false);
+    expect(await fileState("raw-one")).toMatchObject({
+      processing_status: "queued",
+      processing_generation: 2,
+      processing_error_code: null,
+    });
+  });
+
+  it("counts only live files with no automatic retry left as permanent failures", async () => {
+    vi.stubEnv("MEDIA_PROCESSOR_MODE", "hybrid");
+    vi.stubEnv("TRANSFER_MEDIA_JOB_STORE", "postgres");
+    const id = await transaction((client) =>
+      enqueuePostgresTransferMediaJob(client, job("raw-one"), 1),
+    );
+    const claim = await claimFinalAttempt(id);
+    await failPostgresTransferMediaJob(id, claim.claimToken, "processing_failed", 0);
+    const permanentFailures = async () => (await describeTransferMediaQueue()).permanentFailures;
+
+    expect(await permanentFailures()).toBe(0);
+    await query(
+      "update transfer_files set processing_error_code='retries_exhausted' where id='raw-one'",
+    );
+    expect(await permanentFailures()).toBe(1);
+    await query(
+      "update transfer_files set processing_error_code=null,retry_count=3 where id='raw-one'",
+    );
+    expect(await describeTransferMediaQueue()).toMatchObject({
+      permanentFailures: 1,
+      latestPermanentFailureAt: expect.any(String),
+      durableWork: { failed: 1 },
+    });
+
+    await query("update transfer_files set processing_generation=2 where id='raw-one'");
+    expect(await permanentFailures()).toBe(0);
+    await query("update transfer_files set processing_generation=1 where id='raw-one'");
+    expect(await permanentFailures()).toBe(1);
+
+    await query("update transfers set deleted_at=now()");
+    expect(await permanentFailures()).toBe(0);
+    await query("update transfers set deleted_at=null,expires_at=now()-interval '1 second'");
+    expect(await permanentFailures()).toBe(0);
+    expect((await describeTransferMediaQueue()).durableWork.failed).toBe(1);
+  });
+
   it("claims disjoint jobs and fences an expired worker", async () => {
     await transaction(async (client) => {
       await enqueuePostgresTransferMediaJob(client, job("raw-one"), 1);
@@ -428,7 +644,13 @@ describeWithDatabase("Postgres transfer media jobs", () => {
       dead: 1,
       due: 0,
     });
+    expect(await fileState("raw-one")).toMatchObject({ processing_status: "failed" });
     expect(await retryDeadTransferMediaJobs()).toBe(1);
+    expect(await fileState("raw-one")).toMatchObject({
+      processing_status: "queued",
+      processing_error_code: null,
+    });
+    expect((await describeTransferMediaQueue()).backlogAgeMs).toBeLessThan(60_000);
     const retried = (await claimPostgresTransferMediaJobs("worker-two"))[0];
     expect(retried?.job.deliveryAttempt).toBe(1);
     expect(retried?.claimToken).not.toBe(first.claimToken);

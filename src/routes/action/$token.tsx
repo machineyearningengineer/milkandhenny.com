@@ -5,6 +5,7 @@ import {
   declineAttendeeActionFn,
   readAttendeeActionFn,
 } from "@/features/attendee-operations/action.functions";
+import { attendeeSignInHref } from "@/features/attendee-access/types";
 import { SITE_NAME } from "@/lib/shared/config";
 import { buildSeoHead } from "@/lib/shared/seo";
 
@@ -33,6 +34,7 @@ function TicketActionPage() {
   const [busy, setBusy] = useState<"accept" | "decline" | null>(null);
   const [message, setMessage] = useState("");
   const [destination, setDestination] = useState<string>();
+  const [signInRequired, setSignInRequired] = useState(false);
 
   async function accept() {
     setBusy("accept");
@@ -42,7 +44,8 @@ function TicketActionPage() {
       if (!result.ok) {
         setMessage(result.error);
         if (result.status === 401) {
-          setDestination(`/access?returnTo=${encodeURIComponent(`/action/${token}`)}`);
+          setDestination(attendeeSignInHref(`/action/${token}`));
+          setSignInRequired(true);
         }
         return;
       }
@@ -224,7 +227,7 @@ function TicketActionPage() {
           href={destination}
           className="mt-4 inline-flex min-h-11 items-center font-mono text-xs underline hover:opacity-70"
         >
-          continue →
+          {signInRequired ? "sign in and come back →" : "continue →"}
         </a>
       ) : null}
       <p className="mt-10 font-mono text-micro leading-relaxed theme-faint">

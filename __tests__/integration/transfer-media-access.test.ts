@@ -33,7 +33,7 @@ describe("protected transfer media", () => {
   it("should redirect an existing transfer file to a private URL that outlasts playback", async () => {
     const presignGetUrl = vi.fn().mockResolvedValue("https://private.example/signed");
     vi.doMock("@/features/transfers/store.server", () => ({
-      getTransfer: vi.fn().mockResolvedValue(transfer),
+      getTransferForMedia: vi.fn().mockResolvedValue(transfer),
     }));
     vi.doMock("@/lib/platform/r2.server", () => ({
       isTransferStorageConfigured: () => true,
@@ -66,7 +66,7 @@ describe("protected transfer media", () => {
   it("should not sign a file that is absent from the transfer", async () => {
     const presignGetUrl = vi.fn();
     vi.doMock("@/features/transfers/store.server", () => ({
-      getTransfer: vi.fn().mockResolvedValue(transfer),
+      getTransferForMedia: vi.fn().mockResolvedValue(transfer),
     }));
     vi.doMock("@/lib/platform/r2.server", () => ({
       isTransferStorageConfigured: () => true,
@@ -89,6 +89,28 @@ describe("protected transfer media", () => {
     expect(presignGetUrl).not.toHaveBeenCalled();
   });
 
+  it("answers 404 for a file id with a null character without looking it up", async () => {
+    const getTransferForMedia = vi.fn();
+    vi.doMock("@/features/transfers/store.server", () => ({ getTransferForMedia }));
+    vi.doMock("@/lib/platform/r2.server", () => ({
+      isTransferStorageConfigured: () => true,
+      presignGetUrl: vi.fn(),
+    }));
+    const { GET } = await import("@/src/routes/api/transfers/$id/media/$fileId/$variant/route");
+    const response = await GET(
+      makeRequest("/api/transfers/private-transfer/media/photo%00/original"),
+      {
+        params: Promise.resolve({
+          id: "private-transfer",
+          fileId: "photo\0",
+          variant: "original",
+        }),
+      },
+    );
+    expect(response.status).toBe(404);
+    expect(getTransferForMedia).not.toHaveBeenCalled();
+  });
+
   it("signs only the currently published derivative generation", async () => {
     const claimToken = "00000000-0000-0000-0000-000000000123";
     const generated: TransferData = {
@@ -105,7 +127,7 @@ describe("protected transfer media", () => {
     };
     const presignGetUrl = vi.fn().mockResolvedValue("https://private.example/generated");
     vi.doMock("@/features/transfers/store.server", () => ({
-      getTransfer: vi.fn().mockResolvedValue(generated),
+      getTransferForMedia: vi.fn().mockResolvedValue(generated),
     }));
     vi.doMock("@/lib/platform/r2.server", () => ({
       isTransferStorageConfigured: () => true,

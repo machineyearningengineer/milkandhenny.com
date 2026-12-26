@@ -1,5 +1,28 @@
 import { Client } from "pg";
-import { assertTestDatabaseName, testDatabaseUrl } from "./__tests__/helpers/postgres-config";
+import {
+  assertTestDatabaseName,
+  TEMPLATE_DATABASE,
+  testDatabaseNamed,
+  testDatabaseUrl,
+} from "./__tests__/helpers/postgres-config";
+
+/** Migrate once. Each database suite then copies the result. */
+async function buildTemplate(client: Client): Promise<void> {
+  await client.query(`drop database if exists ${TEMPLATE_DATABASE} with (force)`);
+  await client.query(`create database ${TEMPLATE_DATABASE}`);
+  const before = process.env.DATABASE_URL;
+  process.env.DATABASE_URL = testDatabaseNamed(TEMPLATE_DATABASE);
+  const { runMigrations } = await import("./lib/platform/migrations.server");
+  const { closePool } = await import("./lib/platform/postgres.server");
+  try {
+    await runMigrations();
+  } finally {
+    // A database with anyone connected can't be copied.
+    await closePool();
+    if (before === undefined) delete process.env.DATABASE_URL;
+    else process.env.DATABASE_URL = before;
+  }
+}
 
 /**
  * Probe for a test Postgres once, before any suite runs.
@@ -11,6 +34,7 @@ import { assertTestDatabaseName, testDatabaseUrl } from "./__tests__/helpers/pos
 export default async function globalSetup() {
   const connectionString = testDatabaseUrl();
 
+  let reachable = false;
   const client = new Client({ connectionString, connectionTimeoutMillis: 2_000 });
   try {
     await client.connect();
@@ -18,9 +42,13 @@ export default async function globalSetup() {
       "select current_database() as database",
     );
     assertTestDatabaseName(rows[0].database);
+    reachable = true;
+    await buildTemplate(client);
     process.env.MAH_TEST_DB_READY = "1";
     process.env.TEST_DATABASE_URL = connectionString;
   } catch (cause) {
+    // A migration that fails is a failure, never a reason to skip.
+    if (reachable) throw cause;
     process.env.MAH_TEST_DB_READY = "0";
     if (process.env.CI) {
       throw new Error(

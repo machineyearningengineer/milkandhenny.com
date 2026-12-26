@@ -27,7 +27,10 @@ import { applySchema, closeDatabase, describeWithDatabase } from "../helpers/pos
 describeWithDatabase("Postgres pitch presentation rooms", () => {
   beforeAll(applySchema);
   afterAll(closeDatabase);
-  afterEach(() => vi.unstubAllEnvs());
+  afterEach(() => {
+    vi.useRealTimers();
+    vi.unstubAllEnvs();
+  });
 
   it("recovers controllers and replays slide commands from committed state", async () => {
     vi.stubEnv("PITCH_PRESENTATION_STORE", "postgres");
@@ -95,5 +98,18 @@ describeWithDatabase("Postgres pitch presentation rooms", () => {
       hostToken: room.credentials.hostToken,
     });
     expect(recovered.ok && recovered.value.slideIndex).toBe(1);
+  });
+
+  it("records that a waiting phone is still there", async () => {
+    vi.stubEnv("PITCH_PRESENTATION_STORE", "postgres");
+    const { credentials } = await createPresentationRoom("Pitch Night");
+    const joined = await joinPresentation(credentials.roomId, "Bob");
+    if (!joined.ok) throw new Error(joined.error);
+    vi.useFakeTimers({ toFake: ["Date"] });
+    vi.setSystemTime(Date.now() + 61_000);
+    const readAt = Date.now();
+    await readPresentation(credentials.roomId, joined.value);
+    const view = await readPresentation(credentials.roomId, { hostToken: credentials.hostToken });
+    expect(view.ok && view.value.controllers[0].lastSeenAt).toBe(readAt);
   });
 });

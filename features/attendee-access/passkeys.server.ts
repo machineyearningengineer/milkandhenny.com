@@ -62,6 +62,8 @@ type Ceremony = {
   rpId: string;
   personId?: string;
   returnTo?: string;
+  /** The only credential that will do, when testing one. */
+  credentialId?: string;
 };
 
 type PasskeyRow = {
@@ -244,7 +246,7 @@ async function canManagePasskeys(personId: string): Promise<PasskeyResult<true>>
       code: existing.length > 0 ? "PASSKEY_STEP_UP_REQUIRED" : "FRESH_SIGN_IN_REQUIRED",
       error:
         existing.length > 0
-          ? "Use an existing passkey before changing passkeys"
+          ? "Test one of your passkeys first, then try again"
           : "Sign in again before adding a passkey",
     };
   }
@@ -373,7 +375,8 @@ export async function finishPasskeyRegistration(input: {
     await sendPersonSecurityNotice({
       personId: session.personId,
       subject: "A passkey was added",
-      message: `The passkey “${label}” was added to your account.`,
+      message: `“${label}” can now sign in to your account.`,
+      added: { kind: "passkey", id: row.id },
     });
     return { ok: true, value: { passkey: summary(row) } };
   } catch {
@@ -384,6 +387,8 @@ export async function finishPasskeyRegistration(input: {
 export async function beginPasskeyAuthentication(
   request: Request,
   returnTo?: string,
+  /** One of the signed-in person's own, to test. Without it, any passkey signs its owner in. */
+  passkeyId?: string,
 ): Promise<PasskeyResult<{ ceremonyId: string; options: PublicKeyCredentialRequestOptionsJSON }>> {
   const [globallyAllowed, addressAllowed] = await Promise.all([
     reserveRateLimit("authentication:global", GLOBAL_RATE_MAXIMUM),
@@ -395,9 +400,15 @@ export async function beginPasskeyAuthentication(
   const session = await ensureAttendeeSession();
   if (!(await reserveRateLimit(`authentication:session:${session.id}`)))
     return { ok: false, status: 429, error: "Too many passkey requests. Try again shortly." };
+  const tested =
+    passkeyId && session.personId
+      ? (await activePasskeyRows(session.personId)).find((row) => row.id === passkeyId)
+      : undefined;
+  if (passkeyId && !tested) return { ok: false, status: 404, error: "Passkey not found" };
   const config = ceremonyConfig(request);
   const options = await generateAuthenticationOptions({
     rpID: config.rpId,
+    allowCredentials: tested && [{ id: tested.credential_id, transports: tested.transports }],
     userVerification: "required",
     timeout: CEREMONY_TTL_SECONDS * 1_000,
   });
@@ -407,6 +418,7 @@ export async function beginPasskeyAuthentication(
       type: "authentication",
       challenge: options.challenge,
       sessionHash: sha256(session.id),
+      credentialId: tested?.credential_id,
       returnTo: safeReturnTo(returnTo),
       ...config,
     }))
@@ -426,7 +438,8 @@ export async function finishPasskeyAuthentication(input: {
   if (
     !ceremony ||
     ceremony.type !== "authentication" ||
-    ceremony.sessionHash !== sha256(session.id)
+    ceremony.sessionHash !== sha256(session.id) ||
+    (ceremony.credentialId && ceremony.credentialId !== input.response.id)
   ) {
     return { ok: false, status: 400, error: "That passkey request expired. Start again." };
   }

@@ -44,6 +44,18 @@ describe("HTTP cache policy", () => {
     expect(result.headers.get("Cache-Control")).toBe(VERSIONED_PUBLIC_MEDIA_CACHE_CONTROL);
   });
 
+  it("lets an email on another origin load its fonts and pictures, and nothing else", () => {
+    const origin = (path: string) => {
+      const result = response();
+      applyResponsePolicy(path, new Request(`https://milkandhenny.com${path}`), result);
+      return result.headers.get("Access-Control-Allow-Origin");
+    };
+    expect(origin("/fonts/besley-black-latin-v22.woff2")).toBe("*");
+    expect(origin("/media/email/crest.png")).toBe("*");
+    expect(origin("/media/private.jpg")).toBeNull();
+    expect(origin("/my")).toBeNull();
+  });
+
   it("overrides route headers for private paths", () => {
     const result = response({ "Cache-Control": PUBLIC_DISCOVERY_CACHE_CONTROL });
 
@@ -141,12 +153,25 @@ describe("HTTP cache policy", () => {
     applyResponsePolicy("/", new Request("https://milkandhenny.com/"), result);
 
     expect(result.headers.get("Content-Security-Policy")).toBe(CONTENT_SECURITY_POLICY);
-    expect(result.headers.get("Content-Security-Policy")).toContain("frame-src 'none'");
+    expect(result.headers.get("Content-Security-Policy")).toContain("frame-ancestors 'none'");
     expect(result.headers.get("Content-Security-Policy")).not.toContain("fonts.googleapis.com");
     expect(result.headers.get("X-Content-Type-Options")).toBe("nosniff");
     expect(result.headers.get("X-Frame-Options")).toBe("DENY");
     expect(result.headers.get("Server")).toBeNull();
     expect(result.headers.get("X-Powered-By")).toBeNull();
+  });
+
+  it("lets only our own pages frame the dancing, and frames nothing anywhere else", () => {
+    const dance = response();
+    applyResponsePolicy(
+      "/shiny-shokoto/dance",
+      new Request("https://milkandhenny.com/shiny-shokoto/dance"),
+      dance,
+    );
+    expect(dance.headers.get("X-Frame-Options")).toBe("SAMEORIGIN");
+    expect(dance.headers.get("Content-Security-Policy")).toContain("frame-ancestors 'self'");
+    expect(buildContentSecurityPolicy("/shiny-shokoto")).toContain("frame-src 'self'");
+    expect(buildContentSecurityPolicy("/my")).toContain("frame-src 'none'");
   });
 
   it("opens the external font origins only on the isolated font test page", () => {

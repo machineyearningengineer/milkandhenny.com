@@ -3,7 +3,7 @@
 ## Database schema access
 
 The default web boot applies database migrations. A restricted runtime can set
-`DATABASE_SCHEMA_MODE=verify` after the administrator runs `pnpm database:migrate`.
+`DATABASE_SCHEMA_MODE=verify`: it then waits for the `migrate` service to apply them.
 Use `pnpm database:verify` with the runtime credential before switching production.
 The role grants and production gates are in [the Postgres runtime-role runbook](./postgres-runtime-roles.md).
 
@@ -101,6 +101,12 @@ Email is deliberately transient:
 - bounce and complaint suppressions keep only a recipient hash and masked hint until an operator
   reviews them, because forgetting them would cause repeat delivery to a bad or objecting address.
 
+A bounce opens one warning per address. It closes when an email reaches that address, or when a
+corrected address receives the email that replaced it. The bad address stays blocked in the second case.
+Any feature that lets someone correct their address gets this by passing the old one as
+`replacesRecipient: hashEmailRecipient(oldAddress)` in the email's `context`. For a fake address, use
+**keep blocked + close warning** or `pnpm cli email keep-blocked <recipient-hash>`.
+
 Payment, refund, ticket and consent records have their own retention rules and are not deleted by
 email cleanup. Run `pnpm cli email status` to inspect the policy, `pnpm cli email drain` to process
 the queue, and `pnpm cli email cleanup --step-up` to apply retention immediately.
@@ -144,7 +150,9 @@ Socket input is bounded by message size, message rate, wake frequency, per-room 
 2. Check `/api/health`.
 3. Inspect recent structured error logs by request ID/scope.
 4. Use `/api/debug` to distinguish database, object-storage, lock contention, and realtime fan-out failure.
-5. Roll back DNS or the deployment if a required flow is broken.
+5. Roll back DNS or the deployment if a required flow is broken. First check that the rollback does
+   not [cross a migration](./deployment.md#safe-railway-release). If it does, fix forward: the older web
+   service fails its health check, but an older media worker passes its own and keeps processing jobs.
 6. Rotate credentials only if exposure is suspected; rotation makes rollback harder.
 
 ## Media worker
@@ -152,4 +160,6 @@ Socket input is bounded by message size, message rate, wake frequency, per-room 
 Bring the worker up before switching the web service to `hybrid` — the reverse order queues jobs nobody drains. Full cutover and rollback order is in [media-worker.md](./media-worker.md#cutover).
 
 The worker claims leased Postgres media jobs. It writes a heartbeat every five minutes and runs
-a reconciliation sweep every 15 minutes to recover work stranded by an interrupted process.
+a sweep every 15 minutes that requeues failed or stranded files. It cancels
+obsolete jobs and clears abandoned outputs only when `MEDIA_RECONCILE_INTERVAL_MS` is set above
+`0`. The daily maintenance run repeats the requeue as a backstop.

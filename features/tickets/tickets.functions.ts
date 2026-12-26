@@ -9,6 +9,7 @@ import {
   MARKETING_PRIVACY_NOTICE_VERSION,
   TICKET_MARKETING_CONSENT_VERSION,
 } from "@/features/communications/marketing-consent";
+import { INVITATION_EVENT_SLUG } from "@/features/invitation/types";
 import { EventsService } from "@/features/events/events-service.server";
 import { managedOrderIdsForPerson } from "@/features/attendee-access/access.server";
 import { AttendeeOperationsService } from "@/features/attendee-operations/attendee-operations-service.server";
@@ -86,6 +87,11 @@ export const claimFreeTicketsFn = createServerFn({ method: "POST" })
         status: 400,
         error: "Confirm where the ticket should be sent before continuing.",
       };
+    }
+
+    // Its list is decided from the invitation, so this form must not be a way round it.
+    if (data.eventSlug === INVITATION_EVENT_SLUG) {
+      return { ok: false, status: 409, error: "Answer the invitation to get on the list" };
     }
 
     const loaded = await runEventOperationsResult(

@@ -21,9 +21,11 @@ import {
 import {
   applyManifest,
   clearSynced,
+  mergeRefreshedTickets,
   pendingCount,
   recordOfflineScan,
   restoreDoorOfflineState,
+  type ConfirmedCheckIn,
   type DoorOfflineState,
 } from "../door-queue";
 import {
@@ -59,12 +61,21 @@ function readStoredDoorShift(eventSlug: string): unknown {
   }
 }
 
+/** How long the second tap of an override stays available. */
+const OVERRIDE_CONFIRM_MS = 5_000;
+/** A second tap sooner than this is a double tap, not an answer. */
+const DOUBLE_TAP_MS = 500;
+
+const clockTime = (iso: string) =>
+  new Date(iso).toLocaleTimeString("en-GB", { hour: "2-digit", minute: "2-digit" });
+
 type Verdict =
   | { kind: "idle" }
   | { kind: "admitted"; name: string; detail: string }
-  | { kind: "already"; name: string; detail: string }
+  | { kind: "already"; name: string; detail: string; override?: { raw: string; ticketId: string } }
   | { kind: "rejected"; title: string; detail: string }
-  | { kind: "queued"; name: string; detail: string };
+  | { kind: "queued"; name: string; detail: string }
+  | { kind: "partial"; name: string; detail: string };
 
 type ScanResult = "admitted" | "queued" | "already" | "rejected";
 
@@ -298,6 +309,41 @@ function GuestRequests({
   );
 }
 
+/** With no signal, an undone check-in looks the same as a used ticket, so staff decide. */
+function OverrideCheckIn({ busy, onConfirm }: { busy: boolean; onConfirm: () => void }) {
+  const [confirming, setConfirming] = useState(false);
+  const firstTapRef = useRef(0);
+
+  useEffect(() => {
+    if (!confirming) return;
+    const timer = window.setTimeout(() => setConfirming(false), OVERRIDE_CONFIRM_MS);
+    return () => window.clearTimeout(timer);
+  }, [confirming]);
+
+  return (
+    <>
+      <p className="mt-3 font-mono text-xs leading-relaxed text-foreground">
+        Can&apos;t check right now. Only let them in if you know their check-in was undone.
+      </p>
+      <button
+        type="button"
+        disabled={busy}
+        onClick={() => {
+          if (confirming) {
+            if (Date.now() - firstTapRef.current >= DOUBLE_TAP_MS) onConfirm();
+            return;
+          }
+          firstTapRef.current = Date.now();
+          setConfirming(true);
+        }}
+        className="mt-3 min-h-12 rounded-lg border theme-border-strong px-4 font-mono text-xs text-foreground disabled:opacity-50"
+      >
+        {confirming ? "sure? tap again" : "let in anyway"}
+      </button>
+    </>
+  );
+}
+
 export function DoorScanner({
   eventSlug,
   eventTitle,
@@ -338,10 +384,17 @@ export function DoorScanner({
 
   const lastScanRef = useRef<{ value: string; at: number } | null>(null);
   const lastRefreshRef = useRef(0);
+  const appliedRefreshRef = useRef(0);
   const offlineRef = useRef(offline);
+  const confirmedRef = useRef(new Map<string, ConfirmedCheckIn>());
+
+  /** Change both together: back-to-back scans read the ref before React has rendered. */
+  const changeOffline = useCallback((change: (state: DoorOfflineState) => DoorOfflineState) => {
+    offlineRef.current = change(offlineRef.current);
+    setOffline(offlineRef.current);
+  }, []);
 
   useEffect(() => {
-    offlineRef.current = offline;
     try {
       sessionStorage.setItem(
         doorShiftStorageKey(eventSlug),
@@ -374,14 +427,17 @@ export function DoorScanner({
         const data = await getDoorDataFn({ data: { eventSlug, scannerToken } });
         if (!isCurrent() || !data.authorised) return;
         if (navigator.onLine) setOnline(true);
-        setOffline((state) => applyManifest(state, data.manifestHashes));
-        setTickets(data.tickets);
+        // Lists can arrive out of order on a slow connection; an older one has nothing to add.
+        if (now < appliedRefreshRef.current) return;
+        appliedRefreshRef.current = now;
+        changeOffline((state) => applyManifest(state, data.manifestHashes));
+        setTickets(mergeRefreshedTickets(data.tickets, confirmedRef.current, now));
         setSummary(data.summary);
       } catch {
         // A failed refresh is survivable: the cached manifest still works.
       }
     },
-    [eventSlug, scannerToken],
+    [changeOffline, eventSlug, scannerToken],
   );
 
   useVisibilityReconciler({
@@ -397,7 +453,7 @@ export function DoorScanner({
     const queue = offlineRef.current.queue;
     if (queue.length === 0 || !navigator.onLine) return;
 
-    const synced: string[] = [];
+    let synced = false;
     for (const entry of queue) {
       try {
         const result = await redeemTicketFn({
@@ -414,7 +470,9 @@ export function DoorScanner({
           setOnline(false);
           break;
         }
-        synced.push(entry.ticketId);
+        // One at a time, so a guest already sent does not wait on the rest of the queue.
+        changeOffline((state) => clearSynced(state, [entry.ticketId]));
+        synced = true;
       } catch {
         // Leave it queued; the next reconnect retries.
         setOnline(false);
@@ -422,19 +480,18 @@ export function DoorScanner({
       }
     }
 
-    if (synced.length > 0) {
-      setOffline((state) => clearSynced(state, synced));
+    if (synced) {
       lastRefreshRef.current = 0;
       void refresh();
     }
-  }, [eventSlug, refresh, scannerToken]);
+  }, [changeOffline, eventSlug, refresh, scannerToken]);
 
   useEffect(() => {
     if (online) void syncQueue();
   }, [online, syncQueue]);
 
   const handleScan = useCallback(
-    async (raw: string, bypassGroup = false): Promise<ScanResult> => {
+    async (raw: string, bypassGroup = false, override = false): Promise<ScanResult> => {
       const now = Date.now();
       // Debounce: the camera fires many frames per second on one code.
       if (
@@ -457,7 +514,17 @@ export function DoorScanner({
       }
 
       const known = tickets.find((ticket) => ticket.id === ticketId);
-      if (!bypassGroup && known?.status === "valid" && !known.redeemedAt) {
+      const markCheckedIn = (redeemedAt: string) =>
+        setTickets((current) =>
+          current.map((entry) => (entry.id === ticketId ? { ...entry, redeemedAt } : entry)),
+        );
+      const confirmCheckedIn = (redeemedAt: string) => {
+        confirmedRef.current.set(ticketId, { redeemedAt, confirmedAt: Date.now() });
+        markCheckedIn(redeemedAt);
+      };
+      // Answer a waiting check-in from this phone: the server may not have it yet.
+      const queuedHere = offlineRef.current.queue.some((entry) => entry.ticketId === ticketId);
+      if (!queuedHere && !bypassGroup && known?.status === "valid" && !known.redeemedAt) {
         const queuedIds = new Set(offlineRef.current.queue.map((entry) => entry.ticketId));
         const availableGroup = tickets.filter(
           (ticket) =>
@@ -476,7 +543,7 @@ export function DoorScanner({
 
       setBusy(true);
       try {
-        if (navigator.onLine) {
+        if (navigator.onLine && !queuedHere) {
           try {
             const result = await redeemTicketFn({
               data: { scanned: raw, eventSlug, redeemedBy: "door", scannerToken },
@@ -504,20 +571,15 @@ export function DoorScanner({
                     detail: outcome.ticket.ticketTypeName,
                   });
                   setSummary((prev) => ({ ...prev, redeemed: prev.redeemed + 1 }));
-                  setTickets((current) =>
-                    current.map((entry) =>
-                      entry.id === outcome.ticket.id
-                        ? { ...entry, redeemedAt: new Date().toISOString() }
-                        : entry,
-                    ),
-                  );
+                  confirmCheckedIn(new Date().toISOString());
                   break;
                 case "already-redeemed":
                   setVerdict({
                     kind: "already",
                     name: outcome.ticket.holderName,
-                    detail: `Already scanned in at ${new Date(outcome.redeemedAt).toLocaleTimeString("en-GB", { hour: "2-digit", minute: "2-digit" })}`,
+                    detail: `Already scanned in at ${clockTime(outcome.redeemedAt)}`,
                   });
+                  confirmCheckedIn(outcome.redeemedAt);
                   break;
                 case "wrong-event":
                   setVerdict({
@@ -555,21 +617,25 @@ export function DoorScanner({
 
         // Offline: decide from the manifest and queue the redemption.
         const ticketHash = await hashTicketIdInBrowser(ticketId);
+        // An overlapping scan of the same ticket may have been answered while this one waited.
+        const confirmed = confirmedRef.current.get(ticketId);
+        const redeemedAt =
+          confirmed && confirmed.confirmedAt >= now ? confirmed.redeemedAt : known?.redeemedAt;
         const outcome = recordOfflineScan(offlineRef.current, {
           ticketId,
           ticketHash,
           scannedAt: new Date().toISOString(),
+          redeemedAt,
+          override,
         });
-        offlineRef.current = outcome.state;
-        setOffline(outcome.state);
+        changeOffline(() => outcome.state);
 
         if (outcome.result === "admitted-offline") {
-          setSummary((prev) => ({ ...prev, redeemed: prev.redeemed + 1 }));
-          setTickets((current) =>
-            current.map((entry) =>
-              entry.id === ticketId ? { ...entry, redeemedAt: new Date().toISOString() } : entry,
-            ),
-          );
+          // An override is for someone the count already includes.
+          if (!redeemedAt) {
+            setSummary((prev) => ({ ...prev, redeemed: prev.redeemed + 1 }));
+          }
+          markCheckedIn(new Date().toISOString());
           setVerdict({
             kind: "queued",
             name: known?.holderName ?? ticketId,
@@ -580,14 +646,17 @@ export function DoorScanner({
           setVerdict({
             kind: "already",
             name: known?.holderName ?? ticketId,
-            detail: "Already scanned on this device.",
+            detail: outcome.scannedAt
+              ? `Already scanned in at ${clockTime(outcome.scannedAt)}`
+              : "Already scanned on this device.",
+            override: outcome.canOverride ? { raw, ticketId } : undefined,
           });
           return "already";
         } else {
           setVerdict({
             kind: "rejected",
             title: "Not on the list",
-            detail: "No signal, and this ticket isn't in the downloaded list.",
+            detail: "This ticket isn't in the downloaded list.",
           });
           return "rejected";
         }
@@ -595,7 +664,7 @@ export function DoorScanner({
         setBusy(false);
       }
     },
-    [eventSlug, tickets, scannerToken],
+    [changeOffline, eventSlug, tickets, scannerToken],
   );
 
   const admitPendingGroup = useCallback(async () => {
@@ -606,18 +675,36 @@ export function DoorScanner({
     setBulkBusy(true);
     let admitted = 0;
     let queued = 0;
+    const inside: string[] = [];
+    const refused: string[] = [];
+    const selected = group.tickets.filter((entry) => group.selectedIds.includes(entry.id));
     try {
-      for (const ticket of group.tickets.filter((entry) => group.selectedIds.includes(entry.id))) {
+      for (const ticket of selected) {
         const result = await handleScan(ticket.id, true);
         if (result === "admitted") admitted += 1;
         if (result === "queued") queued += 1;
+        if (result === "already") inside.push(ticket.holderName);
+        if (result === "rejected") refused.push(ticket.holderName);
       }
     } finally {
       setBulkBusy(false);
     }
 
     const accepted = admitted + queued;
-    if (accepted > 0) {
+    // When nobody got in for the same kind of reason, the last scan's own message says more.
+    if (selected.length > 1 && (inside.length > 0 || (accepted > 0 && refused.length > 0))) {
+      setVerdict({
+        kind: "partial",
+        name: `${accepted} of ${selected.length} checked in`,
+        detail: [
+          inside.length > 0 && `Already inside: ${inside.join(", ")}.`,
+          refused.length > 0 && `Could not check in: ${refused.join(", ")}.`,
+          queued > 0 && "The rest will sync when back online.",
+        ]
+          .filter(Boolean)
+          .join(" "),
+      });
+    } else if (accepted > 0) {
       setVerdict({
         kind: queued > 0 ? "queued" : "admitted",
         name: `${accepted} guest${accepted === 1 ? "" : "s"}`,
@@ -916,11 +1003,23 @@ export function DoorScanner({
                       ? "checked in"
                       : verdict.kind === "queued"
                         ? "saved offline"
-                        : "already checked in"
+                        : verdict.kind === "partial"
+                          ? "not everyone checked in"
+                          : "already checked in"
                   }
                   title={verdict.name}
                   detail={verdict.detail}
-                />
+                >
+                  {verdict.kind === "already" &&
+                    verdict.override && (
+                      // Keyed so another ticket starts again, while a repeat read of this one does not.
+                      <OverrideCheckIn
+                        key={verdict.override.ticketId}
+                        busy={busy || bulkBusy}
+                        onConfirm={() => void handleScan(verdict.override!.raw, true, true)}
+                      />
+                    )}
+                </ScannerResult>
               ))}
 
             {matches.length > 0 && (

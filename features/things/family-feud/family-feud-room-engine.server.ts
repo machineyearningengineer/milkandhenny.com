@@ -1104,6 +1104,17 @@ export async function applyFamilyFeudControllerAction(
         const round = room.round;
         const action = input.action;
         let handled = true;
+        // The clock was brought up to date above, so a tap made just as it ran out would otherwise
+        // land on whatever came next: the other team's turn, or the next phase.
+        if (
+          (action.type === "phase.advance" &&
+            action.expectedPhase !== undefined &&
+            action.expectedPhase !== room.phase) ||
+          (action.type === "faceoff.miss" &&
+            action.expectedTeamId !== undefined &&
+            action.expectedTeamId !== round?.faceoffTeamId)
+        )
+          return reject(room, "action_unavailable", "The game had already moved on");
         if (action.type === "game.start" && room.phase === "lobby") setPhase(room, "rules", now);
         else if (action.type === "phase.advance") handled = phaseAdvance(room, now);
         else if (

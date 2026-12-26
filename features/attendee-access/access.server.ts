@@ -1,3 +1,6 @@
+import { SONG_RETURN } from "./types";
+import { accountRsvps } from "@/features/invitation/active.server";
+import { managedEvent, INVITATION_EVENT_SLUG } from "@/features/invitation/types";
 import {
   createHash,
   createHmac,
@@ -15,7 +18,10 @@ import { reserveRateLimit as reserveSharedRateLimit } from "@/lib/platform/rate-
 import { query, queryOne, transaction } from "@/lib/platform/postgres.server";
 import { describeEmailCapability, sendEmail } from "@/lib/platform/email.server";
 import { buildAppUrl } from "@/lib/shared/app-url";
-import { escapeEmailHtml, renderBrandedEmail } from "@/lib/shared/email-design";
+import { invitationDesigns } from "@/features/invitation/store.server";
+import { renderEventFrame } from "@/features/invitation/email-frame.server";
+import type { InvitationDesign } from "@/features/invitation/types";
+import { emailCode } from "@/lib/shared/email-design";
 import { isValidEmail, normaliseEmail } from "@/lib/shared/email-address";
 import { generateTicketId, hashEmail as hashTicketEmail } from "@/features/tickets/qr.server";
 import { ticketOperationsForPerson } from "@/features/attendee-operations/ticket-operations.server";
@@ -133,6 +139,10 @@ async function reserveRateLimit(key: string, maximum: number): Promise<boolean> 
 }
 
 function accessEmail(input: {
+  manage: boolean;
+  song: boolean;
+  design?: InvitationDesign;
+  adding: boolean;
   email: string;
   origin: string;
   challengeId: string;
@@ -142,8 +152,16 @@ function accessEmail(input: {
   const link = buildAppUrl(input.origin, "/access/verify", {
     fragment: { challenge: input.challengeId, token: input.token },
   });
+  const intro = input.adding
+    ? "Only continue if you asked to add this address to your Milk & Henny account. It will be able to sign in to that account."
+    : input.song
+      ? "Use this private link to return to the song cloud and confirm your request."
+      : input.manage
+        ? "Use this private link to manage your RSVP."
+        : "Use this private, one-time link to see and manage your tickets on this device.";
   const text = [
     "Your milk & henny sign-in",
+    intro,
     "",
     `Continue: ${link}`,
     "",
@@ -151,16 +169,22 @@ function accessEmail(input: {
     "",
     "This expires in 15 minutes and works once. If you did not request it, ignore this email.",
     "",
+    "Abel",
     "— milk & henny",
   ].join("\n");
-  const html = renderBrandedEmail({
-    origin: input.origin,
-    label: "your sign-in",
-    title: "Pick up where you left off",
-    contentHtml: `<p style="margin:0">Use this private, one-time link to see and manage your tickets on this device.</p><p style="margin:18px 0 0">Or enter <strong style="font:600 20px/1.5 ui-monospace,SFMono-Regular,Menlo,monospace;letter-spacing:.12em">${escapeEmailHtml(input.code)}</strong></p>`,
-    action: { label: "continue securely", url: link },
-    note: "This expires in 15 minutes and works once. If you did not request it, you can ignore this email.",
-  });
+  const html = renderEventFrame(
+    {
+      origin: input.origin,
+      label: "your sign-in",
+      title: "Pick up where you left off",
+      contentHtml: `<p style="margin:0">${intro}</p>`,
+      alternativeHtml: `<p style="margin:24px 0 0">Or enter this code</p>${emailCode(input.code)}`,
+      preheader: "Your private link and code. They expire in 15 minutes.",
+      action: { label: "sign in", url: link },
+      note: "This expires in 15 minutes and works once. If you did not request it, you can ignore this email.",
+    },
+    input.design,
+  );
   return { link, text, html };
 }
 
@@ -238,12 +262,32 @@ export async function requestAttendeeAccess(input: {
     );
   });
 
-  const rendered = accessEmail({ email, origin: input.origin, challengeId, token, code });
+  const event = managedEvent(input.returnTo);
+  const song = purpose === "sign-in" && input.returnTo === SONG_RETURN;
+  const designs = await invitationDesigns(song ? INVITATION_EVENT_SLUG : event?.slug, [email]);
+  const rendered = accessEmail({
+    design: designs.get(email),
+    manage: !!event,
+    song,
+    adding: purpose === "add-email",
+    email,
+    origin: input.origin,
+    challengeId,
+    token,
+    code,
+  });
   const sent = await sendEmail(
     {
       channel: "access",
       to: email,
-      subject: "Your milk & henny sign-in",
+      subject:
+        purpose === "add-email"
+          ? "Confirm your additional Milk & Henny sign-in address"
+          : song
+            ? "Confirm your Shiny Shokoto song request"
+            : event
+              ? "Manage your RSVP"
+              : "Your milk & henny sign-in",
       text: rendered.text,
       html: rendered.html,
     },
@@ -397,6 +441,7 @@ export async function verifyAttendeeAccess(input: {
     personId: string;
     emailHash: string;
     returnTo: string;
+    identifierId: string;
     purpose: "sign-in" | "add-email";
   }>
 > {
@@ -427,11 +472,22 @@ export async function verifyAttendeeAccess(input: {
     if (!challenge)
       return { ok: false, status: 400, error: "That access link or code is not valid" };
     if (challenge.consumed_at) {
-      return challenge.consumed_person_id && challenge.consumed_session_hash === sessionHash
+      const again =
+        challenge.consumed_person_id && challenge.consumed_session_hash === sessionHash
+          ? (
+              await client.query<{ id: string; person_id: string }>(
+                `select id::text,person_id::text from event_person_identifiers
+                  where person_id = $1 and kind = 'email' and value_hash = $2`,
+                [challenge.consumed_person_id, challenge.email_hash],
+              )
+            ).rows[0]
+          : undefined;
+      return again
         ? {
             ok: true,
             value: {
-              personId: challenge.consumed_person_id,
+              personId: again.person_id,
+              identifierId: again.id,
               emailHash: challenge.email_hash,
               returnTo: challenge.return_to,
               purpose: challenge.purpose,
@@ -475,6 +531,7 @@ export async function verifyAttendeeAccess(input: {
       ok: true,
       value: {
         personId: resolved.value.personId,
+        identifierId: resolved.value.identifierId,
         emailHash: challenge.email_hash,
         returnTo: challenge.return_to,
         purpose: challenge.purpose,
@@ -486,25 +543,41 @@ export async function verifyAttendeeAccess(input: {
 export async function inspectAttendeeAccessLink(input: {
   challengeId?: string;
   token?: string;
-}): Promise<{ available: boolean; issue?: "invalid" | "expired" | "used" }> {
+}): Promise<{
+  available: boolean;
+  issue?: "invalid" | "expired" | "used";
+  /** Where the request started. Only given to someone holding the genuine link. */
+  returnTo?: string;
+  consumedPersonId?: string;
+}> {
   if (!input.challengeId || !input.token) return { available: false, issue: "invalid" };
   const challenge = await queryOne<{
     token_hash: string;
     expires_at: Date;
     consumed_at: Date | null;
+    consumed_person_id: string | null;
+    return_to: string;
   }>(
-    `select token_hash,expires_at,consumed_at
+    `select token_hash,expires_at,consumed_at,consumed_person_id::text,return_to
        from event_person_login_challenges where id = $1`,
     [input.challengeId],
   );
   if (!challenge || !safeEquals(challenge.token_hash, sha256(input.token))) {
     return { available: false, issue: "invalid" };
   }
-  if (challenge.consumed_at) return { available: false, issue: "used" };
-  if (challenge.expires_at.getTime() <= Date.now()) {
-    return { available: false, issue: "expired" };
+  const returnTo = safeReturnTo(challenge.return_to);
+  if (challenge.consumed_at) {
+    return {
+      available: false,
+      issue: "used",
+      returnTo,
+      consumedPersonId: challenge.consumed_person_id ?? undefined,
+    };
   }
-  return { available: true };
+  if (challenge.expires_at.getTime() <= Date.now()) {
+    return { available: false, issue: "expired", returnTo };
+  }
+  return { available: true, returnTo };
 }
 
 export async function claimTicketForPerson(input: {
@@ -691,6 +764,7 @@ export async function attendeeAccount(personId: string): Promise<AttendeeAccount
     emails,
     pitches,
     tickets,
+    rsvps,
     ticketOperations,
     globalAccess,
     eventAccess,
@@ -747,6 +821,7 @@ export async function attendeeAccount(personId: string): Promise<AttendeeAccount
         order by t.id, t.issued_at desc`,
       [personId],
     ),
+    accountRsvps(personId),
     ticketOperationsForPerson(personId),
     query<{ role_preset: string; status: string; expires_at: Date | null }>(
       `select role_preset,status,expires_at from global_admin_grants
@@ -797,6 +872,7 @@ export async function attendeeAccount(personId: string): Promise<AttendeeAccount
   }
   return {
     name: person.canonical_name,
+    rsvps,
     pitches,
     gameHistory,
     gameStats,

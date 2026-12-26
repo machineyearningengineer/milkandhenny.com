@@ -88,6 +88,14 @@ export default defineConfig({
             "X-Content-Type-Options": "nosniff",
           },
         },
+        // Every reference carries ?v=<build>, so a deploy is a new address.
+        "/invitation/**": {
+          headers: {
+            "Cache-Control": "public, max-age=31536000, immutable",
+            "Cross-Origin-Resource-Policy": "same-site",
+            "X-Content-Type-Options": "nosniff",
+          },
+        },
         "/excalidraw/fonts/**": {
           headers: {
             "Cache-Control": STATIC_IMAGE_CACHE_CONTROL,

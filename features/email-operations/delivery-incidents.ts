@@ -34,7 +34,7 @@ export function groupEmailDeliveryIncidents(entries: EmailLedgerEntry[]): EmailD
   const groups = new Map<string, EmailDeliveryIncident>();
   for (const entry of entries) {
     const suppression = entry.suppression;
-    if (!suppression) continue;
+    if (!suppression || suppression.reviewed) continue;
     const current = groups.get(suppression.recipientHash) ?? {
       recipientHash: suppression.recipientHash,
       suppression,

@@ -63,6 +63,7 @@ import type {
   CentreActionResult,
   CentreDifficulty,
   CentreJoinResult,
+  CentreMaze,
   CentrePlayerCredentials,
   CentreReplayPlayer,
   CentreReplayResult,
@@ -422,9 +423,23 @@ function snapshot(room: RoomState, playerId: string, now = Date.now()): CentreSn
   };
 }
 
+// Every racer posts their route every few seconds and generating the maze blocks the event loop for
+// tens of milliseconds, so keep the mazes of recent races. The same course always gives the same maze.
+const MAX_CACHED_MAZES = 32;
+const mazes = new Map<string, CentreMaze>();
+
+function courseMaze(course: Pick<CourseState, "seed" | "difficulty" | "playerCount">): CentreMaze {
+  const key = `${course.seed}:${course.difficulty}:${course.playerCount}`;
+  const maze = mazes.get(key) ?? generateCentreMaze(course);
+  mazes.delete(key);
+  mazes.set(key, maze);
+  if (mazes.size > MAX_CACHED_MAZES) mazes.delete(mazes.keys().next().value!);
+  return maze;
+}
+
 function startCourse(room: RoomState, seed = randomSeed(), now = Date.now()) {
   const players = activePlayers(room);
-  const maze = generateCentreMaze({
+  const maze = courseMaze({
     seed,
     difficulty: room.difficulty,
     playerCount: players.length,
@@ -452,13 +467,25 @@ function startCourse(room: RoomState, seed = randomSeed(), now = Date.now()) {
 }
 
 function advance(room: RoomState, now = Date.now()) {
-  if (room.phase === "arming" && room.course && activePlayers(room).every(({ armed }) => armed)) {
+  if (
+    room.phase === "arming" &&
+    room.course &&
+    activePlayers(room).every(({ armed, retired }) => armed || retired)
+  ) {
     room.course.startsAt = now + COUNTDOWN_MS;
     room.phase = "countdown";
     changed(room, now);
   }
   if (room.phase === "countdown" && room.course?.startsAt && now >= room.course.startsAt) {
     room.phase = "racing";
+    changed(room, now);
+  }
+  // Nobody has finished yet, and the last player still racing has left: everyone else gave up.
+  if (
+    room.phase === "racing" &&
+    activePlayers(room).every(({ elapsedMs, retired }) => elapsedMs !== null || retired)
+  ) {
+    room.phase = "finished";
     changed(room, now);
   }
   if (room.phase === "finishing" && room.course?.firstFinishAt && room.course.endsAt) {
@@ -772,11 +799,7 @@ export async function applyCentreAction(
                 "action_unavailable",
               );
             if (player.elapsedMs !== null) return accept(player.id);
-            const maze = generateCentreMaze({
-              seed: room.course.seed,
-              difficulty: room.course.difficulty,
-              playerCount: room.course.playerCount,
-            });
+            const maze = courseMaze(room.course);
             const validation = validateCentreRoute(maze, player.entranceIndex, action.route);
             if (
               action.courseHash !== room.course.hash ||
@@ -840,11 +863,7 @@ export async function applyCentreAction(
               );
             if (player.elapsedMs !== null || player.retired || existingReplay?.finished)
               return accept(player.id);
-            const maze = generateCentreMaze({
-              seed: room.course.seed,
-              difficulty: room.course.difficulty,
-              playerCount: room.course.playerCount,
-            });
+            const maze = courseMaze(room.course);
             const validation = validateCentreRouteProgress(
               maze,
               player.entranceIndex,
@@ -954,6 +973,32 @@ export async function applyCentreAction(
               return rejection(room, player.id, "Settings are locked", "action_unavailable");
             if (action.difficulty !== undefined) room.difficulty = action.difficulty;
             if (action.delayedRivals !== undefined) room.delayedRivals = action.delayedRivals;
+            changed(room, now);
+            return accept(player.id);
+          }
+          if (action.type === "arming.skip" && room.phase === "arming") {
+            if (!player.armed)
+              return rejection(
+                room,
+                player.id,
+                "Tap your own entrance first",
+                "action_unavailable",
+              );
+            // They sit out this race, so it does not wait for them at the end either.
+            for (const candidate of activePlayers(room))
+              if (!candidate.armed) candidate.retired = true;
+            changed(room, now);
+            advance(room, now);
+            return accept(player.id);
+          }
+          if (
+            action.type === "race.end" &&
+            (room.phase === "racing" || room.phase === "finishing") &&
+            action.courseHash === room.course?.hash
+          ) {
+            // Like the finish window closing: whoever has no time yet did not finish. They are not
+            // marked as giving up, so their phones still send the route they had for the replay.
+            room.phase = "finished";
             changed(room, now);
             return accept(player.id);
           }

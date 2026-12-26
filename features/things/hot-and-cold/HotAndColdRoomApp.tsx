@@ -34,6 +34,7 @@ import { RoomLoadingState } from "../shared/RoomLoadingState";
 import { exitRoom } from "../shared/room-exit.client";
 import { RoomConnectionIndicator } from "../shared/RoomHeader";
 import { useRoomUnavailableRecovery } from "../shared/useRoomUnavailableRecovery";
+import { useServerCountdown } from "../shared/useServerCountdown";
 
 type HotAndColdSendErrorCode =
   | Extract<HotAndColdActionResult, { accepted: false }>["errorCode"]
@@ -146,6 +147,12 @@ export function JoinHotAndColdRoom({
       </main>
     </GameFrame>
   );
+}
+
+/** Its own component so the tick does not re-render the whole room. */
+function TurnCountdown({ endsAt, clockOffset }: { endsAt: number | null; clockOffset: number }) {
+  const seconds = Math.ceil(useServerCountdown(endsAt, clockOffset, true) / 1_000);
+  return seconds > 0 ? ` · ${seconds}s` : null;
 }
 
 export function HotAndColdRoomApp({
@@ -570,9 +577,6 @@ export function HotAndColdRoomApp({
       </GameFrame>
     );
   }
-  const seconds = snapshot.round?.turnEndsAt
-    ? Math.max(0, Math.ceil((snapshot.round.turnEndsAt - snapshot.serverNow) / 1_000))
-    : null;
   return (
     <GameFrame className="hot-and-cold min-h-svh" data-words-hidden={wordsHidden || undefined}>
       <GameFrameHeader className="mx-auto grid max-w-2xl grid-cols-[1fr_auto_1fr] items-center px-5 pt-3 font-mono text-xs theme-muted">
@@ -622,8 +626,14 @@ export function HotAndColdRoomApp({
               : myTurn
                 ? snapshot.round?.openingGuess
                   ? "your free opening spark"
-                  : `your turn${seconds === null ? "" : ` · ${seconds}s`}`
+                  : "your turn"
                 : `${current?.name ?? "someone"} is guessing`}
+            {myTurn && !snapshot.round?.openingGuess ? (
+              <TurnCountdown
+                endsAt={snapshot.round?.turnEndsAt ?? null}
+                clockOffset={live.clockOffset}
+              />
+            ) : null}
             {snapshot.phase === "playing" && streak.current >= 3 ? (
               <span className="heat-source-streak"> · streak {streak.current}</span>
             ) : null}

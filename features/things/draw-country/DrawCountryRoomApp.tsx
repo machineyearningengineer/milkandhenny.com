@@ -79,6 +79,8 @@ export function DrawCountryRoomApp({ roomId }: { roomId: string }) {
   );
 }
 
+const AUTO_SUBMIT_LEAD_MS = 750;
+
 function drawingKey(roomId: string, roundId: string) {
   return `things:draw-country:v1:room:${roomId}:round:${roundId}:drawing`;
 }
@@ -276,15 +278,16 @@ function DrawCountryRoom({
     submitRef.current = submit;
   });
 
+  // The room stops taking drawings at `endsAt`, so an unfinished one has to leave just before it.
+  const drawingEndsAt = snapshot?.phase === "drawing" ? snapshot.round?.endsAt : undefined;
   useEffect(() => {
-    if (
-      snapshot?.phase === "drawing" &&
-      seconds === 0 &&
-      snapshot.round &&
-      Date.now() + live.clockOffset >= snapshot.round.endsAt
-    )
-      void submitRef.current();
-  }, [live.clockOffset, seconds, snapshot?.phase, snapshot?.round]);
+    if (drawingEndsAt === undefined) return;
+    const timer = window.setTimeout(
+      () => void submitRef.current(),
+      Math.max(0, drawingEndsAt - AUTO_SUBMIT_LEAD_MS - (Date.now() + live.clockOffset)),
+    );
+    return () => window.clearTimeout(timer);
+  }, [drawingEndsAt, live.clockOffset]);
 
   const control = async (
     action:

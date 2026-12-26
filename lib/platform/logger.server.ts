@@ -11,16 +11,11 @@
  *   log.info('auth', 'Staff PIN verified', { ip });
  */
 
+import { describeError } from "./error-details.server";
+
 type LogLevel = "info" | "warn" | "error";
 
 const IS_DEV = process.env.NODE_ENV === "development";
-
-function formatError(err: unknown): { message: string; stack?: string } {
-  if (err instanceof Error) {
-    return { message: err.message, ...(err.stack ? { stack: err.stack } : {}) };
-  }
-  return { message: String(err) };
-}
 
 function emit(
   level: LogLevel,
@@ -34,7 +29,7 @@ function emit(
     scope,
     message,
     ...(context ? { context } : {}),
-    ...(err ? { error: formatError(err) } : {}),
+    ...(err ? { error: describeError(err) } : {}),
     ts: new Date().toISOString(),
   };
 
@@ -42,7 +37,7 @@ function emit(
     const prefix = level === "error" ? "✗" : level === "warn" ? "⚠" : "·";
     const tag = `[${scope}]`;
     const extra = context ? ` ${JSON.stringify(context)}` : "";
-    const errLine = err ? `\n  → ${formatError(err).message}` : "";
+    const errLine = err ? `\n  → ${describeError(err).message}` : "";
 
     // Use appropriate console method so dev tools colour the output
     const fn = level === "error" ? console.error : level === "warn" ? console.warn : console.log;

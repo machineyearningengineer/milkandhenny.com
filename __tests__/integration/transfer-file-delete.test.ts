@@ -9,13 +9,14 @@ function makeRequest(body: unknown) {
 }
 
 describe("transfer file delete route", () => {
+  // One mock, set per test. Mocking the same module twice is a race about which one the route gets.
+  const requireAuth = vi.fn();
   beforeEach(() => {
     vi.resetModules();
-    vi.doMock("@/features/auth/auth.server", () => ({
-      requireAuth: vi
-        .fn()
-        .mockResolvedValue(Response.json({ error: "Unauthorized" }, { status: 401 })),
-    }));
+    requireAuth
+      .mockReset()
+      .mockResolvedValue(Response.json({ error: "Unauthorized" }, { status: 401 }));
+    vi.doMock("@/features/auth/auth.server", () => ({ requireAuth }));
   });
 
   it("deletes one file and persists the updated transfer", async () => {
@@ -177,8 +178,7 @@ describe("transfer file delete route", () => {
   });
 
   it("lets an authenticated admin remove a file from either management surface", async () => {
-    const requireAuth = vi.fn().mockResolvedValue(null);
-    vi.doMock("@/features/auth/auth.server", () => ({ requireAuth }));
+    requireAuth.mockResolvedValue(null);
     vi.doMock("@/features/transfers/store.server", () => ({
       getTransfer: vi.fn().mockResolvedValue({
         id: "transfer-1",

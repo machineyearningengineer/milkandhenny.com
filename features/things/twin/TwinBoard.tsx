@@ -9,7 +9,8 @@ import { twinSymbolName } from "./twin-symbols";
 import { playTwinSound } from "./twin-sound.client";
 import type { TwinHeartbeatTiming } from "./twin-rules";
 import { useTwinHeartbeat } from "./useTwinHeartbeat";
-import { useTwinCountdown, useTwinReveal } from "./useTwinReveal";
+import { useServerCountdown } from "../shared/useServerCountdown";
+import { useTwinReveal } from "./useTwinReveal";
 import type { TwinSnapshot } from "./types";
 
 const SETTLE_MATCH_MS = 560;
@@ -57,12 +58,12 @@ export function TwinBoard({
   const now = Date.now() + clockOffset;
   const cooling = (player?.cooldownUntil ?? 0) > now;
 
-  const remainingMs = useTwinCountdown(
+  const remainingMs = useServerCountdown(
     heat ? (heat.graceEndsAt ?? heat.deadlineAt) : null,
     clockOffset,
     snapshot.phase === "heat",
   );
-  const cooldownMs = useTwinCountdown(player?.cooldownUntil ?? null, clockOffset, cooling);
+  const cooldownMs = useServerCountdown(player?.cooldownUntil ?? null, clockOffset, cooling);
 
   /**
    * The answer, computed locally.

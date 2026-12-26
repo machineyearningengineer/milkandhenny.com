@@ -95,7 +95,8 @@ export type CreateCheckoutInput = {
   priceMinor: number;
   currency: string;
   quantity: number;
-  email: string;
+  /** Prefills the payment page. Presents leave it to the giver. */
+  email?: string;
   successUrl: string;
   cancelUrl: string;
   /** Echoed back on the webhook so issuance knows what was bought. */

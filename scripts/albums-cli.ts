@@ -4,10 +4,12 @@ import { Effect } from "effect";
 
 import {
   createAdminAlbum,
+  type finalizeAlbumUploads,
   listAdminAlbums,
   reorderAlbumPhotos,
   setAlbumCover,
 } from "../features/media/admin-albums";
+import { ALBUM_UPLOAD_GROUP_SIZE, type Photo } from "../features/media/albums";
 import { AlbumOperationsService } from "../features/media/album-operations-service.server";
 import { runMediaEffect } from "../features/system/media-worker-runtime.server";
 import { getMimeType, isProcessableImage } from "../features/media/processing.server";
@@ -74,7 +76,30 @@ async function uploadDirectory(slug: string, directory: string) {
       { concurrency: 4, discard: true },
     ),
   );
-  return runAlbumOperation((albums) => albums.finalizeUploads(slug, prepared));
+  // Each group is its own operation, so a large directory cannot run into the operation timeout.
+  let result: Awaited<ReturnType<typeof finalizeAlbumUploads>> | undefined;
+  const added: Photo[] = [];
+  for (let start = 0; start < prepared.length; start += ALBUM_UPLOAD_GROUP_SIZE) {
+    const group = prepared.slice(start, start + ALBUM_UPLOAD_GROUP_SIZE);
+    try {
+      result = await runAlbumOperation((albums) => albums.finalizeUploads(slug, group));
+    } catch (cause) {
+      const reason = cause instanceof Error ? cause.message : "Failed to process uploads";
+      const names = (uploads: typeof prepared) => uploads.map((file) => file.original).join(", ");
+      const rest = prepared.slice(start + ALBUM_UPLOAD_GROUP_SIZE);
+      throw new Error(
+        [
+          `Added ${added.length} of ${prepared.length} photos, then stopped: ${reason}`,
+          `Check the album for these, which may have been saved: ${names(group)}`,
+          ...(rest.length ? [`Not added: ${names(rest)}`] : []),
+          "Upload only the missing files. Repeating the whole directory adds second copies.",
+        ].join("\n"),
+        { cause },
+      );
+    }
+    added.push(...result.added);
+  }
+  return { ...result, added };
 }
 
 function print(value: unknown): void {

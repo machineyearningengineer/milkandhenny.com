@@ -36,6 +36,44 @@ describeWithDatabase("migration ledger integrity", () => {
     expect(workerResult.pitchDocuments).toBeUndefined();
   });
 
+  it("waits while the database is behind, and gives up when it stays behind", async () => {
+    const { query } = await import("@/lib/platform/postgres.server");
+    const { SchemaBehindError, waitForMigrations } =
+      await import("@/lib/platform/migrations.server");
+    const id = __migrationsForTesting().at(-1)!.id;
+    const [row] = await query<{ sql_sha256: string }>(
+      "delete from schema_migrations where id = $1 returning sql_sha256",
+      [id],
+    );
+    await expect(waitForMigrations({ timeoutMs: 50, intervalMs: 10 })).rejects.toBeInstanceOf(
+      SchemaBehindError,
+    );
+    const waiting = waitForMigrations({ timeoutMs: 10_000, intervalMs: 10 });
+    await query("insert into schema_migrations (id, sql_sha256) values ($1, $2)", [
+      id,
+      row!.sql_sha256,
+    ]);
+    await expect(waiting).resolves.toMatchObject({ alreadyApplied: migrationCount });
+  });
+
+  it("reports a changed checksum without waiting", async () => {
+    const { query } = await import("@/lib/platform/postgres.server");
+    const { waitForMigrations } = await import("@/lib/platform/migrations.server");
+    const id = __migrationsForTesting()[0]!.id;
+    const [row] = await query<{ sql_sha256: string }>(
+      "select sql_sha256 from schema_migrations where id = $1",
+      [id],
+    );
+    const set = (hash: string) =>
+      query("update schema_migrations set sql_sha256 = $2 where id = $1", [id, hash]);
+    await set("a".repeat(64));
+    try {
+      await expect(waitForMigrations({ timeoutMs: 60_000 })).rejects.toThrow("checksum mismatch");
+    } finally {
+      await set(row!.sql_sha256);
+    }
+  });
+
   it("rejects a changed applied checksum", async () => {
     const { query } = await import("@/lib/platform/postgres.server");
     const { runMigrations, verifyMigrations } = await import("@/lib/platform/migrations.server");

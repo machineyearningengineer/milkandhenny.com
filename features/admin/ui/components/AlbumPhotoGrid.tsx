@@ -181,6 +181,9 @@ export function AlbumPhotoGrid({
       <ul className="grid grid-cols-1 gap-5 sm:grid-cols-2 xl:grid-cols-3">
         {photos.map((photo, index) => {
           const imageUrl = `/api/admin/albums/${encodeURIComponent(album.slug)}/photos/${encodeURIComponent(photo.id)}/media`;
+          // Tiles crop to 3:2, so a wider photo is drawn wider than its tile.
+          const cropScale = Math.max(1, photo.width / photo.height / 1.5);
+          const imageSizes = `(min-width: 1280px) ${28 * cropScale}vw, (min-width: 640px) ${42 * cropScale}vw, ${100 * cropScale}vw`;
           const selected = selectedIds.has(photo.id);
           const isCover = album.cover === photo.id;
           return (
@@ -209,7 +212,8 @@ export function AlbumPhotoGrid({
               >
                 <AppImage
                   src={imageUrl}
-                  sizes="(min-width: 1280px) 28vw, (min-width: 640px) 42vw, 100vw"
+                  srcSet={photo.widths.map((w) => `${imageUrl}?width=${w} ${w}w`).join(", ")}
+                  sizes={imageSizes}
                   alt={photo.alt ?? ""}
                   width={photo.width}
                   height={photo.height}

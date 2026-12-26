@@ -83,6 +83,28 @@ function refreshPresentationLease(state: PresentationState, now = Date.now()) {
   return true;
 }
 
+const MAX_CONTROLLERS = 12;
+const PENDING_CONTROLLER_UNSEEN_MS = 5 * 60 * 1_000;
+const CONTROLLER_SEEN_INTERVAL_MS = 60 * 1_000;
+
+/** A waiting phone only reads, so its reads are what show it is still there. */
+function markPendingControllerSeen(controller: StoredController, now = Date.now()) {
+  if (controller.status !== "pending" || now - controller.lastSeenAt < CONTROLLER_SEEN_INTERVAL_MS)
+    return false;
+  controller.lastSeenAt = now;
+  return true;
+}
+
+/** Give up the places of denied phones and of requests nobody is waiting on. */
+function dropIdleControllers(state: PresentationState, now: number) {
+  state.controllers = state.controllers.filter(
+    (controller) =>
+      controller.status === "approved" ||
+      (controller.status === "pending" &&
+        now - controller.lastSeenAt <= PENDING_CONTROLLER_UNSEEN_MS),
+  );
+}
+
 function snapshot(state: PresentationState): PitchPresentationSnapshot {
   return {
     roomId: state.roomId,
@@ -201,12 +223,13 @@ export async function joinPresentation(
   name: string,
 ): Promise<PresentationResult<PitchControllerCredentials>> {
   const result = await mutate(roomId, (state) => {
-    if (state.controllers.length >= 12) {
+    const now = Date.now();
+    if (state.controllers.length >= MAX_CONTROLLERS) dropIdleControllers(state, now);
+    if (state.controllers.length >= MAX_CONTROLLERS) {
       return { ok: false, status: 409, error: "This presentation already has enough remotes" };
     }
     const controllerToken = createMultiplayerCredential();
     const controllerId = createMultiplayerCredential(12);
-    const now = Date.now();
     state.controllers.push({
       id: controllerId,
       name: name.trim().slice(0, 80),
@@ -253,6 +276,7 @@ export async function readPresentation(
             !multiplayerCredentialsMatch(input.controllerToken, controller.tokenHash)
           )
             return notFound();
+          markPendingControllerSeen(controller);
         }
         if (input) refreshPresentationLease(state);
         const value = snapshot(state);
@@ -269,6 +293,7 @@ export async function readPresentation(
     if (!state || state.expiresAt <= Date.now()) {
       return { ok: false, status: 404, error: "Presentation not found" };
     }
+    let changed = false;
     if (input && "hostToken" in input) {
       if (!multiplayerCredentialsMatch(input.hostToken, state.hostHash)) {
         return { ok: false, status: 404, error: "Presentation not found" };
@@ -281,8 +306,10 @@ export async function readPresentation(
       ) {
         return { ok: false, status: 404, error: "Presentation not found" };
       }
+      changed = markPendingControllerSeen(controller);
     }
-    if (input && refreshPresentationLease(state)) await saveState(state);
+    if (input && refreshPresentationLease(state)) changed = true;
+    if (changed) await saveState(state);
     const value = snapshot(state);
     return {
       ok: true,

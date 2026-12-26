@@ -25,7 +25,14 @@ export type DoorOfflineState = {
 
 export type OfflineScanOutcome =
   | { result: "admitted-offline"; state: DoorOfflineState }
-  | { result: "already-redeemed-offline"; state: DoorOfflineState; scannedAt: string }
+  | {
+      result: "already-redeemed-offline";
+      state: DoorOfflineState;
+      /** Missing when this device admitted the ticket but no longer holds the time. */
+      scannedAt?: string;
+      /** False while the check-in is still waiting to be sent from this device. */
+      canOverride: boolean;
+    }
   | { result: "not-on-manifest"; state: DoorOfflineState };
 
 export const EMPTY_DOOR_STATE: DoorOfflineState = { manifest: [], admitted: [], queue: [] };
@@ -85,21 +92,32 @@ export function restoreDoorOfflineState(
  * A ticket whose hash is absent from the manifest is refused rather than
  * waved through: the manifest is downloaded when the door opens, so absence
  * means the ticket was not valid at that point.
+ *
+ * `redeemedAt` is the check-in this device last heard about from the server. It
+ * may since have been undone elsewhere, so staff can override it.
  */
 export function recordOfflineScan(
   state: DoorOfflineState,
-  input: { ticketId: string; ticketHash: string; scannedAt: string },
+  input: {
+    ticketId: string;
+    ticketHash: string;
+    scannedAt: string;
+    redeemedAt?: string;
+    override?: boolean;
+  },
 ): OfflineScanOutcome {
   if (!state.manifest.includes(input.ticketHash)) {
     return { result: "not-on-manifest", state };
   }
 
-  if (state.admitted.includes(input.ticketHash)) {
-    const existing = state.queue.find((entry) => entry.ticketId === input.ticketId);
+  const queued = state.queue.find((entry) => entry.ticketId === input.ticketId);
+  const admittedHere = state.admitted.includes(input.ticketHash);
+  if (queued || ((admittedHere || input.redeemedAt) && !input.override)) {
     return {
       result: "already-redeemed-offline",
       state,
-      scannedAt: existing?.scannedAt ?? input.scannedAt,
+      scannedAt: queued?.scannedAt ?? input.redeemedAt,
+      canOverride: !queued,
     };
   }
 
@@ -107,7 +125,7 @@ export function recordOfflineScan(
     result: "admitted-offline",
     state: {
       manifest: state.manifest,
-      admitted: [...state.admitted, input.ticketHash],
+      admitted: admittedHere ? state.admitted : [...state.admitted, input.ticketHash],
       queue: [...state.queue, { ticketId: input.ticketId, scannedAt: input.scannedAt }],
     },
   };
@@ -137,6 +155,28 @@ export function applyManifest(
   manifest: readonly string[],
 ): DoorOfflineState {
   return { ...state, manifest };
+}
+
+/** A check-in the server confirmed to this device, and when the answer arrived. */
+export type ConfirmedCheckIn = { redeemedAt: string; confirmedAt: number };
+
+/**
+ * Take a refreshed guest list without losing check-ins confirmed while it was loading.
+ *
+ * On a slow connection the list can be read before a scan and arrive after it. Anything confirmed
+ * before the request began is left to the server, so a check-in undone elsewhere still clears.
+ */
+export function mergeRefreshedTickets<T extends { id: string; redeemedAt?: string }>(
+  refreshed: readonly T[],
+  confirmed: ReadonlyMap<string, ConfirmedCheckIn>,
+  requestedAt: number,
+): T[] {
+  return refreshed.map((ticket) => {
+    const checkIn = confirmed.get(ticket.id);
+    return !ticket.redeemedAt && checkIn && checkIn.confirmedAt >= requestedAt
+      ? { ...ticket, redeemedAt: checkIn.redeemedAt }
+      : ticket;
+  });
 }
 
 export function pendingCount(state: DoorOfflineState): number {

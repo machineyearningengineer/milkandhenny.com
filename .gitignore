@@ -24,7 +24,7 @@ tmp/
 *.tsbuildinfo
 
 # Downloaded model weights, fetched by `pnpm model:semantic` in
-# development and by the Dockerfile at build time. models/ultraface-320.onnx is committed because it
+# development. models/ultraface-320.onnx is committed because it
 # is small and hand-picked; anything pulled from a hub belongs here instead.
 models/Xenova/
 

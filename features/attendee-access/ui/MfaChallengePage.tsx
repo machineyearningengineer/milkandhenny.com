@@ -1,3 +1,5 @@
+import { SONG_RETURN } from "@/features/attendee-access/types";
+import { managedEvent } from "@/features/invitation/types";
 import { Disclosure, DisclosureSummary } from "@/components/Disclosure";
 import { type FormEvent, useState } from "react";
 import { Link, useNavigate, useRouter } from "@tanstack/react-router";
@@ -17,6 +19,8 @@ export function MfaChallengePage({ returnTo }: { returnTo: string }) {
   async function complete(destination: string) {
     window.history.replaceState(null, "", "/access/mfa");
     await resetAuthenticatedData(router);
+    if (managedEvent(destination) || destination === SONG_RETURN)
+      return window.location.replace(destination);
     await navigate({ to: destination, replace: true });
   }
 
@@ -84,7 +88,7 @@ export function MfaChallengePage({ returnTo }: { returnTo: string }) {
           <button
             type="submit"
             disabled={busy || token.length !== 6}
-            className="mh-action mt-6 w-full disabled:opacity-45"
+            className="mh-action mh-action--primary mt-6 w-full disabled:opacity-45"
           >
             {busy ? "checking…" : "continue"}
           </button>

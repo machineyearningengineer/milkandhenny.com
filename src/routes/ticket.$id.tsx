@@ -48,6 +48,8 @@ function TicketRoute() {
       team={data.team}
       preview={data.preview}
       attendeeIdentity={data.attendeeIdentity}
+      invitation={data.invitation}
+      chatHref={data.chatHref}
     />
   );
 }

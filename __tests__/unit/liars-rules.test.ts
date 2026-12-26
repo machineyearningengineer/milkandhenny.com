@@ -323,6 +323,21 @@ describe("liars win detection", () => {
     ).toBe("mafia");
   });
 
+  it("gives the crew the win when the only imposter leaves without being ejected", () => {
+    const left = (imposterEjections: number) =>
+      liarsDetectWinner({
+        mode: "imposter",
+        toggles: JESTER_ENDS,
+        alive: alive(["crew", "crew", "crew", "crew"]),
+        crewEjections: 0,
+        imposterEjections,
+        finalGuessCorrect: null,
+      });
+    expect(left(0)).toBe("town");
+    // One was ejected, so somebody is still owed a guess.
+    expect(left(1)).toBeNull();
+  });
+
   it("gives the imposter the win on two wrong ejections or the final three", () => {
     expect(
       liarsDetectWinner({

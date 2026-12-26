@@ -379,6 +379,8 @@ export async function deliverEmailNow(
   message: EmailMessage,
   deliveryKey?: string,
 ): Promise<SendEmailResult> {
+  if (!/^Abel$/m.test(message.text))
+    message = { ...message, text: message.text.trimEnd() + "\n\nAbel" };
   const config = getEmailConfig(message.channel);
   if (!config) {
     log.warn("email.send", "Email is not configured; delivery deferred", {

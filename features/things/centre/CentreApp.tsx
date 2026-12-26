@@ -6,6 +6,7 @@ import { useGameScreenHistory } from "../shared/useGameScreenHistory";
 import { useWebHaptics } from "web-haptics/react";
 import { GameLaunch, GameLaunchButton, GameLaunchChoices } from "../shared/GameLaunch";
 import { RoomJoinControl } from "../shared/RoomJoinControl";
+import { RoomLoadingState } from "../shared/RoomLoadingState";
 import { writeExpiringLocalValue } from "../shared/game-storage.client";
 import { useGamePreferences } from "../shared/useGamePreferences";
 import { GameSettingsTransfer } from "../shared/GameSettingsTransfer";
@@ -49,18 +50,19 @@ export function CentreApp({
 }) {
   const navigate = useGameNavigate();
   const haptics = useWebHaptics();
-  const { preferences, set, replace } = useGamePreferences("centre", {
+  const { preferences, loaded, set, replace } = useGamePreferences("centre", {
     difficulty: CENTRE_GAME_SETTINGS.difficulty,
     delayedRivals: CENTRE_GAME_SETTINGS.delayedRivals,
   });
   const difficulty = preferences.difficulty as CentreDifficulty;
-  const [solo, setSolo] = useState<SoloChoice | null>(() =>
-    initialSolo === "new"
-      ? { seed: freshSeed(), difficulty }
-      : initialSolo === "daily"
-        ? { seed: dailySeed(), difficulty }
-        : null,
-  );
+  const [firstSeed] = useState(() => (initialSolo === "daily" ? dailySeed() : freshSeed()));
+  const [chosen, setSolo] = useState<SoloChoice | null>(null);
+  // The first maze waits for the remembered difficulty; before that there is only the default.
+  const solo =
+    chosen ??
+    (loaded && (initialSolo === "new" || initialSolo === "daily")
+      ? { seed: firstSeed, difficulty }
+      : null);
   const [recent, setRecent] = useState<SoloCentreReplay[]>([]);
   const { name, setName, remember } = useRememberedPlayerName(32);
   const [joinCode, setJoinCode] = useState("");
@@ -74,6 +76,7 @@ export function CentreApp({
   });
 
   useEffect(() => {
+    if (!loaded) return;
     void recentSoloCentreReplays()
       .then((replays) => {
         setRecent(replays);
@@ -89,7 +92,10 @@ export function CentreApp({
           );
       })
       .catch(() => undefined);
-  }, [difficulty, initialSolo]);
+  }, [difficulty, initialSolo, loaded]);
+
+  if (initialSolo && !loaded)
+    return <RoomLoadingState gamePath="/things/centre" message="Opening the maze…" />;
 
   if (solo)
     return (

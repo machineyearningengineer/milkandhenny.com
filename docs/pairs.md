@@ -108,10 +108,8 @@ security boundary or trusted competitive result. Reduced motion removes deal,
 flip and fall animation while preserving the rules and readable feedback.
 
 Verification covers deterministic deck integrity, valid and rejected choices,
-scoring, turn retention/handoff, undo, skip, finish, ties and corrupt recovery;
-browser journeys cover shared-device play, refresh, rematch, mobile keyboard
-input, blocked storage, setup validation and Back/Forward. Postgres integration
+scoring, turn retention/handoff, undo, skip, finish, ties and corrupt recovery.
+Postgres integration
 tests verify private projections, same shuffles, readiness/countdown, reveal
 gates, duplicate commands, simultaneous final-pair arbitration, stale rounds,
-concession, rematches, every race scenario and capture integrity. The race browser
-journey uses isolated player contexts and learns cards only through visible faces.
+concession, rematches, every race scenario and capture integrity.

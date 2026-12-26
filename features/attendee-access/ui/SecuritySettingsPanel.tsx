@@ -1,8 +1,6 @@
-import { Disclosure, DisclosureSummary } from "@/components/Disclosure";
-import { type FormEvent, useState } from "react";
-import { startRegistration } from "@simplewebauthn/browser";
-import { useNavigate, useRouter } from "@tanstack/react-router";
-import { useQueryClient, useSuspenseQuery } from "@tanstack/react-query";
+import { type FormEvent, useEffect, useState } from "react";
+import { Link, useNavigate, useRouter } from "@tanstack/react-router";
+import { useQueryClient } from "@tanstack/react-query";
 
 import { useActionDialog } from "@/hooks/useActionDialog";
 import { copyText } from "@/lib/client/share";
@@ -10,7 +8,6 @@ import { resetAuthenticatedData } from "@/lib/client/reset-authenticated-data";
 import { myAccountQuery } from "../account.queries";
 import {
   beginPasskeyRegistrationFn,
-  finishPasskeyRegistrationFn,
   renamePasskeyFn,
   revokePasskeyFn,
 } from "../passkeys.functions";
@@ -20,7 +17,7 @@ import {
   finishTotpEnrollmentFn,
   regenerateRecoveryCodesFn,
 } from "../totp.functions";
-import { PasskeySignIn } from "./PasskeySignIn";
+import { deviceName, passkeyProblem, registerPasskey, testPasskey } from "./passkey-device";
 
 type Passkey = {
   id: string;
@@ -45,19 +42,42 @@ type Enrollment = {
   qrDataUrl: string;
 };
 
-export function SecuritySettingsPanel() {
+/** Three steps of the account page that share what they are in the middle of: the list, one passkey, and the app. */
+export function SecuritySettingsPanel({
+  step,
+  passkeys,
+  totp,
+  passkey: chosen,
+  onOpen,
+  onEdit,
+  onBack,
+}: {
+  step: "signing-in" | "passkey" | "authenticator";
+  passkeys: Passkey[];
+  totp: Totp;
+  passkey?: Passkey;
+  onOpen: (step: "authenticator") => void;
+  onEdit: (passkeyId: string) => void;
+  onBack: () => void;
+}) {
   const navigate = useNavigate();
   const router = useRouter();
   const queryClient = useQueryClient();
-  const { data: accountView } = useSuspenseQuery(myAccountQuery);
-  const { passkeys, totp } = accountView.security;
   const { confirm, dialog } = useActionDialog();
-  const [passkeyLabel, setPasskeyLabel] = useState("My passkey");
   const [enrollment, setEnrollment] = useState<Enrollment | null>(null);
   const [totpCode, setTotpCode] = useState("");
   const [recoveryCodes, setRecoveryCodes] = useState<string[]>([]);
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState("");
+  // The server wants a recent sign-in first. Saying so is no use without the way to do it.
+  const [stale, setStale] = useState(false);
+  const [tested, setTested] = useState<{ id: string; words: string } | null>(null);
+  // What was said about one step means nothing on the next.
+  useEffect(() => {
+    setMessage("");
+    setStale(false);
+    setTested(null);
+  }, [step]);
 
   function setPasskeys(update: (current: Passkey[]) => Passkey[]) {
     queryClient.setQueryData(myAccountQuery.queryKey, (current) =>
@@ -78,22 +98,20 @@ export function SecuritySettingsPanel() {
     );
   }
 
-  async function addPasskey(event: FormEvent) {
-    event.preventDefault();
+  async function addPasskey() {
     setBusy(true);
     setMessage("");
     try {
       const begun = await beginPasskeyRegistrationFn();
-      if (!begun.ok) throw new Error(begun.error);
-      const response = await startRegistration({ optionsJSON: begun.value.options });
-      const finished = await finishPasskeyRegistrationFn({
-        data: { ceremonyId: begun.value.ceremonyId, response, label: passkeyLabel },
-      });
-      if (!finished.ok) throw new Error(finished.error);
-      setPasskeys((current) => [finished.value.passkey, ...current]);
-      setMessage("Passkey added. You can use it from the sign-in screen.");
+      if (!begun.ok) {
+        setStale(begun.code === "FRESH_SIGN_IN_REQUIRED");
+        throw new Error(begun.error);
+      }
+      const passkey = await registerPasskey(begun.value, deviceName(navigator.userAgent));
+      setPasskeys((current) => [passkey, ...current]);
+      setMessage("Done. Next time, no code on this device.");
     } catch (error) {
-      setMessage(error instanceof Error ? error.message : "The passkey could not be added");
+      setMessage(passkeyProblem(error));
     } finally {
       setBusy(false);
     }
@@ -108,12 +126,37 @@ export function SecuritySettingsPanel() {
         setPasskeys((current) =>
           current.map((passkey) => (passkey.id === passkeyId ? result.value.passkey : passkey)),
         );
-        setMessage("Passkey renamed.");
-      } else {
-        setMessage(result.error);
+        return true;
       }
+      setMessage(result.error);
     } catch {
       setMessage("The passkey could not be renamed. Check your connection and try again.");
+    } finally {
+      setBusy(false);
+    }
+    return false;
+  }
+
+  async function tryPasskey(passkey: Passkey) {
+    setBusy(true);
+    setMessage("");
+    setTested(null);
+    try {
+      await testPasskey(passkey.id);
+      setPasskeys((current) =>
+        current.map((item) =>
+          item.id === passkey.id ? { ...item, lastUsedAt: new Date().toISOString() } : item,
+        ),
+      );
+      setTested({ id: passkey.id, words: "It works. You can sign in with this one." });
+    } catch (error) {
+      const cancelled = error instanceof Error && error.name === "NotAllowedError";
+      setTested({
+        id: passkey.id,
+        words: cancelled
+          ? "That didn't finish. You cancelled, or this passkey isn't on this device."
+          : passkeyProblem(error),
+      });
     } finally {
       setBusy(false);
     }
@@ -154,7 +197,10 @@ export function SecuritySettingsPanel() {
     try {
       const result = await beginTotpEnrollmentFn();
       if (result.ok) setEnrollment(result.value);
-      else setMessage(result.error);
+      else {
+        setStale(result.code === "FRESH_SIGN_IN_REQUIRED");
+        setMessage(result.error);
+      }
     } catch {
       setMessage("Authenticator setup could not start. Check your connection and try again.");
     } finally {
@@ -274,92 +320,110 @@ export function SecuritySettingsPanel() {
   }
 
   return (
-    <Disclosure className="mt-10 border-t theme-border pt-2">
-      <DisclosureSummary className="min-h-11 cursor-pointer py-3 font-mono text-xs underline">
-        sign-in security
-      </DisclosureSummary>
-      <div className="py-3">
-        <section aria-labelledby="passkeys-heading">
-          <h2 id="passkeys-heading" className="font-serif text-2xl">
-            Passkeys
+    <div key={step} className="account-step mt-6">
+      {recoveryCodes.length ? (
+        <section className="mb-8 border theme-border-strong p-5" aria-labelledby="recovery-heading">
+          <h2 id="recovery-heading" className="font-serif text-2xl">
+            Save these recovery codes
           </h2>
-          <p className="mt-2 max-w-lg font-mono text-micro leading-relaxed theme-muted">
-            Passkeys are the preferred sign-in method. Your device verifies you with Face ID, Touch
-            ID, Windows Hello, or its screen lock; no biometric data reaches this site.
+          <p className="mt-2 font-mono text-micro leading-relaxed theme-muted">
+            Each code works once. They will not be shown again.
           </p>
-          {passkeys.length ? (
-            <ul className="mt-4 divide-y border-y theme-border">
-              {passkeys.map((passkey) => (
-                <PasskeyRow
-                  key={passkey.id}
-                  passkey={passkey}
-                  busy={busy}
-                  onRename={renamePasskey}
-                  onRemove={() => void removePasskey(passkey)}
-                />
-              ))}
-            </ul>
-          ) : (
-            <p className="mt-4 font-mono text-xs theme-muted">No passkeys saved yet.</p>
-          )}
-          {passkeys.length ? (
-            <PasskeySignIn
-              returnTo="/my"
-              conditional={false}
-              className="mt-4 max-w-sm"
-              label="verify with a passkey"
-              onAuthenticated={async () => {
-                await router.invalidate();
-                setMessage("Passkey verified for protected account changes.");
-              }}
-            />
-          ) : null}
-          <form onSubmit={addPasskey} className="mt-5 flex max-w-lg flex-wrap items-end gap-3">
-            <label className="min-w-48 flex-1 font-mono text-xs">
-              passkey name
-              <input
-                value={passkeyLabel}
-                onChange={(event) => setPasskeyLabel(event.target.value)}
-                minLength={1}
-                maxLength={80}
-                required
-                className="mt-2 min-h-11 w-full border theme-border bg-background px-3 font-mono text-base sm:text-sm"
-              />
-            </label>
-            <button type="submit" disabled={busy} className="mh-action mh-action--secondary">
-              add passkey
-            </button>
-          </form>
+          <ul className="mt-4 grid grid-cols-2 gap-2 font-mono text-xs">
+            {recoveryCodes.map((code) => (
+              <li key={code}>{code}</li>
+            ))}
+          </ul>
+          <button
+            type="button"
+            onClick={() => void copyRecoveryCodes()}
+            className="mh-action mh-action--primary mt-5"
+          >
+            copy recovery codes
+          </button>
         </section>
-
-        <section className="mt-9 border-t theme-border pt-7" aria-labelledby="totp-heading">
-          <h2 id="totp-heading" className="font-serif text-2xl">
-            Authenticator app
-          </h2>
-          <p className="mt-2 max-w-lg font-mono text-micro leading-relaxed theme-muted">
-            Optional six-digit TOTP codes work with Bitwarden and standard authenticator apps. They
-            protect email sign-in, but passkeys remain safer because TOTP codes can be phished.
+      ) : null}
+      {step === "signing-in" ? (
+        <>
+          <p className="font-mono text-xs theme-muted">
+            Get in the way you unlock your phone, with a passkey instead of a code. Your face and
+            fingerprint never leave it.
+          </p>
+          <ul className="mt-5">
+            {passkeys.map((passkey) => (
+              <PasskeyRow
+                key={passkey.id}
+                passkey={passkey}
+                busy={busy}
+                tested={tested?.id === passkey.id ? tested.words : ""}
+                onTest={() => void tryPasskey(passkey)}
+                onEdit={() => onEdit(passkey.id)}
+              />
+            ))}
+            <li className="flex min-h-16 items-center justify-between gap-4 py-3">
+              <span>
+                <span className="block font-mono text-sm">Authenticator app</span>
+                <span className="mt-1 block font-mono text-micro theme-muted">
+                  {totp.enabled ? "on" : "a code as well, when you use email"}
+                </span>
+              </span>
+              <button
+                type="button"
+                onClick={() => onOpen("authenticator")}
+                aria-label={totp.enabled ? "edit authenticator app" : "set up authenticator app"}
+                className="mh-action mh-action--quiet shrink-0 whitespace-nowrap"
+              >
+                {totp.enabled ? "edit" : "set up"}
+              </button>
+            </li>
+          </ul>
+          {stale ? null : (
+            <button
+              type="button"
+              disabled={busy}
+              onClick={() => void addPasskey()}
+              className="mh-action mh-action--primary mt-6 w-full"
+            >
+              set up this device
+            </button>
+          )}
+        </>
+      ) : step === "passkey" && chosen ? (
+        <PasskeyForm
+          key={chosen.id}
+          passkey={chosen}
+          busy={busy}
+          onRename={async (label) => {
+            if (label === chosen.label || (await renamePasskey(chosen.id, label))) onBack();
+          }}
+          onRemove={() => void removePasskey(chosen)}
+        />
+      ) : (
+        <>
+          <p className="font-mono text-xs theme-muted">
+            A six-digit code from an app like Bitwarden, asked for after an email sign-in. A passkey
+            is safer and quicker.
           </p>
           {totp.enabled ? (
-            <div className="mt-4 border-y theme-border py-4">
-              <p className="font-mono text-xs">
-                enabled · {totp.recoveryCodesRemaining} unused recovery codes
+            <div className="mt-6">
+              <p className="font-mono text-sm">
+                It's on. {totp.recoveryCodesRemaining} recovery codes left.
               </p>
               <button
                 type="button"
                 disabled={busy}
                 onClick={() => void replaceRecoveryCodes()}
-                className="mh-action mh-action--secondary mr-3 mt-4"
+                className="mh-action mh-action--secondary mt-6 w-full"
               >
-                replace recovery codes
+                get new recovery codes
               </button>
               <button
                 type="button"
                 disabled={busy}
                 onClick={() => void disableAuthenticator()}
-                className="mh-action mh-action--danger mt-4"
+                className="mh-action mh-action--danger mt-3 w-full"
               >
-                disable authenticator app
+                turn it off
               </button>
             </div>
           ) : enrollment ? (
@@ -402,7 +466,7 @@ export function SecuritySettingsPanel() {
                 <button
                   type="submit"
                   disabled={busy || totpCode.length !== 6}
-                  className="mh-action disabled:opacity-45"
+                  className="mh-action mh-action--primary disabled:opacity-45"
                 >
                   verify and enable
                 </button>
@@ -420,53 +484,89 @@ export function SecuritySettingsPanel() {
                 </button>
               </div>
             </form>
-          ) : (
+          ) : stale ? null : (
             <button
               type="button"
               disabled={busy}
               onClick={() => void beginTotp()}
-              className="mh-action mh-action--secondary mt-4"
+              className="mh-action mh-action--primary mt-6 w-full"
             >
-              set up authenticator app
+              set it up
             </button>
           )}
-        </section>
-
-        {recoveryCodes.length ? (
-          <section className="mt-7 border-y theme-border py-5" aria-labelledby="recovery-heading">
-            <h2 id="recovery-heading" className="font-serif text-2xl">
-              Save these recovery codes
-            </h2>
-            <p className="mt-2 font-mono text-micro leading-relaxed theme-muted">
-              Each code works once. They will not be shown again.
-            </p>
-            <ul className="mt-4 grid grid-cols-2 gap-2 font-mono text-xs">
-              {recoveryCodes.map((code) => (
-                <li key={code}>{code}</li>
-              ))}
-            </ul>
-            <button
-              type="button"
-              onClick={() => void copyRecoveryCodes()}
-              className="mh-action mt-5"
-            >
-              copy recovery codes
-            </button>
-          </section>
-        ) : null}
-
-        {message ? (
-          <p role="status" aria-live="polite" className="mt-5 font-mono text-xs theme-muted">
-            {message}
-          </p>
-        ) : null}
-        {dialog}
-      </div>
-    </Disclosure>
+        </>
+      )}
+      {message ? (
+        <p role="status" aria-live="polite" className="mt-5 font-mono text-xs">
+          {message}
+        </p>
+      ) : null}
+      {stale ? (
+        <Link
+          to="/access"
+          search={{ returnTo: `/my?show=${step}` }}
+          className="mh-action mh-action--primary mt-5 w-full"
+        >
+          sign in again
+        </Link>
+      ) : null}
+      {dialog}
+    </div>
   );
 }
 
+/** One line each, so several passkeys read as a list. Changing one is its own step. */
 function PasskeyRow({
+  passkey,
+  busy,
+  tested,
+  onTest,
+  onEdit,
+}: {
+  passkey: Passkey;
+  busy: boolean;
+  tested: string;
+  onTest: () => void;
+  onEdit: () => void;
+}) {
+  return (
+    <li className="py-3">
+      <div className="flex items-center gap-4">
+        <div className="min-w-0 flex-1">
+          <p className="break-words font-mono text-sm">{passkey.label}</p>
+          <p className="mt-1 font-mono text-micro theme-muted">
+            {passkey.lastUsedAt
+              ? `last used ${new Date(passkey.lastUsedAt).toLocaleDateString("en-GB")}`
+              : `added ${new Date(passkey.createdAt).toLocaleDateString("en-GB")}`}
+          </p>
+        </div>
+        <button
+          type="button"
+          disabled={busy}
+          onClick={onTest}
+          aria-label={`test ${passkey.label}`}
+          className="mh-action mh-action--quiet"
+        >
+          test
+        </button>
+        <button
+          type="button"
+          disabled={busy}
+          onClick={onEdit}
+          aria-label={`edit ${passkey.label}`}
+          className="mh-action mh-action--quiet"
+        >
+          edit
+        </button>
+      </div>
+      <p role="status" className="mt-2 font-mono text-xs empty:hidden">
+        {tested}
+      </p>
+    </li>
+  );
+}
+
+function PasskeyForm({
   passkey,
   busy,
   onRename,
@@ -474,53 +574,39 @@ function PasskeyRow({
 }: {
   passkey: Passkey;
   busy: boolean;
-  onRename: (id: string, label: string) => Promise<void>;
+  onRename: (label: string) => Promise<void>;
   onRemove: () => void;
 }) {
   const [label, setLabel] = useState(passkey.label);
   return (
-    <li className="py-4">
-      <form
-        className="flex flex-wrap items-end gap-3"
-        onSubmit={(event) => {
-          event.preventDefault();
-          void onRename(passkey.id, label);
-        }}
+    <form
+      onSubmit={(event) => {
+        event.preventDefault();
+        void onRename(label);
+      }}
+    >
+      <label className="block font-mono text-xs">
+        Name
+        <input
+          value={label}
+          onChange={(event) => setLabel(event.target.value)}
+          minLength={1}
+          maxLength={80}
+          required
+          className="mt-2 min-h-12 w-full border theme-border-strong bg-background px-3 font-mono text-base"
+        />
+      </label>
+      <button type="submit" disabled={busy} className="mh-action mh-action--primary mt-4 w-full">
+        save
+      </button>
+      <button
+        type="button"
+        disabled={busy}
+        onClick={onRemove}
+        className="mh-action mh-action--danger mt-3 w-full"
       >
-        <label className="min-w-48 flex-1 font-mono text-micro theme-muted">
-          passkey name
-          <input
-            value={label}
-            onChange={(event) => setLabel(event.target.value)}
-            minLength={1}
-            maxLength={80}
-            required
-            className="mt-2 min-h-11 w-full border theme-border bg-background px-3 font-mono text-base text-foreground sm:text-sm"
-          />
-        </label>
-        <button
-          type="submit"
-          disabled={busy || label === passkey.label}
-          className="mh-action mh-action--quiet"
-        >
-          rename
-        </button>
-        <button
-          type="button"
-          disabled={busy}
-          onClick={onRemove}
-          className="mh-action mh-action--danger"
-        >
-          remove
-        </button>
-      </form>
-      <p className="mt-2 font-mono text-micro theme-muted">
-        added {new Date(passkey.createdAt).toLocaleDateString()}
-        {passkey.lastUsedAt
-          ? ` · last used ${new Date(passkey.lastUsedAt).toLocaleDateString()}`
-          : ""}
-        {passkey.backedUp ? " · synced" : " · this device"}
-      </p>
-    </li>
+        remove
+      </button>
+    </form>
   );
 }

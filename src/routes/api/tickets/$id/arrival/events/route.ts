@@ -15,10 +15,11 @@ async function handleGET(request: Request, reference: string) {
     const encoder = new TextEncoder();
     let unsubscribe: (() => void) | null = null;
     let keepalive: ReturnType<typeof setInterval> | null = null;
+    let close = () => {};
     const stream = new ReadableStream<Uint8Array>({
       async start(controller) {
         let closed = false;
-        const close = () => {
+        close = () => {
           if (closed) return;
           closed = true;
           unsubscribe?.();
@@ -33,16 +34,20 @@ async function handleGET(request: Request, reference: string) {
           if (!closed) controller.enqueue(encoder.encode(value));
         };
         request.signal.addEventListener("abort", close, { once: true });
+        if (request.signal.aborted) return close();
         try {
-          unsubscribe = await runEventsEffect(
+          const stop = await runEventsEffect(
             Effect.gen(function* () {
               const realtime = yield* EventsRealtimeService;
               return yield* realtime.subscribeTicket(access.eventSlug, access.ticketId, (event) =>
                 send(`event: ${event.kind}\ndata: {}\n\n`),
               );
             }),
-            request.signal,
+            // Cancelling here would lose the unsubscribe function, so let it finish and check below.
+            new AbortController().signal,
           );
+          if (closed) return stop();
+          unsubscribe = stop;
           send("event: ready\ndata: {}\n\n");
           keepalive = setInterval(() => send(": keepalive\n\n"), KEEPALIVE_MS);
           keepalive.unref?.();
@@ -52,8 +57,7 @@ async function handleGET(request: Request, reference: string) {
         }
       },
       cancel() {
-        unsubscribe?.();
-        if (keepalive) clearInterval(keepalive);
+        close();
       },
     });
     return new Response(stream, {

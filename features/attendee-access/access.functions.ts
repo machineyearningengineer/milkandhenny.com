@@ -20,6 +20,7 @@ import {
 import { getBaseUrlForRequest } from "@/lib/shared/config";
 import { personTotpStatus } from "./totp.server";
 import { listPersonPasskeys } from "./passkeys.server";
+import { inspectSecureLink, undoAddedCredential } from "./secure-link.server";
 import { sendPersonSecurityNotice } from "./security-notifications.server";
 import { establishEmailAuthenticatedSession } from "./email-authentication.server";
 
@@ -97,7 +98,8 @@ export const verifyAttendeeAccessFn = createServerFn({ method: "POST" })
       await sendPersonSecurityNotice({
         personId: result.value.personId,
         subject: "A sign-in email was added",
-        message: "A new verified email address was connected to your account.",
+        message: "Another email address can now sign in to your account.",
+        added: { kind: "email", id: result.value.identifierId },
       });
     }
     return {
@@ -111,7 +113,21 @@ export const verifyAttendeeAccessFn = createServerFn({ method: "POST" })
 
 export const inspectAttendeeAccessLinkFn = createServerFn({ method: "GET" })
   .validator((data: { challengeId?: string; token?: string }) => data)
-  .handler(({ data }) => inspectAttendeeAccessLink(data));
+  .handler(async ({ data }) => {
+    const { consumedPersonId, ...link } = await inspectAttendeeAccessLink(data);
+    if (!consumedPersonId) return link;
+    // Opening a used link again should carry on, not ask a signed-in person to sign in.
+    const session = await getAttendeeSession();
+    return { ...link, signedIn: session?.personId === consumedPersonId && !session.pendingMfa };
+  });
+
+export const inspectSecureLinkFn = createServerFn({ method: "POST" })
+  .validator((data: { token: string }) => data)
+  .handler(({ data }) => inspectSecureLink(data.token));
+
+export const undoAddedCredentialFn = createServerFn({ method: "POST" })
+  .validator((data: { token: string }) => data)
+  .handler(({ data }) => undoAddedCredential(data.token));
 
 export const updateAttendeeNameFn = createServerFn({ method: "POST" })
   .validator((data: { name: string }) => data)

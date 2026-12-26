@@ -94,5 +94,5 @@ export function usePresentationPoll(roomId: string, credentials: Credentials) {
     },
   });
 
-  return { snapshot, setSnapshot, message, refresh, connectionState: socket.state };
+  return { snapshot, setSnapshot, message, stopped, refresh, connectionState: socket.state };
 }

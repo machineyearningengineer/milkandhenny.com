@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { parseAlbumManifest } from "@/features/media/album-repository.server";
-import { getAlbumBySlug, getAllAlbums } from "@/features/media/albums.server";
+import { getAlbumBySlug, getAlbumSummaries, getAllAlbums } from "@/features/media/albums.server";
 import {
   r2ObjectStorageProvider,
   withObjectStorageProvider,
@@ -48,6 +48,19 @@ describe("album manifest parsing", () => {
           );
           expect((await getAllAlbums()).map(({ slug }) => slug)).toEqual(
             published ? [manifest.slug] : [],
+          );
+          expect(await getAlbumSummaries()).toEqual(
+            published
+              ? [
+                  {
+                    slug: manifest.slug,
+                    title: manifest.title,
+                    date: manifest.date,
+                    photoCount: 1,
+                    cover: photo,
+                  },
+                ]
+              : [],
           );
         },
       );

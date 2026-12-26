@@ -9,7 +9,7 @@ import { captureLiarsInvite } from "./invite.client";
 import type { LiarsPlayerCredentials } from "./types";
 import { ThingsRoomHeader } from "../shared/RoomHeader";
 import { useSafeGameNavigation } from "../shared/useSafeGameNavigation";
-import { useAutomaticRoomJoin } from "../shared/multiplayer-join.client";
+import { useAutomaticRoomJoin, useMultiplayerJoinAttempt } from "../shared/multiplayer-join.client";
 
 export function JoinLiarsRoom({
   roomId,
@@ -23,6 +23,7 @@ export function JoinLiarsRoom({
   const [joining, setJoining] = useState(false);
   const [editingName, setEditingName] = useState(false);
   const [message, setMessage] = useState<string | null>(null);
+  const joinAttempt = useMultiplayerJoinAttempt("liars", 1, roomId);
 
   const handleJoin = useCallback(async () => {
     if (!name.trim() || joining) return;
@@ -34,7 +35,7 @@ export function JoinLiarsRoom({
           roomId,
           joinToken: captureLiarsInvite(roomId),
           name: name.trim(),
-          joinId: `${roomId}:${name.trim().toLocaleLowerCase()}`,
+          joinId: joinAttempt.attempt.joinId,
         },
       });
       if (!result.ok) {
@@ -51,12 +52,13 @@ export function JoinLiarsRoom({
         expiresAt: result.expiresAt,
         snapshot: result.snapshot,
       });
+      joinAttempt.clear();
     } catch {
       setMessage("Could not join. Check your connection and try again.");
       setJoining(false);
       setEditingName(true);
     }
-  }, [joining, name, onJoined, remember, roomId]);
+  }, [joinAttempt, joining, name, onJoined, remember, roomId]);
 
   const changeName = () => {
     if (joining) return;

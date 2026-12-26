@@ -40,6 +40,13 @@ async function handlePOST(request: Request, slug: string) {
     ) {
       return Response.json({ error: message }, { status: 400 });
     }
+    if (message.startsWith("This album changed while")) {
+      // Each attempt reads the album again. Reloading the page would lose the unfinished upload.
+      return Response.json(
+        { error: "The album changed while these photos were being saved. Try again." },
+        { status: 409 },
+      );
+    }
     return apiErrorFromRequest(
       request,
       "admin.albums.upload.finalize",

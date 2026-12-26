@@ -47,9 +47,13 @@ function cachePrefix(slug: OfflineThingSlug) {
   return `${CACHE_PREFIX}:${slug}:`;
 }
 
+function currentBuildCachePrefix(slug: OfflineThingSlug) {
+  return `${offlineCacheKey(slug, THING_OFFLINE[slug].offlineVersion)}:${safeBuildId()}:`;
+}
+
 function candidateCacheName(slug: OfflineThingSlug) {
   const nonce = `${Date.now().toString(36)}-${Math.random().toString(36).slice(2)}`;
-  return `${offlineCacheKey(slug, THING_OFFLINE[slug].offlineVersion)}:${safeBuildId()}:${nonce}`;
+  return `${currentBuildCachePrefix(slug)}${nonce}`;
 }
 
 function metadataUrl(slug: OfflineThingSlug) {
@@ -230,22 +234,59 @@ async function cacheResource(cache: Cache, url: string, slug: OfflineThingSlug) 
   await cache.put(request, response);
 }
 
+/**
+ * Complete saved copies made by this build, this game's first. Empty when this game has none: its
+ * page must then be downloaded, and a page may only be saved with files from the same release.
+ */
+async function reusableThingCaches(slug: OfflineThingSlug) {
+  const entries = (await readyThingCaches()).filter((entry) =>
+    entry.name.startsWith(currentBuildCachePrefix(entry.slug)),
+  );
+  const own = entries.find((entry) => entry.slug === slug);
+  return own ? [own, ...entries.filter((entry) => entry !== own)] : [];
+}
+
+async function copySavedResource(
+  entries: readonly ReadyThingCache[],
+  candidate: Cache,
+  url: string,
+) {
+  for (const entry of entries) {
+    const response = await (await caches.open(entry.name)).match(url);
+    if (!response) continue;
+    await candidate.put(url, response);
+    return true;
+  }
+  return false;
+}
+
 async function performThingPreparation(
   slug: OfflineThingSlug,
   pageResources: string[],
   refresh = false,
 ) {
   const thing = THING_OFFLINE[slug];
-  const resourceUrls = resourceUrlsForThing(
+  const requestedUrls = resourceUrlsForThing(
     [thing.entryPath, ...thing.requiredAssets, ...pageResources.slice(0, 200)],
     slug,
   );
-  if (!refresh && (await isReady(slug, resourceUrls))) return true;
+  if (!refresh && (await isReady(slug, requestedUrls))) return true;
+
+  const reusable = refresh ? [] : await reusableThingCaches(slug);
+  // Add to the saved copy rather than replace it, so its page keeps every file it was saved with.
+  const resourceUrls = [
+    ...new Set([...(reusable[0]?.metadata.resourceUrls ?? []), ...requestedUrls]),
+  ];
 
   const candidateName = candidateCacheName(slug);
   try {
     const candidate = await caches.open(candidateName);
-    await Promise.all(resourceUrls.map((url) => cacheResource(candidate, url, slug)));
+    await Promise.all(
+      resourceUrls.map(async (url) => {
+        if (await copySavedResource(reusable, candidate, url)) return;
+        await cacheResource(candidate, url, slug);
+      }),
+    );
 
     const metadata: OfflineCacheMetadata = {
       offlineVersion: thing.offlineVersion,

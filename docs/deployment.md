@@ -3,8 +3,7 @@
 ## Portable artifact
 
 The root `Dockerfile` is the production contract. It builds TanStack Start with Nitro's Node preset
-and copies `.output`, operational scripts, and the pinned local semantic model into an unprivileged
-runtime image.
+and copies `.output` and operational scripts into an unprivileged runtime image.
 
 Public browser configuration is supplied as Docker build arguments:
 
@@ -48,8 +47,9 @@ The checked-in CORS policies are production policies and intentionally contain o
 
 Railway's service settings are declared in [`.railway/railway.ts`](../.railway/railway.ts)
 (Railway Infrastructure as Code): `web` and `media-worker` build the Dockerfile, check
-`/api/health` with a 60-second timeout, restart on failure up to three times, and run one replica in
-`europe-west4`. `postgres-backup` is declared there too. The Postgres database, its volume, and all
+`/api/health` with a five-minute timeout, restart on failure up to three times, and run one replica in
+`europe-west4`. `postgres-backup` and `migrate`, which [updates the database](./postgres-runtime-roles.md)
+when a change needs it, are declared there too. The Postgres database, its volume, and all
 variables are deliberately not in the file, so applying it never touches them. Start with one
 replica, 512 MB–1 GB memory, 0.5–1 vCPU, and no persistent volume.
 
@@ -75,21 +75,64 @@ Postgres leases. No separate maintenance service is required. The one cron servi
 
 ### Safe Railway release
 
-Run the release gate from the repository root:
+Merging to `main` deploys `web` and `media-worker` by itself, and Railway does not wait for CI, so
+merge only once CI has passed. Wait for the merged commit to be live:
+
+```bash
+(
+  git fetch origin main || exit 1
+  sha=$(git rev-parse origin/main) || exit 1
+  for _ in $(seq 40); do
+    live=$(curl -fsS --max-time 10 https://milkandhenny.com/api/health | jq -r .commit)
+    [ "$live" = "$sha" ] && echo "live: $sha" && exit 0
+    sleep 15
+  done
+  echo "not live yet, last answer: $live"
+  exit 1
+)
+```
+
+Compare `commit`, not `version`, which can be a fixed label. If the loop gives up, look at
+`railway deployment list --service web`. The commit never matches when the change touched no watched
+path, or when a later merge replaced it. The health endpoint covers `web` only; check the worker with
+`railway deployment list --service media-worker`.
+
+To release a commit without merging, verify it first. If CI passed on exactly this commit, run
+only `pnpm test:coverage`: every Vitest test, plus the coverage thresholds CI does not enforce.
+Without a CI pass, run the whole gate:
 
 ```bash
 pnpm verify:release
 ```
 
-Then deploy the verified tree:
+Then upload it and wait for that deployment. `railway up` sends the folder as it is, uncommitted
+edits included, so this stops unless the tree is clean. It also names the project and environment,
+because in a folder that is not linked `railway up` can create a new project. An uploaded tree has no
+commit to compare, so the loop follows the deployment ID:
 
 ```bash
-railway up --detach -m "release: describe the change"
+(
+  service=web
+  [ -z "$(git status --porcelain)" ] || { echo "uncommitted changes, not uploading"; exit 1; }
+  project=$(railway list --json | jq -er '.[] | select(.name == "milkandhenny").id') || { echo "project not found"; exit 1; }
+  target=(--project "$project" --environment production --service "$service")
+  id=$(railway up "${target[@]}" --detach --json -m "release: describe the change" | tail -n 1 | jq -er .deploymentId) || { echo "upload failed"; exit 1; }
+  for _ in $(seq 60); do
+    state=$(railway deployment list "${target[@]}" --json | jq -r --arg id "$id" '.[] | select(.id == $id).status')
+    case "$state" in SUCCESS | FAILED | CRASHED | REMOVED | SKIPPED) break ;; esac
+    sleep 15
+  done
+  echo "$service $id: $state"
+  [ "$state" = SUCCESS ]
+)
 ```
 
-Wait for the new deployment to reach `SUCCESS`. A queued or building
-deployment is not a completed release. After it succeeds, check the health
-endpoint and canonical origin:
+This updates only `web`. When the change affects media processing, run it again with
+`service=media-worker`.
+It does not update the database either. `web` will not become healthy until any new migration has been
+applied, so see [how that is done](./postgres-runtime-roles.md) first.
+
+Both blocks exit non-zero on failure or timeout. Only `SUCCESS` is a completed release. Then check the health endpoint and canonical origin:
 
 ```bash
 curl --fail https://milkandhenny.com/api/health
@@ -100,6 +143,24 @@ Railway watches the application and runtime inputs listed in `.railway/railway.t
 to tests, browser configuration, CI, or documentation do not trigger a web
 service deployment. The previous successful deployment remains available for
 rollback; do not delete it as part of a normal release.
+
+**A rollback cannot cross a migration.** On boot, a web release refuses a database that holds a
+migration it does not know. The web service's `/api/health` then returns 503 and scheduled jobs (event
+email, reminders, cleanup) stay off, so on Railway the older deployment fails its health check.
+
+The media worker has no such guard. Rolled back past a migration, it logs the failed migration check
+but still passes its health check and keeps processing jobs, with old code on the newer database.
+Nothing stops it for you, so do not roll it back past a migration either.
+
+Before rolling back either service, check whether any release since the target changed
+`lib/platform/migrations.server.ts`:
+
+```bash
+git diff --stat <target-commit> <live-commit> -- lib/platform/migrations.server.ts
+```
+
+If it did, fix forward: revert the faulty code, keep the migration, and release that. Do not edit
+`schema_migrations` by hand to get an older release to start.
 
 ## Credentials
 
@@ -131,7 +192,7 @@ presents it; the web service only verifies it. Rotate it in both places together
 [cloudflare-email-events.md](./cloudflare-email-events.md).
 
 Production has no Redis connection variables. Once the web service uses its runtime role,
-the Postgres owner URL stays only in the Railway `Postgres` service for migrations. Operator-run commands such as
+the Postgres owner URL stays only in the Railway `Postgres` service, which `migrate` reads by reference. Operator-run commands such as
 the [guest archive importer](./legacy-guest-archive.md) and `pnpm event-scoring` receive their
 values for that one command and are not runtime credentials.
 
@@ -167,6 +228,8 @@ The web process runs the Postgres-leased daily maintenance job after database mi
 4. Apply the exact DNS verification and routing records returned by the host.
 5. Verify TLS and canonical redirects.
 6. Keep the previous deployment untouched during the observation window.
-7. Roll back by restoring the old DNS records if a critical flow fails.
+7. Roll back by restoring the old DNS records if a critical flow fails. If both hosts use the
+   same database, first check that the old release knows
+   [every applied migration](#safe-railway-release).
 
 Do not delete the previous project or rotate shared credentials until the new deployment is stable.

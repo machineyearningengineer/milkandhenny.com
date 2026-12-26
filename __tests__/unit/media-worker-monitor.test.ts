@@ -5,6 +5,7 @@ const state = vi.hoisted(() => ({
   emit: vi.fn(async () => ({ id: "event_1", created: true })),
   heartbeat: "2026-09-01T12:00:00.000Z",
   resolve: vi.fn(async () => 0),
+  status: vi.fn(),
 }));
 
 vi.mock("@/features/attendee-operations/notifications.server", () => ({
@@ -16,7 +17,7 @@ vi.mock("@/features/media/config.server", () => ({
   getMediaProcessorMode: () => "hybrid",
 }));
 vi.mock("@/features/transfers/media-worker-status.server", () => ({
-  getTransferMediaWorkerStatus: vi.fn(async () => ({ lastHeartbeatAt: state.heartbeat })),
+  getTransferMediaWorkerStatus: state.status,
 }));
 vi.mock("@/features/transfers/media-queue.server", () => ({
   describeTransferMediaQueue: vi.fn(async () => ({
@@ -24,7 +25,7 @@ vi.mock("@/features/transfers/media-queue.server", () => ({
     queued: 0,
     leased: 0,
     permanentFailures: 0,
-    oldestPermanentFailureAt: null,
+    latestPermanentFailureAt: null,
     backlogAgeMs: null,
     durableWork: { oldestPendingAt: null },
   })),
@@ -39,6 +40,7 @@ describe("media worker monitor", () => {
   beforeEach(() => {
     state.active = false;
     state.heartbeat = "2026-09-01T12:00:00.000Z";
+    state.status.mockImplementation(async () => ({ lastHeartbeatAt: state.heartbeat }));
     state.emit.mockClear();
     state.resolve.mockClear();
     state.resolve.mockResolvedValue(0);
@@ -48,6 +50,7 @@ describe("media worker monitor", () => {
     state.resolve.mockResolvedValue(1);
     await expect(monitorMediaWorkerHealth(new Date(state.heartbeat))).resolves.toEqual({
       state: "healthy",
+      issues: [],
       resolved: 1,
     });
     expect(state.resolve).toHaveBeenCalledWith(
@@ -61,7 +64,7 @@ describe("media worker monitor", () => {
     const now = new Date("2026-09-01T12:20:00.000Z");
     await expect(monitorMediaWorkerHealth(now)).resolves.toMatchObject({
       state: "alerted",
-      issue: "heartbeat",
+      issues: ["heartbeat"],
     });
     expect(state.emit).toHaveBeenCalledWith(
       expect.objectContaining({
@@ -76,12 +79,21 @@ describe("media worker monitor", () => {
     );
   });
 
-  it("does not send another email while a media alert remains active", async () => {
+  it("does not send another email while the same alert remains active", async () => {
     state.active = true;
     await expect(
       monitorMediaWorkerHealth(new Date("2026-09-01T12:20:00.000Z")),
-    ).resolves.toMatchObject({ state: "already-alerted", issue: "heartbeat" });
+    ).resolves.toMatchObject({ state: "already-alerted", issues: ["heartbeat"] });
     expect(state.emit).not.toHaveBeenCalled();
+  });
+
+  it("closes nothing when the check itself cannot read the worker", async () => {
+    state.status.mockRejectedValueOnce(new Error("status unavailable"));
+    await expect(monitorMediaWorkerHealth(new Date(state.heartbeat))).resolves.toEqual({
+      state: "alerted",
+      issues: ["inspection"],
+      resolved: 0,
+    });
     expect(state.resolve).not.toHaveBeenCalled();
   });
 });

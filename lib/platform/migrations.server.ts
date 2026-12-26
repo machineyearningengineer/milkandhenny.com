@@ -5116,6 +5116,273 @@ const MIGRATIONS: Migration[] = [
         where media_scope_dirty;
     `,
   },
+  {
+    id: "0123_invitation_replies",
+    sql: `
+      -- One row per event that has a playable invitation. wall_token opens the
+      -- signature wall; replacing it closes every wall that used the old one.
+      create table invitations (
+        event_slug text primary key references events (slug) on update cascade on delete cascade,
+        takeover   boolean not null default false,
+        approval   boolean not null default true,
+        wall_token text unique check (wall_token ~ '^wal_[A-Za-z0-9_-]{26,}$'),
+        note_token text unique check (note_token ~ '^nte_[A-Za-z0-9_-]{16,}$'),
+        words      text check (char_length(words) <= 4000),
+        updated_at timestamptz not null default now()
+      );
+
+      -- Someone who has answered but does not hold a ticket: waiting for a yes, or
+      -- turned down. 'in' keeps the row that a ticket was issued from.
+      create table invitation_requests (
+        id         uuid primary key default gen_random_uuid(),
+        event_slug text not null references events (slug) on update cascade on delete cascade,
+        email      text not null check (char_length(email) between 3 and 254),
+        name       text not null check (char_length(name) between 1 and 120),
+        phone      text check (char_length(phone) between 6 and 32),
+        design     text not null check (design in ('letter', 'film', 'player', 'ring', 'cloth')),
+        signature  jsonb not null,
+        status     text not null default 'waiting' check (status in ('waiting', 'in', 'out')),
+        decided_at timestamptz,
+        created_at timestamptz not null default now(),
+        unique (event_slug, email)
+      );
+
+      -- What guests type for the screen at the party.
+      create table invitation_notes (
+        id         uuid primary key default gen_random_uuid(),
+        event_slug text not null references events (slug) on update cascade on delete cascade,
+        name       text not null check (char_length(name) between 1 and 24),
+        body       text not null check (char_length(body) between 1 and 90),
+        hidden_at  timestamptz,
+        created_at timestamptz not null default now()
+      );
+      create index invitation_notes_event_idx on invitation_notes (event_slug, created_at desc);
+
+      -- id is what the wall sees. ticket_id is a bearer credential and stays server-side.
+      create table invitation_replies (
+        id         uuid primary key default gen_random_uuid(),
+        ticket_id  text not null unique references tickets (id) on delete cascade,
+        event_slug text not null references events (slug) on update cascade on delete cascade,
+        order_id   text not null,
+        design     text not null check (design in ('letter', 'film', 'player', 'ring', 'cloth')),
+        signature  jsonb not null,
+        phone      text check (char_length(phone) between 6 and 32),
+        hidden_at  timestamptz,
+        created_at timestamptz not null default now()
+      );
+      create index invitation_replies_event_idx on invitation_replies (event_slug, created_at);
+      create index invitation_replies_order_idx on invitation_replies (order_id);
+
+      create table invitation_plus_ones (
+        ticket_id   text primary key references tickets (id) on delete cascade,
+        guest_name  text not null check (char_length(guest_name) between 1 and 120),
+        guest_email text not null,
+        created_at  timestamptz not null default now()
+      );
+
+      alter table email_outbox drop constraint if exists email_outbox_kind_check;
+      alter table email_outbox add constraint email_outbox_kind_check check (kind in (
+        'ticket-issued','ticket-resend','ticket-refund','ticket-exchange',
+        'ticket-exchange-payment','attendee-access','ticket-assignment',
+        'ticket-transfer','ticket-return','event-team','staff-access','admin-access',
+        'security-notice','operations-alert','operations-digest','event-broadcast',
+        'communication','communication-stage','communication-test','waitlist-confirmation',
+        'waitlist-availability','pitch-welcome','pitch-published','pitch-recovery',
+        'pitch-reminder','invitation'
+      ));
+    `,
+  },
+  {
+    id: "0124_invitation_instagram",
+    sql: `
+      -- Optional, so whoever says yes can see who is asking.
+      alter table invitation_requests
+        add column instagram text check (instagram ~ '^[a-z0-9._]{1,30}$');
+      alter table invitation_replies
+        add column instagram text check (instagram ~ '^[a-z0-9._]{1,30}$');
+    `,
+  },
+  {
+    id: "0125_lineup_board",
+    sql: `
+      -- The Shiny Shokoto line-up and song board. Times are minutes after midnight at the start of
+      -- the party's date, so 1am the next morning is 1500.
+      create table lineup_boards (
+        slug   text primary key,
+        locked boolean not null default false
+      );
+
+      -- vibe is the DJ's own title; default_vibe shows until they set one. token_hash proves the
+      -- DJ's private edit link and is never sent to a browser. A slot nobody can claim is the
+      -- pre-made mix.
+      create table lineup_slots (
+        id           uuid primary key default gen_random_uuid(),
+        board_slug   text not null references lineup_boards (slug) on delete cascade,
+        starts_at    integer not null check (starts_at >= 720),
+        ends_at      integer not null check (ends_at <= 2160),
+        default_vibe text not null check (char_length(default_vibe) between 1 and 40),
+        vibe         text check (char_length(vibe) between 1 and 40),
+        sound        text not null default '' check (char_length(sound) <= 60),
+        big_moment   boolean not null default false,
+        claimable    boolean not null default true,
+        dj_name      text check (char_length(dj_name) between 1 and 40),
+        token_hash   text unique,
+        updated_at   timestamptz not null default now(),
+        check (ends_at > starts_at),
+        check (token_hash is null or dj_name is not null),
+        check (claimable or dj_name is null)
+      );
+      create index lineup_slots_board_idx on lineup_slots (board_slug, starts_at);
+
+      create table lineup_bars (
+        id         uuid primary key default gen_random_uuid(),
+        board_slug text not null references lineup_boards (slug) on delete cascade,
+        kind       text not null check (kind in ('mc', 'sax', 'dance', 'other')),
+        label      text not null check (char_length(label) between 1 and 40),
+        starts_at  integer not null check (starts_at >= 720),
+        ends_at    integer not null check (ends_at <= 2160),
+        note       text not null default '' check (char_length(note) <= 60),
+        optional   boolean not null default false,
+        check (ends_at > starts_at)
+      );
+      create index lineup_bars_board_idx on lineup_bars (board_slug, starts_at);
+
+      create table lineup_songs (
+        id          uuid primary key default gen_random_uuid(),
+        board_slug  text not null references lineup_boards (slug) on delete cascade,
+        list_order  bigint generated always as identity,
+        song_group  text not null,
+        title       text not null check (char_length(title) between 1 and 100),
+        -- Blank when a DJ pasted a title on its own.
+        artist      text not null check (char_length(artist) <= 120),
+        link        text check (link like 'https://%' and char_length(link) <= 300),
+        favourite   boolean not null default false,
+        must_play   boolean not null default false,
+        in_mix      boolean not null default false,
+        added_by_dj boolean not null default false
+      );
+      create unique index lineup_songs_same_song_idx
+        on lineup_songs (board_slug, lower(title), lower(artist));
+
+      -- Two DJs may plan the same song. The board points it out and leaves the choice to them.
+      create table lineup_picks (
+        slot_id  uuid not null references lineup_slots (id) on delete cascade,
+        song_id  uuid not null references lineup_songs (id) on delete cascade,
+        position integer not null default 0,
+        primary key (slot_id, song_id)
+      );
+      create index lineup_picks_song_idx on lineup_picks (song_id);
+
+      insert into lineup_boards (slug) values ('shiny-shokoto');
+      insert into lineup_slots (board_slug, starts_at, ends_at, default_vibe, sound, big_moment, claimable)
+      values
+        ('shiny-shokoto', 1320, 1380, 'Abel’s mix', 'afro R&B, then old-school afrobeats from about 10:30', false, false),
+        ('shiny-shokoto', 1380, 1410, 'Perreo', '', false, true),
+        ('shiny-shokoto', 1410, 1440, 'Bashment ting', '', false, true),
+        ('shiny-shokoto', 1440, 1470, 'Outside', '', false, true),
+        ('shiny-shokoto', 1470, 1500, 'Paris to Kinshasa', '', false, true),
+        ('shiny-shokoto', 1500, 1530, 'SHINY SHOKOTO', 'Asake, then Take All My Money, then amapiano', true, true),
+        ('shiny-shokoto', 1530, 1560, '3-step', '', false, true),
+        ('shiny-shokoto', 1560, 1590, 'Sweat', '', false, true),
+        ('shiny-shokoto', 1590, 1620, 'Everybody sing', '', false, true);
+      insert into lineup_bars (board_slug, kind, label, starts_at, ends_at, note, optional)
+      values
+        ('shiny-shokoto', 'mc', 'MC', 1410, 1590, '', false),
+        ('shiny-shokoto', 'sax', 'Sax', 1395, 1415, '', true),
+        ('shiny-shokoto', 'sax', 'Sax', 1500, 1520, '', false),
+        ('shiny-shokoto', 'dance', 'Friends’ dance', 1500, 1502, 'to IKEBE 3000', false);
+      insert into lineup_songs (board_slug, song_group, title, artist, link, favourite, must_play, in_mix)
+      values
+        ('shiny-shokoto', 'warm-up', 'Free Me', 'Odeal', 'https://www.deezer.com/track/3068984481', false, false, true),
+        ('shiny-shokoto', 'warm-up', 'Soh-Soh', 'Odeal', 'https://www.deezer.com/track/3068984461', false, false, true),
+        ('shiny-shokoto', 'warm-up', 'ONOME', 'Odeal', 'https://www.deezer.com/track/3074370151', false, false, true),
+        ('shiny-shokoto', 'old-school', 'Oliver Twist', 'D''banj', 'https://www.deezer.com/track/1431790852', false, false, true),
+        ('shiny-shokoto', 'old-school', 'Azonto', 'Fuse ODG ft. Itz Tiffany', 'https://www.deezer.com/track/88375983', false, false, true),
+        ('shiny-shokoto', 'old-school', 'Chop My Money (I Don''t Care)', 'P-Square ft. May D', 'https://www.deezer.com/track/1700509257', false, false, true),
+        ('shiny-shokoto', 'old-school', 'Ojuelegba', 'Wizkid', 'https://www.deezer.com/track/1755868257', false, false, true),
+        ('shiny-shokoto', 'old-school', 'Skelewu', 'Davido', 'https://www.deezer.com/track/115377910', false, false, true),
+        ('shiny-shokoto', 'reggaeton', 'BbY WOW', 'KAROL G, Judeline & rusowsky', 'https://www.deezer.com/track/4208859922', false, false, false),
+        ('shiny-shokoto', 'reggaeton', 'Dale Don Dale', 'Don Omar', 'https://www.deezer.com/track/15515256', false, false, false),
+        ('shiny-shokoto', 'reggaeton', 'Gasolina', 'Daddy Yankee', 'https://www.deezer.com/track/3165861441', false, false, false),
+        ('shiny-shokoto', 'reggaeton', 'Yo Voy', 'Zion & Lennox', 'https://www.deezer.com/track/78316091', false, false, false),
+        ('shiny-shokoto', 'reggaeton', 'Quiero Bailar', 'Ivy Queen', 'https://www.deezer.com/track/625985922', false, false, false),
+        ('shiny-shokoto', 'bashment', 'Slip & Slide', 'Masicka & Di Genius', 'https://www.deezer.com/track/3979159131', false, false, false),
+        ('shiny-shokoto', 'bashment', 'Hold You (Hold Yuh)', 'Gyptian', 'https://www.deezer.com/track/6592573', false, false, false),
+        ('shiny-shokoto', 'bashment', 'No Letting Go', 'Wayne Wonder', 'https://www.deezer.com/track/86453301', false, false, false),
+        ('shiny-shokoto', 'bashment', 'So Mi Like It', 'Spice', 'https://www.deezer.com/track/77989825', false, false, false),
+        ('shiny-shokoto', 'bashment', 'Foreplay', 'Shenseea', 'https://www.deezer.com/track/784460782', false, false, false),
+        ('shiny-shokoto', 'afrobeats', 'Jogodo', 'Wizkid & Asake', 'https://www.deezer.com/track/3765778262', false, false, false),
+        ('shiny-shokoto', 'afrobeats', 'Chanel', 'Blaqbonez ft. Asake', 'https://www.deezer.com/track/4005110281', false, false, false),
+        ('shiny-shokoto', 'afrobeats', 'Big Bum Bum', 'Kidd Carder & Mavo', 'https://www.deezer.com/track/3858273341', false, false, false),
+        ('shiny-shokoto', 'francophone', 'Pilé', 'Mauvais Djo', 'https://www.deezer.com/track/4293661332', true, false, false),
+        ('shiny-shokoto', 'francophone', 'Maladie', 'Mauvais Djo', 'https://www.deezer.com/track/4242078572', true, false, false),
+        ('shiny-shokoto', 'francophone', 'Padtal', 'Denden', 'https://www.deezer.com/track/3240930111', true, false, false),
+        ('shiny-shokoto', 'francophone', 'Sous les cocotiers', 'Bab Lee', 'https://music.apple.com/fr/album/sous-les-cocotiers/1559589381?i=1559591347', true, false, false),
+        ('shiny-shokoto', 'francophone', 'Loketo', 'M.I.K', 'https://www.deezer.com/track/4209950392', true, false, false),
+        ('shiny-shokoto', 'francophone', 'Charger', 'Triangle des Bermudes ft. MC Yoshi, Mauvais Djo & Kokosvoice', 'https://www.deezer.com/track/3230517051', false, false, false),
+        ('shiny-shokoto', 'francophone', 'Sexy Nana', 'Aya Nakamura & La Rvfleuze', 'https://www.deezer.com/track/3995047821', false, false, false),
+        ('shiny-shokoto', 'francophone', 'Mélo Décalé', 'Tiakola', 'https://www.deezer.com/track/4059400101', false, false, false),
+        ('shiny-shokoto', 'francophone', '4 Kampé', 'Joé Dwèt Filé', 'https://www.deezer.com/track/3045428971', false, false, false),
+        ('shiny-shokoto', 'amapiano', 'IKEBE 3000', 'Blaqbonez & Asake', 'https://www.deezer.com/track/4323778442', true, false, false),
+        ('shiny-shokoto', 'amapiano', 'Take All My Money', 'Ms W & Emmyblaqcfr_ ft. EDDYMANI', 'https://www.deezer.com/track/4099790731', true, true, false),
+        ('shiny-shokoto', 'amapiano', 'Gratitude', 'Asake', 'https://www.deezer.com/track/3975693441', false, false, false),
+        ('shiny-shokoto', 'amapiano', 'WORSHIP', 'Asake & DJ Snake', 'https://www.deezer.com/track/3879800031', false, false, false),
+        ('shiny-shokoto', 'amapiano', 'Amapiano', 'Asake & Olamide', 'https://www.deezer.com/track/2292141245', false, false, false),
+        ('shiny-shokoto', 'amapiano', 'Mopepe', 'Bukzin Keyz, Benzoo & Tango Supreme', 'https://www.deezer.com/track/3851800101', true, false, false),
+        ('shiny-shokoto', 'amapiano', 'BELE', 'Mahoota, Vetkuk, Mark Khoza, Candy Flow RSA and others', 'https://www.deezer.com/track/3960177201', true, false, false),
+        ('shiny-shokoto', 'amapiano', 'Welele', 'TxC, Mavo, Shoday, Rald and others', 'https://www.deezer.com/track/3680073512', false, false, false),
+        ('shiny-shokoto', '3-step', 'uValo', 'Jazzwrld, Thukuthela & Babalwa M ft. Dlala Thukzin', 'https://www.deezer.com/track/3431128201', true, false, false),
+        ('shiny-shokoto', '3-step', 'Awe Mah', 'Zee Nxumalo & Dlala Thukzin ft. Funky Qla, Shakes & Les and MK Productions', 'https://www.deezer.com/track/3707997472', true, false, false),
+        ('shiny-shokoto', '3-step', 'Nayvee''s Prayer', 'DJ Zinhle, Nayvee Womculo & Young Stunna', 'https://www.deezer.com/track/4305981812', false, false, false),
+        ('shiny-shokoto', '3-step', 'iPlan', 'Dlala Thukzin ft. Zaba & Sykes', 'https://www.deezer.com/track/2450397455', false, false, false),
+        ('shiny-shokoto', '3-step', 'Sohlala Sisonke', 'Dlala Thukzin, Zeh McGeba & MK Productions', 'https://www.deezer.com/track/3015543461', false, false, false),
+        ('shiny-shokoto', 'gqom', 'Puku Puku', 'Dladla Mshunqisi, Beast Rsa & Blacks Jnr', 'https://www.deezer.com/track/3637774872', false, false, false),
+        ('shiny-shokoto', 'gqom', 'FOMO', 'Goldmax, Dlala Thukzin & Funky Qla ft. Zee Nxumalo & Beast Rsa', 'https://www.deezer.com/track/2688038332', false, false, false),
+        ('shiny-shokoto', 'singalong', 'We''re All In This Together', 'High School Musical Cast', 'https://www.deezer.com/track/4242714', true, false, false),
+        ('shiny-shokoto', 'singalong', 'That''s So Raven (Theme Song)', 'Raven-Symoné, Orlando Brown & Anneliese van der Pol', 'https://www.deezer.com/track/3168513', true, false, false);
+      insert into lineup_picks (slot_id, song_id)
+      select slot.id, song.id from lineup_slots as slot, lineup_songs as song
+       where slot.big_moment and song.title = 'Take All My Money';
+    `,
+  },
+  {
+    id: "0126_invitation_design_keys",
+    sql: `
+      -- The app registers supported designs. Storage accepts stable, path-safe keys.
+      alter table invitation_requests
+        drop constraint invitation_requests_design_check,
+        add constraint invitation_requests_design_check check (design ~ '^[a-z][a-z0-9_-]{0,63}$');
+      alter table invitation_replies
+        drop constraint invitation_replies_design_check,
+        add constraint invitation_replies_design_check check (design ~ '^[a-z][a-z0-9_-]{0,63}$');
+    `,
+  },
+  {
+    id: "0127_lineup_requests",
+    sql: `create table lineup_requests(
+ song_id uuid not null references lineup_songs(id) on delete cascade,
+ voter uuid not null references event_people(id) on delete cascade,
+ created_at timestamptz not null default now(),
+ primary key(song_id,voter)
+ );`,
+  },
+  {
+    id: "0128_lineup_requests_by_voter",
+    sql: "create index lineup_requests_by_voter on lineup_requests(voter, song_id);",
+  },
+  {
+    id: "0129_invitation_plus_one_allowance",
+    sql: `
+      -- One +1 is still the default. A guest can be given more, or none.
+      alter table invitation_replies
+        add column plus_ones smallint check (plus_ones between 0 and 5);
+      alter table invitation_plus_ones
+        drop constraint invitation_plus_ones_pkey,
+        add column relation text check (char_length(relation) between 1 and 80),
+        add primary key (ticket_id, guest_email);
+      create index invitation_plus_ones_guest_idx on invitation_plus_ones (guest_email);
+    `,
+  },
 ];
 
 interface PitchDocumentSchemaRow extends QueryResultRow {
@@ -5288,6 +5555,36 @@ export async function runMigrations(): Promise<MigrationResult> {
   return { applied, alreadyApplied, pitchDocuments };
 }
 
+/** This build expects migrations the database has not had yet. */
+export class SchemaBehindError extends Error {
+  constructor(observed: number, expected: number) {
+    super(`Database schema is behind source migrations: ${observed}/${expected}`);
+    this.name = "SchemaBehindError";
+  }
+}
+
+/**
+ * Verify, waiting while the database is behind. A deploy starts this build and the `migrate` service
+ * together, so being behind for a minute or two is normal. Any other fault is reported at once.
+ */
+export async function waitForMigrations(
+  options: { includePitchDocuments?: boolean; timeoutMs?: number; intervalMs?: number } = {},
+): Promise<MigrationResult> {
+  const { timeoutMs = 10 * 60_000, intervalMs = 2_000, ...verify } = options;
+  const deadline = Date.now() + timeoutMs;
+  let waiting = false;
+  for (;;) {
+    try {
+      return await verifyMigrations(verify);
+    } catch (error) {
+      if (!(error instanceof SchemaBehindError) || Date.now() >= deadline) throw error;
+      if (!waiting) log.info("postgres.migrate", "Waiting for migrations", { why: error.message });
+      waiting = true;
+      await new Promise((resolve) => setTimeout(resolve, intervalMs));
+    }
+  }
+}
+
 /** Read-only startup gate for runtimes using a role without schema privileges. */
 export async function verifyMigrations(
   options: { includePitchDocuments?: boolean } = {},
@@ -5318,7 +5615,7 @@ export async function verifyMigrations(
     observed.add(row.id);
   }
   if (observed.size !== hashes.size) {
-    throw new Error(`Database schema is behind source migrations: ${observed.size}/${hashes.size}`);
+    throw new SchemaBehindError(observed.size, hashes.size);
   }
   // The media worker only needs the migration ledger and transfer tables. Pitch documents are
   // verified by the web role; querying them here would expand the worker's database privileges.

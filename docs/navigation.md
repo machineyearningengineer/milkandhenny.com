@@ -24,22 +24,31 @@ That gives us three clear levels:
    local game round. The mode gets one history entry so browser Back returns
    to the setup screen before it leaves the tool.
 
+A way back is written `← place` at the top left, naming where it goes. Inside a
+step it takes the logo's place, so there is one thing up there to press. The two
+hanging cords, light and account, belong to the pages people browse. Tickets have
+neither, account and sign-in keep only the light, and games have their own menu.
+
+One page fades into the next in 160ms, inside the app (`src/router.tsx`) and between whole documents alike. Games,
+admin, scanning and anyone with reduced motion get a plain cut.
+
 The brand link remains a quiet way home. It is not combined with a second
 `← home` control beside the logo when a breadcrumb or contextual back link
 already explains the route.
 
 ## What belongs where
 
-| Surface                       | URL owns              | Browser Back                                          | Local or durable state                                                                  |
-| ----------------------------- | --------------------- | ----------------------------------------------------- | --------------------------------------------------------------------------------------- |
-| Public editorial content      | The resource path     | The previous page                                     | Server-rendered content and route data                                                  |
-| Album and photo journeys      | Album/photo path      | The previous resource or page                         | Photo selection and viewer controls are local to the resource                           |
-| Things index and setup        | The tool path         | Leave the tool when the user chooses Back             | Search, preferences, and setup choices are local unless they need a shareable URL       |
-| Local game round              | The tool path         | Return to setup; a second Back leaves the tool        | Timers, scores, drawings, and motion state stay in React or tab-scoped recovery storage |
-| Daily puzzle and archive      | The numbered day path | Return to the archive or previous page                | Per-browser progress is local; completed community summaries are durable                |
-| Multiplayer room              | The room path         | Return to the previous route; keep a recoverable seat | Server room state and short-lived browser credentials                                   |
-| Pitch studio and presentation | The deck or room path | Follow the studio or presentation control             | IndexedDB/browser working copy plus server versions where the feature supports them     |
-| Dialogs and menus             | No URL by default     | Close with their own control or Escape                | Component state; use a route only when the surface must be linkable or restorable       |
+| Surface                       | URL owns                          | Browser Back                                          | Local or durable state                                                                  |
+| ----------------------------- | --------------------------------- | ----------------------------------------------------- | --------------------------------------------------------------------------------------- |
+| Public editorial content      | The resource path                 | The previous page                                     | Server-rendered content and route data                                                  |
+| Album and photo journeys      | Album/photo path                  | The previous resource or page                         | Photo selection and viewer controls are local to the resource                           |
+| Things index and setup        | The tool path                     | Leave the tool when the user chooses Back             | Search, preferences, and setup choices are local unless they need a shareable URL       |
+| Local game round              | The tool path                     | Return to setup; a second Back leaves the tool        | Timers, scores, drawings, and motion state stay in React or tab-scoped recovery storage |
+| Daily puzzle and archive      | The numbered day path             | Return to the archive or previous page                | Per-browser progress is local; completed community summaries are durable                |
+| Multiplayer room              | The room path                     | Return to the previous route; keep a recoverable seat | Server room state and short-lived browser credentials                                   |
+| Pitch studio and presentation | The deck or room path             | Follow the studio or presentation control             | IndexedDB/browser working copy plus server versions where the feature supports them     |
+| Account page                  | `/my`, with `?show=` for the step | The list, then the previous page                      | One loaded account; moving between steps never asks the server again                    |
+| Dialogs and menus             | No URL by default                 | Close with their own control or Escape                | Component state; use a route only when the surface must be linkable or restorable       |
 
 ## URL rules
 
@@ -137,3 +146,15 @@ When a change affects navigation or an in-place mode, check:
 The broader test boundary is in [testing.md](./testing.md). This document is
 the product rule; individual features may add stricter rules for their own
 credentials, persistence, or live-room protocol.
+
+## Sign-in continuation
+
+Any page that needs sign-in passes its own path as `returnTo`, built with
+`attendeeSignInHref`. `safeReturnTo` holds the allowed paths, so a new page that
+sends people to sign in must be added there or they land on `/my`. The destination
+is stored with the request, so email links, codes, passkeys, authenticator checks
+and expired links all return to it.
+
+Admin sign-in uses `adminReturnTo`. A protected admin action asks for the passkey
+or password in place, then carries on with that action. Sign-in never submits a
+guest's action for them. Restore what they typed and let them press the button.
