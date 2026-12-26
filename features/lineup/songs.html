@@ -1,0 +1,1025 @@
+<!doctype html>
+<html lang="en">
+  <meta charset="utf-8" /><meta name="viewport" content="width=device-width,initial-scale=1" /><meta
+    name="theme-color"
+    content="#c5c121"
+  /><meta name="robots" content="noindex,nofollow" /><meta
+    property="og:title"
+    content="Shiny Shokoto — What gets you moving?"
+  /><meta
+    property="og:description"
+    content="Request a song for the DJs, or vote for a track already in the mix."
+  /><title>Shiny Shokoto — Requests</title>
+  <style>
+    @font-face {
+      font-family: Geist;
+      font-weight: 100 900;
+      src: url(/fonts/geist-latin-v5.woff2);
+    }
+    @font-face {
+      font-family: Mono;
+      src: url(/fonts/geist-mono-latin-v6.woff2);
+    }
+    * {
+      box-sizing: border-box;
+    }
+    body {
+      margin: 0;
+      color: var(--foreground);
+      font:
+        14px Geist,
+        Arial;
+    }
+    main {
+      container-type: inline-size;
+      max-width: 466px;
+      margin: auto;
+      --g: #c5c121;
+      --b: #3a0610;
+      --p: #fff4da;
+    }
+    section {
+      background: var(--g);
+      color: var(--b);
+      padding: 16px;
+      border-radius: var(--radius, 14px);
+      overflow: hidden;
+    }
+    header,
+    .line,
+    form,
+    .split {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+    }
+    section {
+      position: relative;
+    }
+    header {
+      position: absolute;
+      inset: 20px 20px auto;
+      height: 36px;
+      pointer-events: none;
+      font: 800 12px Mono;
+      letter-spacing: -0.6px;
+      visibility: hidden;
+      animation: signature 0.84s ease both;
+    }
+    @keyframes signature {
+      0% {
+        opacity: 0;
+        visibility: visible;
+        translate: 0 6px;
+      }
+      20%,
+      62% {
+        opacity: 1;
+        visibility: visible;
+        translate: 0 0;
+      }
+      100% {
+        opacity: 0;
+        visibility: hidden;
+        translate: 0 -9px;
+      }
+    }
+    button,
+    input {
+      font: inherit;
+      color: inherit;
+      border: 0;
+      background: none;
+      cursor: pointer;
+      padding: 0;
+    }
+    button:focus-visible,
+    input:focus-visible {
+      outline: 3px solid #e85328;
+      outline-offset: 2px;
+    }
+    h1 {
+      font: 930 8.05cqi/1 Geist;
+      margin: 0;
+      letter-spacing: -0.063em;
+    }
+    h1 i {
+      font: italic 1.11em Georgia;
+      letter-spacing: -0.06em;
+    }
+    p {
+      margin: 0;
+      letter-spacing: -0.03em;
+    }
+    #submit,
+    .pick {
+      background: var(--b);
+      color: var(--p);
+    }
+    #scene {
+      position: relative;
+      aspect-ratio: 420/400;
+      margin: 4px -6px 0;
+      overflow: hidden;
+    }
+    svg {
+      display: block;
+      width: 100%;
+      height: 100%;
+    }
+    text {
+      fill: currentColor;
+      cursor: pointer;
+      user-select: none;
+    }
+    #words g:focus-visible text,
+    text:hover {
+      fill: var(--p);
+    }
+    .hot {
+      fill: var(--p);
+    }
+    /* Each mirrored leg steps half a bar after its partner. */
+    #badge {
+      --loops: 2;
+      --bar: 2s;
+    }
+    .playing #badge {
+      --loops: infinite;
+    }
+    #mark {
+      transform-origin: 210px 157px;
+      animation: shuffle var(--bar) ease-in-out var(--loops);
+    }
+    .leg {
+      transform-origin: 195px 153px;
+      animation: step var(--bar) ease-in-out var(--loops);
+    }
+    .cuff {
+      transform-origin: 194px 177px;
+      animation: flick var(--bar) ease-in-out var(--loops);
+    }
+    .shoe {
+      transform-origin: 190px 202px;
+      animation: toe var(--bar) ease-in-out var(--loops);
+    }
+    .right :is(.leg, .cuff, .shoe) {
+      animation-delay: -1s;
+      animation-iteration-count: 2.5;
+    }
+    .playing .right :is(.leg, .cuff, .shoe) {
+      animation-iteration-count: infinite;
+    }
+    #badge :is(#mark, .leg, .cuff, .shoe, .glint) {
+      animation-fill-mode: forwards;
+    }
+    .glint {
+      transform-box: fill-box;
+      transform-origin: center;
+      animation: twinkle 1s ease-in-out 4;
+    }
+    .glint.alt {
+      animation-delay: -0.5s;
+    }
+    .playing .glint {
+      animation-iteration-count: infinite;
+    }
+    .orbit {
+      transform-origin: 210px 169px;
+      animation: spin 4.8s ease-out -3.2s forwards;
+    }
+    .playing .orbit {
+      animation: spin 24s linear infinite;
+    }
+    @keyframes twinkle {
+      0%,
+      100% {
+        transform: scale(0.7);
+      }
+      45% {
+        transform: scale(1.18) rotate(30deg);
+      }
+    }
+    @keyframes shuffle {
+      0%,
+      50%,
+      100% {
+        transform: translate(0, 0) rotate(0deg);
+      }
+      6% {
+        transform: translate(5px, 5px) rotate(5deg);
+      }
+      15% {
+        transform: translate(9px, -5px) rotate(-8deg);
+      }
+      25% {
+        transform: translate(5px, 3px) rotate(4deg);
+      }
+      35% {
+        transform: translate(2px, -8px) rotate(-4deg);
+      }
+      43% {
+        transform: translate(-2px, 3px) rotate(3deg);
+      }
+      56% {
+        transform: translate(-5px, 5px) rotate(-5deg);
+      }
+      65% {
+        transform: translate(-9px, -5px) rotate(8deg);
+      }
+      75% {
+        transform: translate(-5px, 3px) rotate(-4deg);
+      }
+      85% {
+        transform: translate(0, -12px) rotate(4deg);
+      }
+      93% {
+        transform: translate(0, 4px) rotate(-3deg);
+      }
+    }
+    @keyframes step {
+      0%,
+      25%,
+      50%,
+      75%,
+      100% {
+        transform: rotate(0);
+      }
+      6% {
+        transform: rotate(-12deg);
+      }
+      15% {
+        transform: rotate(46deg);
+      }
+      35% {
+        transform: rotate(25deg);
+      }
+      43% {
+        transform: rotate(-10deg);
+      }
+      65% {
+        transform: rotate(-14deg);
+      }
+      85% {
+        transform: rotate(23deg);
+      }
+    }
+    @keyframes flick {
+      0%,
+      25%,
+      50%,
+      75%,
+      100% {
+        transform: rotate(0);
+      }
+      7% {
+        transform: rotate(22deg);
+      }
+      16% {
+        transform: rotate(-8deg);
+      }
+      35% {
+        transform: rotate(-34deg);
+      }
+      65% {
+        transform: rotate(13deg);
+      }
+      85% {
+        transform: rotate(-16deg);
+      }
+    }
+    @keyframes toe {
+      0%,
+      25%,
+      50%,
+      75%,
+      100% {
+        transform: rotate(0);
+      }
+      15%,
+      35% {
+        transform: rotate(21deg);
+      }
+      65%,
+      85% {
+        transform: rotate(-14deg);
+      }
+    }
+    @keyframes spin {
+      to {
+        transform: rotate(360deg);
+      }
+    }
+    @media (prefers-reduced-motion: reduce) {
+      * {
+        animation: none !important;
+      }
+    }
+    #list {
+      position: absolute;
+      inset: 0 6px;
+      overflow: auto;
+      scrollbar-width: thin;
+      padding-bottom: 8px;
+    }
+    .song {
+      width: 100%;
+      border-bottom: 1px solid #3a061042;
+      padding: 10px 4px;
+      text-align: left;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+    }
+    #list > div {
+      padding: 10px 12px 0;
+    }
+    #list .picks {
+      background: #fff4da40;
+      border-radius: 12px;
+      margin-bottom: 5px;
+    }
+    #list .song {
+      padding-inline: 0;
+      border-color: #3a06102b;
+    }
+    #list .song:last-child {
+      border-bottom: none;
+    }
+    .song span {
+      font: 400 14px/1.3 Geist;
+      color: #3a0610cf;
+      overflow-wrap: anywhere;
+    }
+    .song strong {
+      font: 750 17px/1.2 Geist;
+      letter-spacing: -0.025em;
+      margin-bottom: 2px;
+      color: var(--b);
+      display: block;
+    }
+    .song b {
+      white-space: nowrap;
+      font: 550 13px Geist;
+      font-variant-numeric: tabular-nums;
+    }
+    .line {
+      gap: 0;
+      margin: 2px -7px 0 0;
+    }
+    .line p {
+      font-size: clamp(12px, 3.65cqi, 16px);
+      margin-right: auto;
+    }
+    .line button {
+      width: 40px;
+      height: 40px;
+      display: grid;
+      place-items: center;
+    }
+    .line svg {
+      width: 21px;
+      height: 21px;
+      stroke: currentColor;
+      stroke-width: 1.8;
+      fill: none;
+      stroke-linecap: round;
+    }
+    #all[aria-expanded="false"] .grid-icon,
+    #all[aria-expanded="true"] .list-icon,
+    #sound[aria-pressed="true"] .muted,
+    #sound[aria-pressed="false"] .audible {
+      display: none;
+    }
+    #list h2 {
+      margin: 0 0 1px;
+      font: 650 11px Mono;
+      letter-spacing: 0.04em;
+      text-transform: uppercase;
+    }
+    form {
+      padding-top: 10px;
+      align-items: stretch;
+      flex-direction: column;
+    }
+    .split label {
+      position: relative;
+      flex: 1;
+      min-width: 0;
+      font: 700 11px Mono;
+      text-transform: uppercase;
+    }
+    input {
+      cursor: text;
+      width: 100%;
+      display: block;
+      border: 1px solid var(--b);
+      font: 500 16px Geist;
+      border-radius: 5px;
+      padding: 21px 11px 5px;
+      line-height: 20px;
+      height: 52px;
+    }
+    .split label span {
+      position: absolute;
+      left: 12px;
+      top: 7px;
+      font: 650 10px/12px Geist;
+      pointer-events: none;
+      transition:
+        transform 0.18s ease,
+        color 0.18s;
+      transform-origin: left top;
+    }
+    input:placeholder-shown:not(:focus) + span {
+      color: #3a0610b8;
+      transform: translateY(9px) scale(1.6);
+      font-weight: 500;
+      text-transform: none;
+    }
+    #submit,
+    .pick {
+      font-weight: 750;
+      padding: 13px 16px;
+      border-radius: 5px;
+      font-size: 16px;
+      letter-spacing: -0.03em;
+    }
+    #submit {
+      display: flex;
+      justify-content: space-between;
+    }
+    #status {
+      font-size: 12px;
+      text-align: center;
+      min-height: 17px;
+    }
+    #art {
+      touch-action: pinch-zoom;
+      -webkit-tap-highlight-color: transparent;
+      user-select: none;
+      -webkit-user-select: none;
+    }
+    #ripples {
+      fill: none;
+      stroke: var(--p);
+      stroke-width: 2;
+      pointer-events: none;
+    }
+    h1,
+    .line,
+    form {
+      animation: unfold 0.48s cubic-bezier(0.2, 0.75, 0.2, 1) backwards;
+    }
+    h1 {
+      animation-delay: 0.68s;
+    }
+    .line {
+      animation-delay: 0.74s;
+    }
+    form {
+      animation-delay: 0.28s;
+    }
+    main[data-signed-in="true"] header {
+      display: none;
+    }
+    main[data-signed-in="true"] :is(h1, .line) {
+      animation-delay: 0s;
+    }
+    form:not(:focus-within):not(:has(.ready)) #hint {
+      visibility: hidden;
+    }
+    @keyframes unfold {
+      from {
+        opacity: 0;
+        translate: 0 9px;
+      }
+    }
+    #badge {
+      transform-origin: 210px 169px;
+      animation: stamp 0.55s cubic-bezier(0.17, 0.85, 0.29, 1.18) backwards;
+    }
+    @keyframes stamp {
+      from {
+        opacity: 0;
+        scale: 0.65;
+        rotate: -14deg;
+      }
+    }
+    #art,
+    #list {
+      transition: opacity 0.22s;
+    }
+    #scene:has(#detail:not([hidden])) :is(#art, #list) {
+      opacity: 0.32;
+    }
+    #words.settled g:not(.fresh, .changed),
+    #words.settled text {
+      animation: none;
+    }
+    #detail {
+      position: absolute;
+      bottom: 10px;
+      left: 10px;
+      right: 10px;
+      padding: 0 15px 14px;
+      border: 1px solid var(--b);
+      border-radius: 16px;
+      background: linear-gradient(110deg, #fff9e9, var(--p) 62%, #ffebbf);
+      box-shadow: 0 3px 9px #3906111a;
+      overflow-wrap: anywhere;
+      max-height: 94%;
+      overflow: auto;
+      animation: sleeve 0.38s cubic-bezier(0.18, 0.85, 0.24, 1.1);
+      transform-origin: 50% 100%;
+    }
+    @keyframes sleeve {
+      from {
+        opacity: 0;
+        transform: translateY(42px) rotate(-4deg) scale(0.94);
+      }
+    }
+    .pressing {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      min-height: 40px;
+      font: 700 11px Mono;
+      text-transform: uppercase;
+    }
+    #votes {
+      margin-left: auto;
+    }
+    #close {
+      font: 500 23px Geist;
+      width: 40px;
+      height: 40px;
+      margin-right: -10px;
+    }
+    .record {
+      display: flex;
+      gap: 16px;
+      align-items: center;
+      margin-left: -15px;
+      padding: 10px 0 12px;
+      overflow: hidden;
+    }
+    .record div {
+      min-width: 0;
+    }
+    .vinyl {
+      display: grid;
+      place-items: center;
+      flex: none;
+      width: clamp(82px, 26cqi, 114px);
+      margin-left: -6cqi;
+      position: relative;
+      box-shadow: 2px 2px 4px #3a061029;
+      aspect-ratio: 1;
+      border-radius: 50%;
+      background:
+        conic-gradient(
+          from 40deg,
+          transparent,
+          #fff4da44 9%,
+          transparent 19%,
+          transparent 49%,
+          #fff4da44 59%,
+          transparent 69%
+        ),
+        radial-gradient(circle, transparent 46%, #3a0610 47% 49%, transparent 50% 62%, #3a0610 63%),
+        repeating-radial-gradient(#370410 0 1.5px, #612733 1.5px 2px);
+      touch-action: none;
+      cursor: grab;
+      user-select: none;
+      -webkit-tap-highlight-color: transparent;
+    }
+    .vinyl:active {
+      cursor: grabbing;
+    }
+    #detail.chosen {
+      background: var(--b);
+      color: var(--p);
+      border-color: var(--b);
+    }
+    .chosen #side {
+      background: var(--g);
+      color: var(--b);
+      padding: 4px 9px;
+      border-radius: 2px;
+      transform: skew(-8deg);
+      letter-spacing: 0.02em;
+    }
+    .chosen .vinyl {
+      outline: 1px solid #fff4da88;
+    }
+    .vinyl:before {
+      content: "";
+      display: grid;
+      place-items: center;
+      width: 44%;
+      aspect-ratio: 1;
+      border-radius: 50%;
+      background: radial-gradient(
+        circle,
+        var(--p) 0 6%,
+        var(--b) 7% 10%,
+        var(--g) 11% 52%,
+        var(--b) 53% 55%,
+        var(--g) 56% 100%
+      );
+      box-shadow: 0 0 0 3px var(--b);
+    }
+    .vinyl:after {
+      content: "✳";
+      position: absolute;
+      top: 34%;
+      font: 800 clamp(8px, 2.45cqi, 11px)/1 Geist;
+    }
+    .record div {
+      animation: credit-in 0.34s 0.08s ease-out backwards;
+    }
+    @keyframes credit-in {
+      from {
+        opacity: 0;
+        translate: 8px 0;
+      }
+    }
+    #track {
+      text-wrap: balance;
+    }
+    #detail .pick {
+      border-radius: 9px;
+      min-height: 44px;
+    }
+    #detail strong {
+      display: block;
+      font: 900 clamp(25px, 8.4cqi, 39px)/1.02 Geist;
+      letter-spacing: -0.055em;
+    }
+    #detail p {
+      margin-top: 4px;
+      font: italic clamp(16px, 4.8cqi, 20px)/1.16 Georgia;
+    }
+    .pick {
+      width: 100%;
+    }
+    #detail.chosen .pick {
+      color: var(--p);
+      background: transparent;
+      border: 1px solid #fff4da88;
+      font-size: 14px;
+      padding: 11px;
+    }
+    [hidden] {
+      display: none !important;
+    }
+
+    body {
+      background: #c5c121;
+      color: #3a0610;
+      min-height: 100dvh;
+      padding-bottom: var(--keyboard, 0px);
+      display: grid;
+      align-items: center;
+    }
+    main {
+      width: 100%;
+      min-width: 0;
+      margin: auto;
+    }
+    section {
+      padding: 18px 20px 24px;
+    }
+    #reveal {
+      display: grid;
+      grid-template-rows: 0fr;
+      opacity: 0;
+      transition:
+        grid-template-rows 0.34s cubic-bezier(0.2, 0.8, 0.25, 1),
+        opacity 0.2s;
+    }
+    #reveal > div {
+      overflow: hidden;
+    }
+    #submit {
+      width: 100%;
+      transform: translateY(105%);
+      transition: transform 0.36s cubic-bezier(0.17, 0.84, 0.24, 1);
+      margin-top: 9px;
+    }
+    #reveal.ready {
+      grid-template-rows: 1fr;
+      opacity: 1;
+    }
+    .ready #submit {
+      transform: none;
+    }
+    #submit:focus-visible {
+      outline-offset: -4px;
+    }
+    #submit:active,
+    .pick:active {
+      transform: scale(0.97);
+    }
+    #submit:disabled {
+      cursor: default;
+    }
+    form {
+      gap: 0;
+      position: relative;
+    }
+    #status {
+      margin-top: 9px;
+      overflow-wrap: anywhere;
+    }
+    #matches {
+      position: absolute;
+      bottom: 100%;
+      background: var(--p);
+      width: 100%;
+      padding: 0 10px;
+      border: 1px solid #3a061099;
+      border-radius: 12px;
+      box-shadow: 0 3px 10px #3906111a;
+      margin-bottom: 6px;
+      z-index: 3;
+      max-height: 140px;
+      overflow: auto;
+    }
+    #matches .song:last-child {
+      border: 0;
+    }
+    #scene {
+      isolation: isolate;
+    }
+    #list {
+      scrollbar-color: var(--b) transparent;
+    }
+    #words g {
+      transform-box: fill-box;
+      transform-origin: center;
+      animation: arrive 0.58s cubic-bezier(0.2, 0.95, 0.24, 1) both;
+      animation-delay: var(--lag);
+    }
+    #words .accent {
+      fill: var(--p);
+      paint-order: stroke;
+      stroke: var(--b);
+      stroke-width: 1.8px;
+      stroke-linejoin: round;
+      text-shadow: 1px 1px 0 var(--b);
+    }
+    #words .mine {
+      text-decoration: underline;
+      text-decoration-color: var(--p);
+      text-underline-offset: 2px;
+      text-decoration-thickness: 2px;
+    }
+    #words text.tally {
+      fill: var(--p);
+      font: 650 15px Geist;
+      animation: none;
+    }
+    #words rect ~ text {
+      animation: none;
+    }
+    #words text {
+      animation: float var(--period) ease-in-out 2 alternate;
+      animation-delay: var(--lag);
+      transition: fill 0.15s;
+    }
+    @keyframes float {
+      from {
+        translate: 0 -1px;
+      }
+      to {
+        translate: 0 1px;
+      }
+    }
+    @keyframes arrive {
+      from {
+        opacity: 0;
+        transform: scale(0.68);
+      }
+      to {
+        opacity: 1;
+        transform: none;
+      }
+    }
+    #words g.fresh {
+      animation: pop 0.52s ease-out both;
+    }
+    #words g.changed {
+      animation: arrive 0.35s ease-out both;
+    }
+    @keyframes pop {
+      0% {
+        transform: scale(0.82);
+        opacity: 0.55;
+      }
+      52% {
+        transform: scale(1.025);
+      }
+      76% {
+        transform: scale(0.985);
+      }
+      100% {
+        transform: none;
+      }
+    }
+    #submit {
+      align-items: center;
+    }
+    #submit svg {
+      width: 24px;
+      height: 24px;
+      transition: translate 0.2s ease;
+    }
+    #submit:hover svg {
+      translate: 2px -2px;
+    }
+    @media (prefers-reduced-motion: reduce) {
+      * {
+        transition: none !important;
+      }
+    }
+    @media (max-width: 360px) {
+      section {
+        padding-inline: 14px;
+      }
+      .line {
+        font-size: 10px;
+      }
+    }
+  </style>
+  <body>
+    <main data-signed-in="{{signedIn}}">
+      <section>
+        <header><span>milk &amp; henny ✳</span><span>SHINY SHOKOTO</span></header>
+        <h1>What gets you <i>moving?</i></h1>
+        <div class="line">
+          <p>Tap to vote or add your own.</p>
+          <button
+            id="all"
+            aria-label="All songs and your picks"
+            aria-expanded="false"
+            aria-controls="list"
+            title="All songs and your picks"
+          >
+            <svg viewBox="0 0 24 24" aria-hidden="true">
+              <path class="list-icon" d="M3 6h1m4 0h13M3 12h1m4 0h13M3 18h1m4 0h13" />
+              <path class="grid-icon" d="M4 4h6v6H4zM14 4h6v6h-6zM4 14h6v6H4zM14 14h6v6h-6z" />
+            </svg>
+          </button>
+          <button id="sound" aria-label="Sound" title="Sound" aria-pressed="false">
+            <svg viewBox="0 0 24 24" aria-hidden="true">
+              <path d="M3 9h4l5-4v14l-5-4H3z" />
+              <path class="muted" d="m16 10 5 5m0-5-5 5" />
+              <path class="audible" d="M16 9q3 3 0 6M19 6q6 6 0 12" />
+            </svg>
+          </button>
+        </div>
+        <div id="scene">
+          <svg viewBox="0 0 420 400" id="art" aria-label="Song request cloud">
+            <defs><path id="path" d="M210 100a69 69 0 1 1-.1 0" /></defs>
+            <g id="ripples"></g>
+            <g id="words"></g>
+            <g transform="translate(58.8 72) scale(.72)">
+              <g id="badge" aria-label="Toggle sound" style="cursor: pointer">
+                <circle cx="210" cy="169" r="84" fill="#3a0610" />
+                <circle cx="210" cy="169" r="62" fill="#fff4da" />
+                <circle cx="210" cy="169" r="57" fill="#c5c121" stroke="#3a0610" stroke-width="2" />
+                <path class="glint" fill="#fff4da" d="M169 139l3 8 8 3-8 3-3 8-3-8-8-3 8-3z" />
+                <path class="glint alt" fill="#fff4da" d="M249 133l3 9 9 3-9 3-3 9-3-9-9-3 9-3z" />
+                <g class="orbit">
+                  <text font-family="Mono" font-size="14" font-weight="800" class="hot">
+                    <textPath href="#path" textLength="432">
+                      SHAKE YOUR BODY ✳ SHINY SHOKOTO ✳
+                    </textPath>
+                  </text>
+                </g>
+                <g transform="translate(210 169) scale(.8) translate(-210 -169)">
+                  <g
+                    id="mark"
+                    fill="#3a0610"
+                    stroke="#3a0610"
+                    stroke-width="2.6"
+                    stroke-linejoin="round"
+                  >
+                    <g id="step-leg">
+                      <g class="leg">
+                        <path d="M181 147L209 148 206 181 180 182Z" />
+                        <path stroke="#fff4da" d="M189 151l-2 24" />
+                        <g class="cuff">
+                          <g class="shoe">
+                            <path d="M177 199h22v16h-39q-4-11 16-11Z" fill="#fff4da" />
+                            <path d="M161 212h38" stroke-width="1.5" />
+                          </g>
+                          <path d="M181 170L206 171 205 203 166 201Z" />
+                          <path d="M187 170l-9 26" stroke="#fff4da" />
+                        </g>
+                      </g>
+                    </g>
+                    <g class="right" transform="translate(420 0) scale(-1 1)">
+                      <g class="leg">
+                        <path d="M181 147L209 148 206 181 180 182Z" />
+                        <path stroke="#fff4da" d="M189 151l-2 24" />
+                        <g class="cuff">
+                          <g class="shoe">
+                            <path d="M177 199h22v16h-39q-4-11 16-11Z" fill="#fff4da" />
+                            <path d="M161 212h38" stroke-width="1.5" />
+                          </g>
+                          <path d="M181 170L206 171 205 203 166 201Z" />
+                          <path d="M187 170l-9 26" stroke="#fff4da" />
+                        </g>
+                      </g>
+                    </g>
+                    <path d="M179 120Q208 126 241 119L239 151 211 160 180 151Z" />
+                    <path
+                      d="M181 129Q209 134 239 128M208 132v16m-12-15q-2 11-14 13m41-13q2 11 14 13"
+                      fill="none"
+                      stroke="#fff4da"
+                    />
+                    <circle cx="209" cy="127" r="2" stroke="none" fill="#fff4da" />
+                  </g>
+                </g>
+              </g>
+            </g>
+          </svg>
+          <div id="list" hidden></div>
+          <div id="detail" hidden role="dialog" aria-labelledby="track">
+            <div class="pressing">
+              <span id="side"></span><span id="votes"></span
+              ><button id="close" aria-label="Close">×</button>
+            </div>
+            <div class="record">
+              <button type="button" class="vinyl" aria-label="Spin the record"></button>
+              <div>
+                <strong id="track"></strong>
+                <p></p>
+              </div>
+            </div>
+            <button class="pick"></button>
+          </div>
+        </div>
+        <form>
+          <div id="matches" hidden></div>
+          <div class="split">
+            <label
+              ><input
+                id="title"
+                enterkeyhint="next"
+                autocapitalize="words"
+                spellcheck="false"
+                placeholder=" "
+                autocomplete="off"
+                maxlength="100"
+                required
+              /><span>Song title</span></label
+            >
+            <label
+              ><input
+                id="artist"
+                enterkeyhint="done"
+                autocapitalize="words"
+                spellcheck="false"
+                placeholder=" "
+                autocomplete="off"
+                maxlength="120"
+                required
+              /><span>Artist</span></label
+            >
+          </div>
+          <div id="reveal">
+            <div>
+              <button disabled id="submit">
+                Add to the cloud
+                <svg viewBox="0 0 24 24" aria-hidden="true">
+                  <path
+                    d="M5 19 19 5M5.5 5H19v13.5"
+                    fill="none"
+                    stroke="currentColor"
+                    stroke-width="2.25"
+                    stroke-linecap="round"
+                    stroke-linejoin="round"
+                  />
+                </svg>
+              </button>
+            </div>
+          </div>
+          <p role="status" id="status">
+            <span id="hint">{{prompt}}Only the organiser sees who asked.</span>
+          </p>
+        </form>
+      </section>
+    </main>
+    <audio id="music" loop preload="none" src="/audio/shiny-shokoto-v1.mp3"></audio>
+    <script type="application/json" id="initial">
+      {{songs}}
+    </script>
+    <script src="/invitation/requests.js?v={{version}}"></script>
+  </body>
+</html>

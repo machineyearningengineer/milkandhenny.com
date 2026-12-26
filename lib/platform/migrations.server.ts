@@ -5357,6 +5357,19 @@ const MIGRATIONS: Migration[] = [
         add constraint invitation_replies_design_check check (design ~ '^[a-z][a-z0-9_-]{0,63}$');
     `,
   },
+  {
+    id: "0127_lineup_requests",
+    sql: `create table lineup_requests(
+ song_id uuid not null references lineup_songs(id) on delete cascade,
+ voter uuid not null references event_people(id) on delete cascade,
+ created_at timestamptz not null default now(),
+ primary key(song_id,voter)
+ );`,
+  },
+  {
+    id: "0128_lineup_requests_by_voter",
+    sql: "create index lineup_requests_by_voter on lineup_requests(voter, song_id);",
+  },
 ];
 
 interface PitchDocumentSchemaRow extends QueryResultRow {

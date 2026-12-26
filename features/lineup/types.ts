@@ -32,6 +32,7 @@ export const SONG_GROUPS = [
   { id: "gqom", label: "Gqom and house" },
   { id: "jersey-club", label: "Jersey club" },
   { id: "singalong", label: "Singalong" },
+  { id: "requests", label: "Guest requests" },
   { id: "added", label: "Added by DJs" },
 ] as const;
 export type SongGroup = (typeof SONG_GROUPS)[number]["id"];
@@ -78,6 +79,8 @@ export type LineupBar = {
 };
 
 export type LineupSong = {
+  requests?: number;
+  requestedBy?: string[];
   id: string;
   title: string;
   artist: string;

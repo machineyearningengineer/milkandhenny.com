@@ -1,7 +1,7 @@
 import { createHash, randomBytes } from "node:crypto";
 import type { PoolClient } from "pg";
 
-import { transaction } from "@/lib/platform/postgres.server";
+import { query, transaction } from "@/lib/platform/postgres.server";
 import {
   BAR_KINDS,
   LINEUP_BOARD,
@@ -74,13 +74,12 @@ type BarRow = {
 };
 
 /**
- * Every write takes the board's row lock first. Claims, moves and running orders each touch
- * several rows, and one night's edits are few, so taking turns is simpler than reasoning about
- * which of them can overlap.
+ * Votes for existing songs can share the board lock. Edits, new songs and
+ * removals need exclusivity because they can change the board or delete songs.
  */
-async function lockBoard(client: PoolClient): Promise<{ locked: boolean }> {
+async function lockBoard(client: PoolClient, shared = false): Promise<{ locked: boolean }> {
   const { rows } = await client.query<{ locked: boolean }>(
-    "select locked from lineup_boards where slug = $1 for update",
+    `select locked from lineup_boards where slug = $1 for ${shared ? "share" : "update"}`,
     [LINEUP_BOARD],
   );
   if (!rows[0]) throw new LineupError("The line-up is not available right now.");
@@ -101,10 +100,28 @@ async function readBoard(client: PoolClient, viewer: LineupViewer): Promise<Line
     "select * from lineup_bars where board_slug = $1 order by starts_at, ends_at, id",
     [LINEUP_BOARD],
   );
-  const songs = await client.query<SongRow>(
-    "select * from lineup_songs where board_slug = $1 order by list_order",
+  const songs = await client.query<SongRow & { requests: number }>(
+    "select s.*, (select count(*)::int from lineup_requests where song_id=s.id) as requests from lineup_songs s where board_slug = $1 order by list_order",
     [LINEUP_BOARD],
   );
+  const requestedBy = new Map<string, string[]>();
+  if (viewer.owner) {
+    const { rows } = await client.query<{ song_id: string; guest: string }>(
+      `select r.song_id,
+   coalesce(q.name,t.holder_name,p.canonical_name,i.email_address,'Guest') as guest
+   from lineup_requests r join lineup_songs s on s.id=r.song_id join event_people p on p.id=r.voter
+   left join lateral(select email_address from event_person_identifiers where person_id=p.id and kind='email' and verified_at is not null and historical_until is null order by verified_at desc limit 1)i on true
+   left join invitation_requests q on q.event_slug=s.board_slug and q.email=lower(i.email_address)
+   left join lateral(select holder_name from tickets where event_slug=s.board_slug and lower(email)=lower(i.email_address) and status='valid' limit 1)t on true
+   where s.board_slug=$1 order by r.created_at`,
+      [LINEUP_BOARD],
+    );
+    for (const { song_id, guest } of rows) {
+      const people = requestedBy.get(song_id) ?? [];
+      people.push(guest);
+      requestedBy.set(song_id, people);
+    }
+  }
   const picks = await client.query<{ slot_id: string; song_id: string }>(
     `select pick.slot_id, pick.song_id from lineup_picks as pick
        join lineup_slots as slot on slot.id = pick.slot_id
@@ -142,6 +159,8 @@ async function readBoard(client: PoolClient, viewer: LineupViewer): Promise<Line
       artist: song.artist,
       link: song.link,
       group: song.song_group,
+      requests: song.requests,
+      ...(viewer.owner ? { requestedBy: requestedBy.get(song.id) ?? [] } : {}),
       favourite: song.favourite,
       mustPlay: song.must_play,
       inMix: song.in_mix,
@@ -522,7 +541,7 @@ async function applyAction(client: PoolClient, viewer: LineupViewer, action: Lin
       if (rowCount && song.added_by_dj && !viewer.owner) {
         await client.query(
           `delete from lineup_songs where id = $1
-              and not exists (select 1 from lineup_picks where song_id = $1)`,
+              and not exists (select 1 from lineup_picks where song_id = $1) and not exists(select 1 from lineup_requests where song_id=$1)`,
           [song.id],
         );
       }
@@ -621,12 +640,14 @@ async function applyAction(client: PoolClient, viewer: LineupViewer, action: Lin
 }
 
 export async function editLineup(viewer: LineupViewer, action: LineupAction): Promise<LineupBoard> {
-  return transaction(async (client) => {
+  const updated = await transaction(async (client) => {
     const board = await lockBoard(client);
     if (board.locked && !viewer.owner) throw new LineupError(LOCKED);
     await applyAction(client, viewer, action);
     return readBoard(client, viewer);
   });
+  snapshot = undefined;
+  return updated;
 }
 
 /** Gives an open slot to the first person to ask. The key is returned once and never stored. */
@@ -682,4 +703,88 @@ export async function issueLineupLink(
     );
     return { board: await readBoard(client, viewer), token };
   });
+}
+
+// Share only public counts and credits. One in-flight query serves a burst of
+// readers on this process. Other replicas catch up within one second.
+type Track = { id: string; t: string; a: string; n: number };
+let snapshot: { expires: number; rows: Promise<Track[]> } | undefined;
+function totals() {
+  if (snapshot && snapshot.expires > Date.now()) return snapshot.rows;
+  const rows = query<Track>(
+    `
+    select s.id, s.title as t, s.artist as a, count(r.voter)::int as n
+    from lineup_songs s left join lineup_requests r on r.song_id=s.id
+    where s.board_slug=$1 group by s.id order by n desc, s.list_order
+  `,
+    [LINEUP_BOARD],
+  );
+  snapshot = { expires: Date.now() + 1000, rows };
+  rows.catch(() => {
+    if (snapshot?.rows === rows) snapshot = undefined;
+  });
+  return rows;
+}
+
+export async function songCloud(voter: string | null) {
+  const [songs, picks] = await Promise.all([
+    totals(),
+    voter
+      ? query<{ song_id: string }>("select song_id from lineup_requests where voter=$1", [voter])
+      : [],
+  ]);
+  const mine = new Set(picks.map((p) => p.song_id));
+  return songs.map((song) => ({ ...song, mine: mine.has(song.id) }));
+}
+
+export async function requestSong(voter: string, body: Record<string, unknown>) {
+  const id = await transaction(async (client) => {
+    const board = await lockBoard(client, body.id !== undefined && body.remove !== true);
+    if (board.locked) throw new LineupError("Requests are closed. You can still browse the songs.");
+    let song: SongRow | undefined;
+    if (body.id !== undefined) song = await findSong(client, body.id);
+    else {
+      const title = text(body.title, LINEUP_LIMITS.title, "a song title"),
+        artist = text(body.artist, LINEUP_LIMITS.artist, "an artist");
+      if (/https?:|www\.|@/i.test(title + " " + artist))
+        throw new LineupError("Just a song title and artist, no links or handles.");
+      song = await findSameSong(client, title, artist);
+      if (!song) {
+        const { rows } = await client.query<{ total: number }>(
+          "select count(*)::int as total from lineup_requests r join lineup_songs s on s.id=r.song_id where voter=$1 and s.song_group='requests'",
+          [voter],
+        );
+        if (rows[0].total >= 10)
+          throw new LineupError("You’ve added ten tracks. Vote for songs already here.");
+        song = await insertSong(client, {
+          title,
+          artist,
+          link: null,
+          group: "requests",
+          favourite: false,
+          mustPlay: false,
+          inMix: false,
+          addedByDj: false,
+        });
+      }
+    }
+    if (body.remove === true && body.id) {
+      await client.query("delete from lineup_requests where song_id=$1 and voter=$2", [
+        song.id,
+        voter,
+      ]);
+      await client.query(
+        `delete from lineup_songs where id=$1 and song_group='requests' and not favourite and not must_play and not in_mix
+ and not exists(select 1 from lineup_requests where song_id=$1) and not exists(select 1 from lineup_picks where song_id=$1)`,
+        [song.id],
+      );
+    } else
+      await client.query(
+        "insert into lineup_requests(song_id,voter) values($1,$2) on conflict do nothing",
+        [song.id, voter],
+      );
+    return song.id;
+  });
+  snapshot = undefined;
+  return { id, songs: await songCloud(voter) };
 }

@@ -1,5 +1,6 @@
+import { SONG_RETURN } from "./types";
 import { accountRsvps } from "@/features/invitation/active.server";
-import { managedEvent } from "@/features/invitation/types";
+import { managedEvent, INVITATION_EVENT_SLUG } from "@/features/invitation/types";
 import {
   createHash,
   createHmac,
@@ -139,6 +140,7 @@ async function reserveRateLimit(key: string, maximum: number): Promise<boolean> 
 
 function accessEmail(input: {
   manage: boolean;
+  song: boolean;
   design?: InvitationDesign;
   adding: boolean;
   email: string;
@@ -152,9 +154,11 @@ function accessEmail(input: {
   });
   const intro = input.adding
     ? "Only continue if you asked to add this address to your Milk & Henny account. It will be able to sign in to that account."
-    : input.manage
-      ? "Use this private link to manage your RSVP."
-      : "Use this private, one-time link to see and manage your tickets on this device.";
+    : input.song
+      ? "Use this private link to return to the song cloud and confirm your request."
+      : input.manage
+        ? "Use this private link to manage your RSVP."
+        : "Use this private, one-time link to see and manage your tickets on this device.";
   const text = [
     "Your milk & henny sign-in",
     intro,
@@ -257,10 +261,12 @@ export async function requestAttendeeAccess(input: {
   });
 
   const event = managedEvent(input.returnTo);
-  const designs = await invitationDesigns(event?.slug, [email]);
+  const song = purpose === "sign-in" && input.returnTo === SONG_RETURN;
+  const designs = await invitationDesigns(song ? INVITATION_EVENT_SLUG : event?.slug, [email]);
   const rendered = accessEmail({
     design: designs.get(email),
     manage: !!event,
+    song,
     adding: purpose === "add-email",
     email,
     origin: input.origin,
@@ -275,9 +281,11 @@ export async function requestAttendeeAccess(input: {
       subject:
         purpose === "add-email"
           ? "Confirm your additional Milk & Henny sign-in address"
-          : event
-            ? "Manage your RSVP"
-            : "Your milk & henny sign-in",
+          : song
+            ? "Confirm your Shiny Shokoto song request"
+            : event
+              ? "Manage your RSVP"
+              : "Your milk & henny sign-in",
       text: rendered.text,
       html: rendered.html,
     },
