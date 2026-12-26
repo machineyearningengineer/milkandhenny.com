@@ -24,6 +24,11 @@ That gives us three clear levels:
    local game round. The mode gets one history entry so browser Back returns
    to the setup screen before it leaves the tool.
 
+A way back is written `← place` at the top left, naming where it goes. Inside a
+step it takes the logo's place, so there is one thing up there to press. The two
+hanging cords, light and account, belong to the pages people browse. Tickets have
+neither, account and sign-in keep only the light, and games have their own menu.
+
 The brand link remains a quiet way home. It is not combined with a second
 `← home` control beside the logo when a breadcrumb or contextual back link
 already explains the route.

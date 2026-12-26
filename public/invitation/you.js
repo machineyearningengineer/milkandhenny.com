@@ -16,6 +16,9 @@
     const now = stages.querySelector(":scope > section:not([hidden])");
     const home = next.id === "home";
     back.hidden = home;
+    back.previousElementSibling.hidden = !home; // it takes the logo's place
+    // Opened from its own address there is nothing behind it but their page.
+    back.textContent = `← ${(history.state?.depth && next.dataset.back) || "my RSVP"}`;
     document.body.classList.toggle("inside", !home);
     if (next !== now) {
       now.hidden = true;

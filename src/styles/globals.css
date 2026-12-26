@@ -4792,6 +4792,14 @@
   .account-pull {
     right: 76px;
   }
+  /* A phone has no room beside the title, so this one stops above it. */
+  .account-pull .lamp-cord {
+    max-height: 18px;
+    transition: max-height 0.6s cubic-bezier(0.22, 1.15, 0.36, 1);
+  }
+  .account-pull[data-pulled] .lamp-cord {
+    max-height: 34px;
+  }
   .account-pull--photo {
     right: 128px;
   }

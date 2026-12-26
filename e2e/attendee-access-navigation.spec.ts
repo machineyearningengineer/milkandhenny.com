@@ -62,6 +62,8 @@ test("an emailed access link requires deliberate confirmation before redemption"
     page.on("request", (request) => {
       if (request.url().includes("/_serverFn/")) calls.push(request.url());
     });
+    // The cords are for browsing: the way out of here is the logo.
+    await expect(page.getByRole("link", { name: "account", exact: true })).toHaveCount(0);
     await page.getByRole("link", { name: "Name and email" }).click();
     await expect(page.getByRole("heading", { name: "Name and email" })).toBeFocused();
     await page.goBack();
@@ -69,9 +71,9 @@ test("an emailed access link requires deliberate confirmation before redemption"
     await page.getByRole("link", { name: "Signing in" }).click();
     await page.getByRole("button", { name: "set up authenticator app" }).click();
     await expect(page.getByRole("heading", { name: "Authenticator app" })).toBeVisible();
-    await page.getByRole("button", { name: "Back" }).click();
+    await page.getByRole("button", { name: "← signing in" }).click();
     await expect(page.getByRole("heading", { name: "Signing in" })).toBeVisible();
-    await page.getByRole("button", { name: "Back" }).click();
+    await page.getByRole("button", { name: "← account" }).click();
     await expect(page.getByRole("heading", { name: "Your account" })).toBeVisible();
     expect(calls).toEqual([]);
     // Opened straight from its address, Back goes to the account and not out of it.
@@ -80,7 +82,7 @@ test("an emailed access link requires deliberate confirmation before redemption"
     await page.getByLabel("Your name").fill("Ada Bright");
     await page.getByRole("button", { name: "save" }).click();
     await expect(page.getByText("Saved.")).toBeVisible();
-    await page.getByRole("button", { name: "Back" }).click();
+    await page.getByRole("button", { name: "← account" }).click();
     await expect(page.getByRole("heading", { name: "Hi, Ada." })).toBeVisible();
     await page.getByRole("button", { name: "Sign out" }).click();
     await expect(page.getByRole("heading", { name: "sign in" })).toBeVisible();

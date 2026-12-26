@@ -259,7 +259,7 @@ test("a returning guest verifies their inbox and edits an existing RSVP", async 
   await page.goto("/shiny-shokoto?manage=1&edit=1");
   await expect(page.getByLabel("Full name")).toHaveValue("Alex Guest");
   await page.getByRole("link", { name: "I can't make it" }).click();
-  await page.getByRole("link", { name: "Back" }).click();
+  await page.getByRole("link", { name: "← my details" }).click();
   await expect(page.getByLabel("Full name")).toBeVisible();
   await page.getByRole("link", { name: "I can't make it" }).click();
   await page.getByRole("button", { name: "Take me off the list" }).click();
@@ -316,7 +316,7 @@ test("a signed-in guest opens their ticket and adds a +1 without leaving their p
   // It's all here: nothing sends them off to a second ticket.
   await expect(page.getByRole("link", { name: "Calendar: Save the date" })).toBeVisible();
   await expect(page.locator('a[href^="/ticket/"]')).toHaveCount(0);
-  await page.getByRole("link", { name: "Back" }).click();
+  await page.getByRole("link", { name: "← my RSVP" }).click();
   await page.getByRole("link", { name: "Your +1: Add them" }).click();
   await page.getByLabel("Their name").fill("Kemi Stone");
   await page.getByLabel("Their email").fill("not an email");

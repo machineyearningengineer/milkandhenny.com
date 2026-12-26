@@ -13,8 +13,8 @@ import { MAX_RELATION, type InvitationSignature } from "./types";
  * over the page, and is only ever sent to somebody signed in. `you.js` moves between them.
  */
 
-const stage = (id: string, title: string, inside: string) =>
-  `<section id="${id}" hidden><h1 tabindex="-1">${escapeHtml(title)}</h1>${inside}</section>`;
+const stage = (id: string, title: string, inside: string, back = "") =>
+  `<section id="${id}"${back && ` data-back="${escapeHtml(back)}"`} hidden><h1 tabindex="-1">${escapeHtml(title)}</h1>${inside}</section>`;
 
 /** A row under the button. The whole row is the link; without one it only says how something stands. */
 export function line(label: string, action: string, href?: string): string {
@@ -112,6 +112,7 @@ export function detailsStages(mine: Details, emails: string[]): string {
       "Can't make it?",
       `<p>${mine.ticket ? "Your ticket stops working and somebody else gets your spot." : "You lose your place in the queue."} You can't undo this.</p>
       <form data-send="withdraw" ${who}>${SAID}<button class="main stop">${mine.ticket ? "Give up my spot" : "Take me off the list"}</button></form>`,
+      "my details",
     )
   );
 }
