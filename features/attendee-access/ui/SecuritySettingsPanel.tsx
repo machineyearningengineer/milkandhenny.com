@@ -1,7 +1,6 @@
-import { Disclosure, DisclosureSummary } from "@/components/Disclosure";
-import { type FormEvent, useState } from "react";
+import { type FormEvent, useEffect, useState } from "react";
 import { useNavigate, useRouter } from "@tanstack/react-router";
-import { useQueryClient, useSuspenseQuery } from "@tanstack/react-query";
+import { useQueryClient } from "@tanstack/react-query";
 
 import { useActionDialog } from "@/hooks/useActionDialog";
 import { copyText } from "@/lib/client/share";
@@ -43,12 +42,27 @@ type Enrollment = {
   qrDataUrl: string;
 };
 
-export function SecuritySettingsPanel() {
+/** Three steps of the account page that share what they are in the middle of: the list, one passkey, and the app. */
+export function SecuritySettingsPanel({
+  step,
+  passkeys,
+  totp,
+  passkey: chosen,
+  onOpen,
+  onEdit,
+  onBack,
+}: {
+  step: "signing-in" | "passkey" | "authenticator";
+  passkeys: Passkey[];
+  totp: Totp;
+  passkey?: Passkey;
+  onOpen: (step: "authenticator") => void;
+  onEdit: (passkeyId: string) => void;
+  onBack: () => void;
+}) {
   const navigate = useNavigate();
   const router = useRouter();
   const queryClient = useQueryClient();
-  const { data: accountView } = useSuspenseQuery(myAccountQuery);
-  const { passkeys, totp } = accountView.security;
   const { confirm, dialog } = useActionDialog();
   const [enrollment, setEnrollment] = useState<Enrollment | null>(null);
   const [totpCode, setTotpCode] = useState("");
@@ -56,6 +70,11 @@ export function SecuritySettingsPanel() {
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState("");
   const [tested, setTested] = useState<{ id: string; words: string } | null>(null);
+  // What was said about one step means nothing on the next.
+  useEffect(() => {
+    setMessage("");
+    setTested(null);
+  }, [step]);
 
   function setPasskeys(update: (current: Passkey[]) => Passkey[]) {
     queryClient.setQueryData(myAccountQuery.queryKey, (current) =>
@@ -292,74 +311,108 @@ export function SecuritySettingsPanel() {
   }
 
   return (
-    <Disclosure className="mt-10 border-t theme-border pt-2">
-      <DisclosureSummary className="min-h-11 cursor-pointer py-3 font-mono text-xs underline">
-        sign-in security
-      </DisclosureSummary>
-      <div className="py-3">
-        <section aria-labelledby="passkeys-heading">
-          <h2 id="passkeys-heading" className="font-serif text-2xl">
-            Passkeys
+    <div key={step} className="account-step mt-6">
+      {recoveryCodes.length ? (
+        <section className="mb-8 border theme-border-strong p-5" aria-labelledby="recovery-heading">
+          <h2 id="recovery-heading" className="font-serif text-2xl">
+            Save these recovery codes
           </h2>
-          <p className="mt-2 max-w-lg font-mono text-micro leading-relaxed theme-muted">
-            Sign in with your face, your fingerprint or your screen lock. None of it reaches this
+          <p className="mt-2 font-mono text-micro leading-relaxed theme-muted">
+            Each code works once. They will not be shown again.
+          </p>
+          <ul className="mt-4 grid grid-cols-2 gap-2 font-mono text-xs">
+            {recoveryCodes.map((code) => (
+              <li key={code}>{code}</li>
+            ))}
+          </ul>
+          <button
+            type="button"
+            onClick={() => void copyRecoveryCodes()}
+            className="mh-action mh-action--primary mt-5"
+          >
+            copy recovery codes
+          </button>
+        </section>
+      ) : null}
+      {step === "signing-in" ? (
+        <>
+          <p className="font-mono text-xs theme-muted">
+            A passkey is your face, your fingerprint or your screen lock. None of it reaches this
             site.
           </p>
-          {passkeys.length ? (
-            <ul className="mt-4 divide-y border-y theme-border">
-              {passkeys.map((passkey) => (
-                <PasskeyRow
-                  key={passkey.id}
-                  passkey={passkey}
-                  busy={busy}
-                  tested={tested?.id === passkey.id ? tested.words : ""}
-                  onTest={() => void tryPasskey(passkey)}
-                  onRename={renamePasskey}
-                  onRemove={() => void removePasskey(passkey)}
-                />
-              ))}
-            </ul>
-          ) : (
-            <p className="mt-4 font-mono text-xs theme-muted">No passkeys saved yet.</p>
-          )}
+          <ul className="mt-6 divide-y theme-divide border-y theme-border">
+            {passkeys.map((passkey) => (
+              <PasskeyRow
+                key={passkey.id}
+                passkey={passkey}
+                busy={busy}
+                tested={tested?.id === passkey.id ? tested.words : ""}
+                onTest={() => void tryPasskey(passkey)}
+                onEdit={() => onEdit(passkey.id)}
+              />
+            ))}
+            <li className="flex min-h-16 items-center justify-between gap-4 py-3">
+              <span>
+                <span className="block font-mono text-sm">Authenticator app</span>
+                <span className="mt-1 block font-mono text-micro theme-muted">
+                  {totp.enabled ? "on" : "a code as well, when you use email"}
+                </span>
+              </span>
+              <button
+                type="button"
+                onClick={() => onOpen("authenticator")}
+                aria-label={totp.enabled ? "edit authenticator app" : "set up authenticator app"}
+                className="mh-action mh-action--quiet shrink-0 whitespace-nowrap"
+              >
+                {totp.enabled ? "edit" : "set up"}
+              </button>
+            </li>
+          </ul>
           <button
             type="button"
             disabled={busy}
             onClick={() => void addPasskey()}
-            className="mh-action mh-action--secondary mt-5"
+            className="mh-action mh-action--primary mt-6 w-full"
           >
             add a passkey
           </button>
-        </section>
-
-        <section className="mt-9 border-t theme-border pt-7" aria-labelledby="totp-heading">
-          <h2 id="totp-heading" className="font-serif text-2xl">
-            Authenticator app
-          </h2>
-          <p className="mt-2 max-w-lg font-mono text-micro leading-relaxed theme-muted">
-            Optional six-digit TOTP codes work with Bitwarden and standard authenticator apps. They
-            protect email sign-in, but passkeys remain safer because TOTP codes can be phished.
+        </>
+      ) : step === "passkey" && chosen ? (
+        <PasskeyForm
+          key={chosen.id}
+          passkey={chosen}
+          busy={busy}
+          onRename={async (label) => {
+            if (label === chosen.label || (await renamePasskey(chosen.id, label))) onBack();
+          }}
+          onRemove={() => void removePasskey(chosen)}
+        />
+      ) : (
+        <>
+          <p className="font-mono text-xs theme-muted">
+            A six-digit code from an app like Bitwarden, asked for after an email sign-in. A passkey
+            is safer and quicker.
           </p>
           {totp.enabled ? (
-            <div className="mt-4 border-y theme-border py-4">
-              <p className="font-mono text-xs">
-                enabled · {totp.recoveryCodesRemaining} unused recovery codes
+            <div className="mt-6">
+              <p className="font-mono text-sm">
+                It's on. {totp.recoveryCodesRemaining} recovery codes left.
               </p>
               <button
                 type="button"
                 disabled={busy}
                 onClick={() => void replaceRecoveryCodes()}
-                className="mh-action mh-action--secondary mr-3 mt-4"
+                className="mh-action mh-action--secondary mt-6 w-full"
               >
-                replace recovery codes
+                get new recovery codes
               </button>
               <button
                 type="button"
                 disabled={busy}
                 onClick={() => void disableAuthenticator()}
-                className="mh-action mh-action--danger mt-4"
+                className="mh-action mh-action--danger mt-3 w-full"
               >
-                disable authenticator app
+                turn it off
               </button>
             </div>
           ) : enrollment ? (
@@ -402,7 +455,7 @@ export function SecuritySettingsPanel() {
                 <button
                   type="submit"
                   disabled={busy || totpCode.length !== 6}
-                  className="mh-action disabled:opacity-45"
+                  className="mh-action mh-action--primary disabled:opacity-45"
                 >
                   verify and enable
                 </button>
@@ -425,113 +478,37 @@ export function SecuritySettingsPanel() {
               type="button"
               disabled={busy}
               onClick={() => void beginTotp()}
-              className="mh-action mh-action--secondary mt-4"
+              className="mh-action mh-action--primary mt-6 w-full"
             >
-              set up authenticator app
+              set it up
             </button>
           )}
-        </section>
-
-        {recoveryCodes.length ? (
-          <section className="mt-7 border-y theme-border py-5" aria-labelledby="recovery-heading">
-            <h2 id="recovery-heading" className="font-serif text-2xl">
-              Save these recovery codes
-            </h2>
-            <p className="mt-2 font-mono text-micro leading-relaxed theme-muted">
-              Each code works once. They will not be shown again.
-            </p>
-            <ul className="mt-4 grid grid-cols-2 gap-2 font-mono text-xs">
-              {recoveryCodes.map((code) => (
-                <li key={code}>{code}</li>
-              ))}
-            </ul>
-            <button
-              type="button"
-              onClick={() => void copyRecoveryCodes()}
-              className="mh-action mh-action--primary mt-5"
-            >
-              copy recovery codes
-            </button>
-          </section>
-        ) : null}
-
-        {message ? (
-          <p role="status" aria-live="polite" className="mt-5 font-mono text-xs theme-muted">
-            {message}
-          </p>
-        ) : null}
-        {dialog}
-      </div>
-    </Disclosure>
+        </>
+      )}
+      {message ? (
+        <p role="status" aria-live="polite" className="mt-5 font-mono text-xs">
+          {message}
+        </p>
+      ) : null}
+      {dialog}
+    </div>
   );
 }
 
-/** One line until they ask to change it, so several passkeys read as a list and not as several forms. */
+/** One line each, so several passkeys read as a list. Changing one is its own step. */
 function PasskeyRow({
   passkey,
   busy,
   tested,
   onTest,
-  onRename,
-  onRemove,
+  onEdit,
 }: {
   passkey: Passkey;
   busy: boolean;
   tested: string;
   onTest: () => void;
-  onRename: (id: string, label: string) => Promise<boolean>;
-  onRemove: () => void;
+  onEdit: () => void;
 }) {
-  const [label, setLabel] = useState(passkey.label);
-  const [editing, setEditing] = useState(false);
-  if (editing)
-    return (
-      <li className="py-4">
-        <form
-          onSubmit={async (event) => {
-            event.preventDefault();
-            if (label === passkey.label || (await onRename(passkey.id, label))) setEditing(false);
-          }}
-        >
-          <label className="block font-mono text-micro theme-muted">
-            passkey name
-            <input
-              value={label}
-              onChange={(event) => setLabel(event.target.value)}
-              minLength={1}
-              maxLength={80}
-              required
-              autoFocus
-              className="mt-2 min-h-11 w-full border theme-border bg-background px-3 font-mono text-base text-foreground sm:text-sm"
-            />
-          </label>
-          <div className="mt-3 flex items-center gap-3">
-            <button type="submit" disabled={busy} className="mh-action mh-action--primary">
-              save
-            </button>
-            <button
-              type="button"
-              disabled={busy}
-              onClick={() => {
-                setLabel(passkey.label);
-                setEditing(false);
-              }}
-              className="mh-action mh-action--quiet"
-            >
-              back
-            </button>
-            <button
-              type="button"
-              disabled={busy}
-              onClick={onRemove}
-              className="mh-action mh-action--danger ml-auto"
-            >
-              remove
-            </button>
-          </div>
-        </form>
-      </li>
-    );
   return (
     <li className="py-3">
       <div className="flex items-center gap-4">
@@ -555,7 +532,7 @@ function PasskeyRow({
         <button
           type="button"
           disabled={busy}
-          onClick={() => setEditing(true)}
+          onClick={onEdit}
           aria-label={`edit ${passkey.label}`}
           className="mh-action mh-action--quiet"
         >
@@ -566,5 +543,50 @@ function PasskeyRow({
         {tested}
       </p>
     </li>
+  );
+}
+
+function PasskeyForm({
+  passkey,
+  busy,
+  onRename,
+  onRemove,
+}: {
+  passkey: Passkey;
+  busy: boolean;
+  onRename: (label: string) => Promise<void>;
+  onRemove: () => void;
+}) {
+  const [label, setLabel] = useState(passkey.label);
+  return (
+    <form
+      onSubmit={(event) => {
+        event.preventDefault();
+        void onRename(label);
+      }}
+    >
+      <label className="block font-mono text-xs">
+        Name
+        <input
+          value={label}
+          onChange={(event) => setLabel(event.target.value)}
+          minLength={1}
+          maxLength={80}
+          required
+          className="mt-2 min-h-12 w-full border theme-border-strong bg-background px-3 font-mono text-base"
+        />
+      </label>
+      <button type="submit" disabled={busy} className="mh-action mh-action--primary mt-4 w-full">
+        save
+      </button>
+      <button
+        type="button"
+        disabled={busy}
+        onClick={onRemove}
+        className="mh-action mh-action--danger mt-3 w-full"
+      >
+        remove
+      </button>
+    </form>
   );
 }

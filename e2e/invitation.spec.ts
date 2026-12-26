@@ -253,8 +253,8 @@ test("a returning guest verifies their inbox and edits an existing RSVP", async 
   await expect(page.getByText("Saved.")).toBeVisible();
   await expect(page.locator("body")).toHaveAttribute("data-same", "page");
   await page.goto("/my");
-  await expect(page.getByText("Awaiting approval", { exact: true })).toBeVisible();
-  await page.getByRole("link", { name: "Manage my RSVP for Shiny Shokoto" }).click();
+  await expect(page.getByText("Waiting for a yes.")).toBeVisible();
+  await page.getByRole("link", { name: "Open my RSVP for Shiny Shokoto" }).click();
   // The older address for the same thing.
   await page.goto("/shiny-shokoto?manage=1&edit=1");
   await expect(page.getByLabel("Full name")).toHaveValue("Alex Guest");
@@ -394,11 +394,14 @@ test("a code signs somebody in on its last character, and a passkey replaces it 
   // The account page can prove it works, and the email about it can take it away.
   await page.goto(new URL("/my", access).href);
   await waitForAppHydration(page);
-  await page.getByText("sign-in security").click();
+  await page.getByRole("link", { name: "Signing in" }).click();
   await page.getByRole("button", { name: /^test / }).click();
   await expect(page.getByText("It works. You can sign in with this one.")).toBeVisible();
   await page.getByRole("button", { name: /^edit / }).click();
-  await page.getByLabel("passkey name").fill("My phone");
+  // A refresh stays where they were.
+  await page.reload();
+  await waitForAppHydration(page);
+  await page.getByLabel("Name").fill("My phone");
   await page.getByRole("button", { name: "save" }).click();
   await expect(page.getByRole("button", { name: "test My phone" })).toBeVisible();
 
