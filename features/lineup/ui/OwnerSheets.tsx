@@ -94,6 +94,9 @@ export function SlotSheet({
   const lastEnd = Math.max(22 * 60, ...board.slots.map((other) => other.endsAt));
   const [start, setStart] = useState(toTimeInput(slot?.startsAt ?? lastEnd));
   const [end, setEnd] = useState(toTimeInput(slot?.endsAt ?? lastEnd + 30));
+  const [initial] = useState(() =>
+    slot ? { djName: slot.djName, vibe: slot.vibe, sound: slot.sound } : undefined,
+  );
   const [vibe, setVibe] = useState(slot?.vibe ?? "");
   const [sound, setSound] = useState(slot?.sound ?? "");
   const [djName, setDjName] = useState(slot?.djName ?? "");
@@ -120,6 +123,7 @@ export function SlotSheet({
           void run(
             {
               type: "save-slot",
+              initial,
               slotId: slot?.id ?? null,
               slot: {
                 startsAt: startsAt ?? 0,
@@ -141,7 +145,7 @@ export function SlotSheet({
             This overlaps {clash.vibe}, {formatRange(clash.startsAt, clash.endsAt)}.
           </p>
         )}
-        <SheetField label="Vibe">
+        <SheetField label="Set title">
           <input
             required
             value={vibe}
@@ -149,7 +153,7 @@ export function SlotSheet({
             onChange={(event) => setVibe(event.target.value)}
           />
         </SheetField>
-        <SheetField label="Note, if it needs one">
+        <SheetField label="Time slot note (optional)">
           <input
             value={sound}
             maxLength={LINEUP_LIMITS.sound}
@@ -200,7 +204,18 @@ export function SlotSheet({
                       })),
                   ]}
                   onValueChange={(toSlotId) =>
-                    void run({ type: "move-claim", fromSlotId: slot.id, toSlotId }, "Moved.")
+                    void run(
+                      {
+                        type: "move-claim",
+                        fromSlotId: slot.id,
+                        toSlotId,
+                        expectedNames: [
+                          slot.djName,
+                          board.slots.find((other) => other.id === toSlotId)?.djName ?? null,
+                        ],
+                      },
+                      "Moved.",
+                    )
                   }
                 />
               </SheetField>

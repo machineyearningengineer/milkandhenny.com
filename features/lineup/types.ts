@@ -126,7 +126,16 @@ export type OwnerSongInput = SongInput & {
   inMix: boolean;
 };
 
+export type SlotEdit = {
+  type: "edit-detail";
+  slotId: string;
+  field: "djName" | "vibe" | "sound";
+  before: string;
+  value: string;
+};
+
 export type LineupAction =
+  | SlotEdit
   /** `fromSlotId` moves the song out of that slot. Without it the song is added. */
   | {
       type: "place-song";
@@ -141,9 +150,19 @@ export type LineupAction =
   | { type: "save-set"; slotId: string; djName: string; vibe: string }
   | { type: "release-slot"; slotId: string }
   // Owner only from here.
-  | { type: "save-slot"; slotId: string | null; slot: SlotInput }
+  | {
+      type: "save-slot";
+      initial?: Pick<LineupSlot, "djName" | "vibe" | "sound">;
+      slotId: string | null;
+      slot: SlotInput;
+    }
   | { type: "delete-slot"; slotId: string }
-  | { type: "move-claim"; fromSlotId: string; toSlotId: string }
+  | {
+      type: "move-claim";
+      fromSlotId: string;
+      toSlotId: string;
+      expectedNames?: [string | null, string | null];
+    }
   | { type: "save-bar"; barId: string | null; bar: BarInput }
   | { type: "delete-bar"; barId: string }
   | {

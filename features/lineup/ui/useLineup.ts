@@ -13,6 +13,7 @@ import {
   LINEUP_EDIT_FRAGMENT,
   LINEUP_SHORT_PATH,
   withSongPlaced,
+  type SlotEdit,
   type LineupAction,
   type LineupBoard,
 } from "../types";
@@ -21,7 +22,7 @@ const REFRESH_MS = 10_000;
 const NOTICE_MS = 6_000;
 const OFFLINE = "That didn’t save. Check your connection and try again.";
 
-export type Notice = { tone: "good" | "bad"; text: string };
+export type Notice = { tone: "good" | "bad"; text: string; undo?: SlotEdit };
 type Reply = { ok: boolean; board: LineupBoard | null; message?: string };
 
 const editLink = (token: string) =>
@@ -96,7 +97,18 @@ export function useLineup(paused: boolean) {
             : undefined;
       const reply = await send(() => editLineupFn({ data: { action } }), preview);
       // Wait for the last change in a quick run, so “added” means everything is saved.
-      if (reply?.ok && done && pending.current === 0) setNotice({ tone: "good", text: done });
+      if (reply?.ok && done && pending.current === 0) {
+        const currentSlot = reply.board?.slots.find(
+          (slot) => action.type === "edit-detail" && slot.id === action.slotId,
+        );
+        const undo =
+          action.type === "edit-detail" &&
+          currentSlot &&
+          (action.field !== "djName" || action.before)
+            ? { ...action, before: currentSlot[action.field] ?? "", value: action.before }
+            : undefined;
+        setNotice({ tone: "good", text: done, undo });
+      }
       return reply?.ok === true;
     },
     [queryClient, send],

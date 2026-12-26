@@ -29,6 +29,7 @@ export function LineupTimeline({
   mayDropOn,
   isOpen,
   renderSet,
+  renderDetails,
   renderActions,
 }: {
   board: LineupBoard;
@@ -37,6 +38,7 @@ export function LineupTimeline({
   /** Whether a slot shows its songs. On a wide screen a closed slot is a narrow column. */
   isOpen: (slot: LineupSlot) => boolean;
   renderSet: (slot: LineupSlot) => ReactNode;
+  renderDetails: (slot: LineupSlot) => ReactNode;
   renderActions: (slot: LineupSlot) => ReactNode;
 }) {
   const rows = useMemo(() => buildTimeline(board.slots, board.bars), [board.slots, board.bars]);
@@ -62,7 +64,7 @@ export function LineupTimeline({
             key={row.key}
             row={row}
             lanes={lanes}
-            mine={row.slot !== null && row.slot.id === board.viewer.slotId}
+            details={row.slot && renderDetails(row.slot)}
             open={row.slot !== null && isOpen(row.slot)}
             dropActive={row.slot !== null && row.slot.id === dropSlotId}
             droppable={row.slot !== null && mayDropOn(row.slot.id)}
@@ -78,7 +80,7 @@ export function LineupTimeline({
 function TimelineItem({
   row,
   lanes,
-  mine,
+  details,
   open,
   dropActive,
   droppable,
@@ -87,7 +89,7 @@ function TimelineItem({
 }: {
   row: TimelineRow;
   lanes: readonly { id: string }[];
-  mine: boolean;
+  details: ReactNode;
   open: boolean;
   dropActive: boolean;
   droppable: boolean;
@@ -118,22 +120,7 @@ function TimelineItem({
             {slot.bigMoment && (
               <p className="font-mono text-[0.6875rem] font-bold">The big moment</p>
             )}
-            <h3 className="font-serif text-lg font-semibold leading-tight tracking-tight [overflow-wrap:anywhere]">
-              {slot.djName ?? (slot.claimable ? "Open" : slot.vibe)}
-              {mine && <span className="font-mono text-xs font-normal"> (you)</span>}
-            </h3>
-            <p className="font-serif text-sm leading-snug [overflow-wrap:anywhere]">
-              {slot.claimable ? (
-                <>
-                  {!slot.djName && <span className="theme-muted">vibe idea: </span>}
-                  {slot.vibe}
-                </>
-              ) : (
-                "Pre-made mix"
-              )}
-            </p>
-            {slot.sound && <p className="font-serif text-sm theme-muted">{slot.sound}</p>}
-            {actions && <div className="mt-2 flex flex-wrap gap-2 empty:hidden">{actions}</div>}
+            {details}
           </>
         ) : (
           <p className="font-mono text-xs theme-muted">No DJ until {formatTime(row.endsAt)}</p>
@@ -144,6 +131,9 @@ function TimelineItem({
               <li key={bar.id}>{barText(bar)}</li>
             ))}
           </ul>
+        )}
+        {actions && (
+          <div className="mt-2 flex flex-wrap items-center gap-3 empty:hidden">{actions}</div>
         )}
       </div>
       {set && <div className="lineup-slot-set">{set}</div>}

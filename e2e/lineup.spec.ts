@@ -42,7 +42,7 @@ async function openBoard(browser: Browser, options = {}, path = PATH) {
 async function claim(page: Page, slot: RegExp, name: string) {
   await page.getByRole("button", { name: slot }).click();
   await page.getByLabel("Your DJ name").fill(name);
-  await page.getByRole("button", { name: "claim this slot" }).click();
+  await page.getByRole("button", { name: "claim this slot", exact: true }).click();
   const link = await page.getByLabel("Private edit link").inputValue();
   await page.getByRole("button", { name: "done" }).click();
   return link;
@@ -173,7 +173,7 @@ test("a late claimer is told who has the slot, and a visitor cannot edit it", as
   await late.getByRole("button", { name: /Claim 12:00am/ }).click();
   await claim(early, /Claim 12:00am/, "DJ Early");
   await late.getByLabel("Your DJ name").fill("DJ Late");
-  await late.getByRole("button", { name: "claim this slot" }).click();
+  await late.getByRole("button", { name: "claim this slot", exact: true }).click();
   await expect(late.getByText("DJ Early got there first. Pick another open slot.")).toBeVisible();
   await expect(late.getByRole("button", { name: /Claim 12:00am/ })).toHaveCount(0);
   await expect(late.getByRole("button", { name: /^(Move|Add|Edit|Remove) / })).toHaveCount(0);
@@ -246,4 +246,57 @@ test("the short link sends people to the board, and DJs are given it", async ({
   expect(new URL(page.url()).pathname).toBe(PATH);
   const link = await claim(page, /Claim 11:00pm/, "DJ Short");
   expect(new URL(link).pathname).toBe("/lineup");
+});
+
+test("a DJ claims inline, updates the time note, undoes it and edits their name", async ({
+  browser,
+}) => {
+  const phone = await openBoard(browser, PHONE);
+  const mix = phone.getByRole("button", { name: /Show .* at 10:00pm/ });
+  await expect(mix).toContainText("Show");
+  await mix.click();
+  await expect(phone.getByRole("list", { name: "Songs at 10:00pm" })).toBeVisible();
+  await phone.getByRole("button", { name: /Claim 1:00am/ }).click();
+  await expect(phone.getByRole("dialog")).toHaveCount(0);
+  await phone.getByLabel("Your DJ name").fill("DJ Inline");
+  await phone.getByRole("button", { name: "claim this slot", exact: true }).click();
+  await phone.getByRole("button", { name: "done" }).click();
+  for (const [label, value] of [
+    ["Note", "Sax starts on the drop"],
+    ["DJ name", "Renamed"],
+    ["Set title", "After hours"],
+  ] as const) {
+    const button = phone.getByRole("button", { name: "Edit " + label + " at 1:00am" });
+    const old = await button.textContent();
+    await button.click();
+    await phone.getByRole("textbox", { name: label + " at 1:00am" }).fill(value);
+    await phone.getByRole("button", { name: "Save " + label + " at 1:00am" }).click();
+    await expect(button).toContainText(value);
+    await phone.getByRole("button", { name: "Undo", exact: true }).click();
+    await expect(button).toHaveText(old!);
+  }
+  await phone.close();
+});
+test("an organiser drags a DJ and can move them back by tap", async ({ page }) => {
+  await database.query("update lineup_slots set dj_name='Guest DJ' where starts_at=1380");
+  await page.goto("/admin?view=events&eventWorkspace=events");
+  await waitForAppHydration(page);
+  const password = page.getByLabel("admin password", { exact: true });
+  if (await password.isVisible()) {
+    await password.fill("playwright-admin-password");
+    await page.getByRole("button", { name: "unlock", exact: true }).click();
+    await expect(password).toBeHidden();
+  }
+  await page.goto(PATH);
+  await waitForAppHydration(page);
+  const move = page.getByRole("button", { name: "Move Guest DJ", exact: true });
+  const dest = page.getByRole("button", { name: "Edit DJ name at 11:30pm" });
+  await move.dragTo(dest);
+  await expect(dest).toContainText("Guest DJ");
+  await move.click();
+  const original = page
+    .locator(".lineup-slot")
+    .filter({ has: page.getByRole("button", { name: "Edit DJ name at 11:00pm" }) });
+  await original.getByRole("button", { name: /Move here/ }).click();
+  await expect(original).toContainText("Guest DJ");
 });

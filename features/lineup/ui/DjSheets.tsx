@@ -1,87 +1,8 @@
-import { useState, type FormEvent } from "react";
+import { useState } from "react";
 
 import { canUseNativeShare, copyText, shareOrCopy } from "@/lib/client/share";
-import { LINEUP_LIMITS, formatRange, type LineupSlot, type SongInput } from "../types";
+import { LINEUP_LIMITS, type SongInput } from "../types";
 import { LineupSheet, SheetField } from "./LineupSheet";
-
-const submit = (action: () => Promise<unknown>) => (event: FormEvent) => {
-  event.preventDefault();
-  void action();
-};
-
-/** Takes an open slot, or edits the name and title on one already taken. */
-export function SetDetailsSheet({
-  slot,
-  saving,
-  onSave,
-  onRelease,
-  onLink,
-  onClose,
-}: {
-  slot: LineupSlot;
-  saving: boolean;
-  onSave: (name: string, vibe: string) => Promise<unknown>;
-  /** Present once the slot is claimed. */
-  onRelease: (() => void) | null;
-  onLink: () => void;
-  onClose: () => void;
-}) {
-  const [name, setName] = useState(slot.djName ?? "");
-  const [vibe, setVibe] = useState(slot.vibe);
-  return (
-    <LineupSheet
-      title={onRelease ? "Your slot" : `Claim ${formatRange(slot.startsAt, slot.endsAt)}`}
-      onClose={onClose}
-    >
-      <form className="mt-4 space-y-4" onSubmit={submit(() => onSave(name, vibe))}>
-        <SheetField label="Your DJ name, shown on the line-up">
-          <input
-            value={name}
-            onChange={(event) => setName(event.target.value)}
-            required
-            maxLength={LINEUP_LIMITS.name}
-            autoComplete="off"
-          />
-        </SheetField>
-        <SheetField label="Name your vibe">
-          <input
-            value={vibe}
-            onChange={(event) => setVibe(event.target.value)}
-            maxLength={LINEUP_LIMITS.vibe}
-            placeholder={slot.defaultVibe}
-          />
-        </SheetField>
-        <button
-          type="submit"
-          disabled={saving || !name.trim()}
-          className="mh-action mh-action--primary min-h-12 w-full disabled:opacity-40"
-        >
-          {onRelease ? "save" : "claim this slot"}
-        </button>
-        {onRelease && (
-          <div className="flex justify-between">
-            <button
-              type="button"
-              onClick={onLink}
-              disabled={saving}
-              className="mh-action mh-action--quiet"
-            >
-              edit on another device
-            </button>
-            <button
-              type="button"
-              onClick={onRelease}
-              disabled={saving}
-              className="mh-action mh-action--quiet"
-            >
-              give up this slot
-            </button>
-          </div>
-        )}
-      </form>
-    </LineupSheet>
-  );
-}
 
 /** The private edit link, straight after claiming and whenever it is asked for again. */
 export function EditLinkSheet({
