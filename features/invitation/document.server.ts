@@ -50,6 +50,8 @@ type InvitationConfig = {
   managed?: Managed;
   design: InvitationDesign;
   presents: boolean;
+  /** Only the dancing, for a guest's own page. */
+  stage?: boolean;
   /** Present when a guest returns from their email: they go straight to the dancing. */
   guest?: Guest;
 };
@@ -144,6 +146,31 @@ export async function invitationDocument(
   return html(page, {
     "Set-Cookie": `${DESIGN_COOKIE}=${design}; Path=/; Max-Age=${DESIGN_COOKIE_SECONDS}; HttpOnly; SameSite=Lax${secure}`,
   });
+}
+
+/**
+ * One invitation's dancing and nothing else, for the top of a guest's own page. It says nothing
+ * about anybody.
+ */
+export function danceDocument(request: Request): Response {
+  const asked = new URL(request.url).searchParams.get("design");
+  const design = isInvitationDesign(asked) ? asked : INVITATION_DESIGNS[0];
+  const v = encodeURIComponent(__BUILD_ID__);
+  const config: InvitationConfig = {
+    path: INVITATION_PATH,
+    design,
+    presents: false,
+    stage: true,
+    guest: { name: "You", ticket: "", signature: { typed: " " }, plusOnesLeft: 0 },
+  };
+  return html(
+    fill(PAGES[design], {
+      head: `<title>Trousers, dancing</title><meta name="robots" content="noindex"><link rel="stylesheet" href="/invitation/stage.css?v=${v}">`,
+      config: `<script type="application/json" id="invitation">${inlineJson(config)}</script>`,
+      noscript: "",
+      v,
+    }),
+  );
 }
 
 /**

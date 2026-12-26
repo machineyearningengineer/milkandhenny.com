@@ -3,10 +3,6 @@ import type { PoolClient } from "pg";
 import { transaction } from "@/lib/platform/postgres.server";
 import { getAttendeeSessionForRequest } from "@/features/attendee-access/session.server";
 import {
-  requestAttendeeAccess,
-  requestFingerprint,
-} from "@/features/attendee-access/access.server";
-import {
   markTicketStatusInTransaction,
   updateTicketHolderInTransaction,
 } from "@/features/tickets/store.server";
@@ -22,7 +18,6 @@ import {
 } from "@/features/invitation/request.server";
 import { isFixTokenFor, requestIdFromFixToken } from "@/features/invitation/fix-token.server";
 import {
-  managePath,
   type RsvpEvent,
   parseInstagram,
   parseSignature,
@@ -78,11 +73,7 @@ export async function managedInvitation(personId: string, id: string | null, eve
     const rows = await entries(client, emails, event.slug);
     const entry = id ? rows.find((row) => row.id === id) : rows[0];
     if (!entry) return null;
-    return {
-      entry,
-      emails,
-      other: rows.filter((row) => row !== entry).map(({ id, name }) => ({ id, name })),
-    };
+    return { entry };
   });
 }
 
@@ -220,18 +211,6 @@ export async function manageRequest(request: Request, event: RsvpEvent) {
     if (body.action === "redo") return await redoSignature(body, event);
     const session = await getAttendeeSessionForRequest(request);
     if (!session?.personId || session.pendingMfa) return failed(401, "Verify your email again.");
-    if (body.action === "verify" && typeof body.email === "string") {
-      const sent = await requestAttendeeAccess({
-        email: body.email,
-        origin: getBaseUrlForRequest(request),
-        ipFingerprint: requestFingerprint(request),
-        returnTo: managePath(event),
-        purpose: "add-email",
-        authenticatedPersonId: session.personId,
-        authenticatedAt: session.authenticatedAt,
-      });
-      return sent.ok ? Response.json({ sent: true }, { headers }) : failed(sent.status, sent.error);
-    }
     return await editInvitation(session.personId, body, event);
   } catch (error) {
     return apiErrorFromRequest(

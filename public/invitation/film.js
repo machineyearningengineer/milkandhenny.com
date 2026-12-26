@@ -254,6 +254,7 @@
     try {
       x.letterSpacing = "-18px";
     } catch (e) {}
+    if (live.stage) x.fillRect = x.fillText = () => {}; // the words are on the page around it
     x.save();
     x.translate(503, 232);
     x.scale(1.0, 1.0);
@@ -918,6 +919,10 @@
     v.F *= 1 - 0.07 * hit + 0.03 * hush;
     v.C[1] += 0.1 * hit * Math.sin((gb - 55.97) * 22);
     v.P += 0.012 * hit * Math.sin((gb - 55.97) * 27);
+    if (live.stage) {
+      v.F *= 2.1;
+      v.P += 0.02;
+    }
     gl.uniform1f(U.F, v.F);
     gl.uniform3f(U.C, ...v.C);
     gl.uniform1f(U.PIT, v.P);

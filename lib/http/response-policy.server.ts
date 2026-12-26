@@ -1,3 +1,4 @@
+import { DANCE_PATH, INVITATION_PATH } from "@/features/invitation/types";
 import {
   DYNAMIC_DOCUMENT_CACHE_CONTROL,
   MUTABLE_PUBLIC_MEDIA_CACHE_CONTROL,
@@ -60,14 +61,18 @@ type PolicyRequest = {
   url: string;
 };
 
+/** The homepage is a guest's own page too, while the invitation has taken it over. */
+const isGuestPage = (pathname: string) => pathname === INVITATION_PATH || pathname === "/";
+
 function buildContentSecurityPolicy(pathname = "/"): string {
   const isFontTest = pathname === "/font-test";
   return [
     "default-src 'self'",
     "base-uri 'self'",
     "object-src 'none'",
-    "frame-ancestors 'none'",
-    "frame-src 'none'",
+    // A guest's own page frames the dancing from its invitation. That page holds nothing to click.
+    pathname === DANCE_PATH ? "frame-ancestors 'self'" : "frame-ancestors 'none'",
+    isGuestPage(pathname) ? "frame-src 'self'" : "frame-src 'none'",
     "form-action 'self'",
     // TanStack Start streams per-request hydration payloads as executable inline
     // scripts and does not expose a nonce hook for them. Attribute handlers stay
@@ -225,6 +230,7 @@ export function applyResponsePolicy(
     response.headers.set(name, value);
   }
   response.headers.set("Content-Security-Policy", buildContentSecurityPolicy(pathname));
+  if (pathname === DANCE_PATH) response.headers.set("X-Frame-Options", "SAMEORIGIN");
   // An email is read on somebody else's origin, and it loads its pictures and fonts from here.
   if (pathname.startsWith("/fonts/") || pathname.startsWith("/media/email/")) {
     response.headers.set("Cross-Origin-Resource-Policy", "cross-origin");

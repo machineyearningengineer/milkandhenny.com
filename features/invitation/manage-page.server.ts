@@ -5,7 +5,7 @@ import { managedInvitation } from "@/features/event-operations/manage-invitation
 import { invitationIsOpen } from "./takeover.server";
 import { noRsvpDocument, youDocument } from "./you.server";
 
-/** `?manage=1` is You. `&edit=1` opens their details over the invitation, `&play=1` just plays it. */
+/** `?manage=1` is You, `&edit=1` opens it at their details, and `&play=1` plays their invitation. */
 export async function invitationPage(
   request: Request,
   event: RsvpEvent,
@@ -23,7 +23,7 @@ export async function invitationPage(
         status: 302,
         headers: { Location: signin, "Cache-Control": "private, no-store" },
       });
-    const inside = params.has("edit") || params.has("play");
+    const inside = params.has("play");
     if (!inside) {
       const you = await youDocument(request);
       if (you) return you;
@@ -31,7 +31,7 @@ export async function invitationPage(
     if (!(await invitationIsOpen(event.slug))) return null;
     const managed = await managedInvitation(session.personId, params.get("entry"), event);
     if (!managed)
-      // Asking to change something that is past changing: once checked in, their page is all there is.
+      // Once checked in there is no invitation to go back into, so their page is all there is.
       return (inside && (await youDocument(request))) || noRsvpDocument(request, session.personId);
     const page = await render(request, managed);
     if (page) return page;

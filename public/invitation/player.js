@@ -1441,6 +1441,11 @@ function makeGL(cv, scr, gly, eng, sig) {
       ka = playing ? "pause" : "play";
       kb = canBring() ? "add a +1" : "";
     }
+    if (live.stage) {
+      h = "Shiny Shokoto.";
+      b = [];
+      ka = kb = "";
+    }
     if (mode === "sign") {
       h = "Other side.";
       b = [];
@@ -2508,7 +2513,10 @@ function makeGL(cv, scr, gly, eng, sig) {
     const flatland = W > H && H < 520;
     if (!k && isForm()) cardH = Math.min(cd.offsetHeight, H - 64);
     to.cx = W / 2;
-    if (flatland && mode === "sign") {
+    if (live.stage) {
+      to.S = Math.min(W / 2.2, (H * 0.86) / 3.72);
+      to.cy = H * 0.07 + TOP * to.S;
+    } else if (flatland && mode === "sign") {
       to.S = Math.min((W * 0.46) / 1.6, 300);
       to.cy = H / 2 + 0.83 * to.S;
     } else if (flatland && !isForm()) {
@@ -3176,6 +3184,11 @@ function makeGL(cv, scr, gly, eng, sig) {
     nameT = 1;
     Snd.setTune("song");
     Snd.seek(20);
+    if (live.stage) {
+      tr = 2; // the pink one, to match the page around it
+      playing = true;
+      Snd.start();
+    }
   }
   live.redraw=signature=>rewrite({signature});
   function rewrite({ signature }) {

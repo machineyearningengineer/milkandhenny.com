@@ -55,6 +55,7 @@ import { Route as PlayTokenRouteImport } from './routes/play.$token'
 import { Route as PollsSlugRouteImport } from './routes/polls.$slug'
 import { Route as ScanIndexRouteImport } from './routes/scan.index'
 import { Route as ScanTokenRouteImport } from './routes/scan.$token'
+import { Route as ShinyShokotoDanceRouteImport } from './routes/shiny-shokoto_.dance'
 import { Route as ShinyShokotoLineupRouteImport } from './routes/shiny-shokoto_.lineup'
 import { Route as SurveysSlugRouteImport } from './routes/surveys.$slug'
 import { Route as TIdRouteImport } from './routes/t/$id'
@@ -487,6 +488,11 @@ const ScanIndexRoute = ScanIndexRouteImport.update({
 const ScanTokenRoute = ScanTokenRouteImport.update({
   id: '/scan/$token',
   path: '/scan/$token',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const ShinyShokotoDanceRoute = ShinyShokotoDanceRouteImport.update({
+  id: '/shiny-shokoto_/dance',
+  path: '/shiny-shokoto/dance',
   getParentRoute: () => rootRouteImport,
 } as any)
 const ShinyShokotoLineupRoute = ShinyShokotoLineupRouteImport.update({
@@ -1658,6 +1664,7 @@ export interface FileRoutesByFullPath {
   '/play/$token': typeof PlayTokenRoute
   '/polls/$slug': typeof PollsSlugRoute
   '/scan/$token': typeof ScanTokenRoute
+  '/shiny-shokoto/dance': typeof ShinyShokotoDanceRoute
   '/shiny-shokoto/lineup': typeof ShinyShokotoLineupRoute
   '/surveys/$slug': typeof SurveysSlugRoute
   '/t/$id': typeof TIdRoute
@@ -1909,6 +1916,7 @@ export interface FileRoutesByTo {
   '/play/$token': typeof PlayTokenRoute
   '/polls/$slug': typeof PollsSlugRoute
   '/scan/$token': typeof ScanTokenRoute
+  '/shiny-shokoto/dance': typeof ShinyShokotoDanceRoute
   '/shiny-shokoto/lineup': typeof ShinyShokotoLineupRoute
   '/surveys/$slug': typeof SurveysSlugRoute
   '/t/$id': typeof TIdRoute
@@ -2161,6 +2169,7 @@ export interface FileRoutesById {
   '/play/$token': typeof PlayTokenRoute
   '/polls/$slug': typeof PollsSlugRoute
   '/scan/$token': typeof ScanTokenRoute
+  '/shiny-shokoto_/dance': typeof ShinyShokotoDanceRoute
   '/shiny-shokoto_/lineup': typeof ShinyShokotoLineupRoute
   '/surveys/$slug': typeof SurveysSlugRoute
   '/t/$id': typeof TIdRoute
@@ -2414,6 +2423,7 @@ export interface FileRouteTypes {
     | '/play/$token'
     | '/polls/$slug'
     | '/scan/$token'
+    | '/shiny-shokoto/dance'
     | '/shiny-shokoto/lineup'
     | '/surveys/$slug'
     | '/t/$id'
@@ -2665,6 +2675,7 @@ export interface FileRouteTypes {
     | '/play/$token'
     | '/polls/$slug'
     | '/scan/$token'
+    | '/shiny-shokoto/dance'
     | '/shiny-shokoto/lineup'
     | '/surveys/$slug'
     | '/t/$id'
@@ -2916,6 +2927,7 @@ export interface FileRouteTypes {
     | '/play/$token'
     | '/polls/$slug'
     | '/scan/$token'
+    | '/shiny-shokoto_/dance'
     | '/shiny-shokoto_/lineup'
     | '/surveys/$slug'
     | '/t/$id'
@@ -3168,6 +3180,7 @@ export interface RootRouteChildren {
   PlayTokenRoute: typeof PlayTokenRoute
   PollsSlugRoute: typeof PollsSlugRoute
   ScanTokenRoute: typeof ScanTokenRoute
+  ShinyShokotoDanceRoute: typeof ShinyShokotoDanceRoute
   ShinyShokotoLineupRoute: typeof ShinyShokotoLineupRoute
   SurveysSlugRoute: typeof SurveysSlugRoute
   TIdRoute: typeof TIdRoute
@@ -3602,6 +3615,13 @@ declare module '@tanstack/react-router' {
       path: '/scan/$token'
       fullPath: '/scan/$token'
       preLoaderRoute: typeof ScanTokenRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/shiny-shokoto_/dance': {
+      id: '/shiny-shokoto_/dance'
+      path: '/shiny-shokoto/dance'
+      fullPath: '/shiny-shokoto/dance'
+      preLoaderRoute: typeof ShinyShokotoDanceRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/shiny-shokoto_/lineup': {
@@ -5532,6 +5552,7 @@ const rootRouteChildren: RootRouteChildren = {
   PlayTokenRoute: PlayTokenRoute,
   PollsSlugRoute: PollsSlugRoute,
   ScanTokenRoute: ScanTokenRoute,
+  ShinyShokotoDanceRoute: ShinyShokotoDanceRoute,
   ShinyShokotoLineupRoute: ShinyShokotoLineupRoute,
   SurveysSlugRoute: SurveysSlugRoute,
   TIdRoute: TIdRoute,

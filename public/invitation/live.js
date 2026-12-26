@@ -3,6 +3,16 @@
 const live = (() => {
   const config = JSON.parse(document.getElementById("invitation").textContent);
 
+  /* On a guest's own page only the dancing is wanted: no song, no buttons, nothing to ask. See stage.css. */
+  if (config.stage) {
+    const root = document.documentElement;
+    root.classList.add("stage", config.design);
+    addEventListener("load", () =>
+      // A few frames in, so the picture it fades over is never swapped for a blank.
+      setTimeout(() => parent.postMessage("dancing", location.origin), 500),
+    );
+  }
+
   const managePath = config.path + "?manage=1";
   /* A small box over any of the five. The page underneath listens for taps and keys anywhere, and none of these are for it. */
   function box(label, html) {
@@ -44,7 +54,7 @@ const live = (() => {
     dance.onclick = () => choose("dance");
     still.onclick = () => choose("still");
   }
-  if (matchMedia(REDUCED).matches) {
+  if (!config.stage && matchMedia(REDUCED).matches) {
     let choice = null;
     try {
       choice = sessionStorage.getItem("mh-motion");
@@ -81,28 +91,13 @@ const live = (() => {
   }
 
   /* Fetched once, straight away, so it's there by the first tap. Decoding uses the bytes up, hence the copy. */
-  const bytes = fetch("/audio/shiny-shokoto-v1.mp3").then((response) => {
-    if (!response.ok) throw new Error("The song didn't load");
-    return response.arrayBuffer();
-  });
+  const bytes = config.stage
+    ? new Promise(() => {})
+    : fetch("/audio/shiny-shokoto-v1.mp3").then((response) => {
+        if (!response.ok) throw new Error("The song didn't load");
+        return response.arrayBuffer();
+      });
   bytes.catch(() => {});
-
-  const four = (value) => Math.round(value * 1e4) / 1e4;
-  /* Points run from 0 to 1 across the pad, whichever invitation they came from.
-     A very long scrawl is thinned out, not cut short. */
-  function tidy(signature) {
-    if (signature.typed) return { typed: signature.typed.trim().slice(0, 40) };
-    const strokes = signature.strokes.filter((stroke) => stroke.length).slice(0, 120);
-    const every = Math.ceil(strokes.reduce((sum, stroke) => sum + stroke.length, 0) / 5000) || 1;
-    return {
-      aspect: four(signature.aspect),
-      strokes: strokes.map((stroke) =>
-        stroke
-          .filter((_, i) => i % every === 0 || i === stroke.length - 1)
-          .map(([x, y]) => [four(x), four(y)]),
-      ),
-    };
-  }
 
   /* They pressed play, so an iPhone on silent still plays it, and whatever else was playing stops. */
   try {
@@ -133,54 +128,38 @@ const live = (() => {
   document.head.append(style);
 
   function editor() {
-    const guest = managed?.entry;
     // Someone still waiting can correct their own address without an inbox round trip.
-    const check = !guest && answer?.check?.fix ? answer.check : null;
+    const check = answer?.check?.fix ? answer.check : null;
     const open = box(
-      guest ? "Manage my RSVP" : "Fix my RSVP",
+      "Fix my RSVP",
       `
       <style>
         h2:focus{outline:none}h2{font:inherit;font-weight:700;font-size:21px;line-height:1.15;letter-spacing:-.05em;margin:0 40px 18px 0}
         #close{position:absolute;top:12px;right:10px;width:44px;height:44px;min-height:0;margin:0;border:0;background:none;color:inherit;font-size:28px;line-height:1}form{position:relative;margin:-26px -24px -24px;padding:26px 24px 20px}
-        #save{background:#fff;color:#120d0a;font-weight:700;margin-top:18px}.row{display:flex;justify-content:space-between;margin:18px 0 6px;font-size:14px}.hint{color:#e0d4c9}canvas{display:block;cursor:crosshair}canvas:focus-visible{outline:2px solid #e8b64c;outline-offset:3px}.foot{margin:14px 0 0;font-size:14px;color:#e0d4c9}label,summary,a,.help{font-size:14px}
-        label{margin:10px 0 4px}input,select{height:44px}a{color:inherit;display:inline-flex;align-items:center;min-height:44px}
-        select{display:block;width:100%;font:inherit;color:inherit;background:#120d0a}
-        summary{cursor:pointer;padding:12px 0;text-decoration:underline;text-underline-offset:4px}
+        #save{background:#fff;color:#120d0a;font-weight:700;margin-top:18px}.row{display:flex;justify-content:space-between;margin:18px 0 6px;font-size:14px}.hint{color:#e0d4c9}canvas{display:block;cursor:crosshair}canvas:focus-visible{outline:2px solid #e8b64c;outline-offset:3px}.foot{margin:14px 0 0;font-size:14px;color:#e0d4c9}label,a{font-size:14px}
+        label{margin:10px 0 4px}input{height:44px}a{color:inherit;display:inline-flex;align-items:center;min-height:44px}
         canvas{width:100%;height:auto;background:#fff7eb;border-radius:8px;touch-action:none}
-        button.minor{font:inherit;font-size:14px;background:none;color:inherit;border:0;text-decoration:underline;margin:0;min-height:44px}
-        .help{margin:8px 0;color:#e0d4c9}.said:empty{display:none}button:disabled{opacity:.5}
+        .said:empty{display:none}button:disabled{opacity:.5}
       </style>
       <form>
       <button type="button" id="close" aria-label="Close">×</button>
-      <h2 tabindex="-1" autofocus>${guest ? "My RSVP" : "What needs fixing?"}</h2>
+      <h2 tabindex="-1" autofocus>What needs fixing?</h2>
       ${
-        guest
-          ? `<div id="links"></div><label for="name">Full name</label><input id="name" required maxlength="120" autocomplete="name">
-      <label for="phone">Phone (optional)</label><input id="phone" type="tel" autocomplete="tel">
-      <label for="instagram">Instagram (optional)</label><input id="instagram" autocapitalize="none">
-      <label for="address">RSVP email</label><select id="address"></select>
-      <details><summary>Verify another email</summary>
-      <p class="help">Only add your own address. It will also let you sign in to your Milk &amp; Henny account. Save other changes first.</p>
-      <label for="newemail">New email</label><input id="newemail" type="text" inputmode="email" autocomplete="off">
-      <button id="verify" type="button">Send verification link</button><p class="help" role="status" id="sent"></p><a href="/access?returnTo=${encodeURIComponent(managePath)}">Verify your current email again</a></details>`
-          : check
-            ? `<label for="address">Your email</label><input id="address" type="email" inputmode="email" autocomplete="email" autocapitalize="none" spellcheck="false">`
-            : ""
+        check
+          ? `<label for="address">Your email</label><input id="address" type="email" inputmode="email" autocomplete="email" autocapitalize="none" spellcheck="false">`
+          : ""
       }
       <div class="row"><span id="sign">Signature</span><span class="hint">Tap to change it</span></div>
       <canvas width="840" height="336" tabindex="0" role="textbox" aria-labelledby="sign" aria-description="Draw your signature, or type it"></canvas>
       <p class="said" role="alert"></p>
       <button id="save">Save changes</button>
-      ${guest ? `<details><summary>Withdraw RSVP</summary><p class="help">${guest.ticket ? "Your ticket will stop working and your spot will be released." : "You’ll lose your place in the queue."} This can’t be undone.</p><button type="button" id="withdraw">Yes, withdraw my RSVP</button></details>` : `<p class="foot">${check ? "Name or number" : "Name or email"} wrong? <a href="${managePath}">Change it here</a></p>`}
+      <p class="foot">${check ? "Name or number" : "Name or email"} wrong? <a href="${managePath}">Change it here</a></p>
       </form>`,
     );
     if (!open) return;
     live.editing = true;
-    let leaving = false;
     manageLink.style.visibility = "hidden";
     open.dialog.addEventListener("close", () => {
-      // They came from their own page to change something, so that's where closing it goes.
-      if (guest && !leaving) location.replace(manageLink.href);
       live.editing = false;
       manageLink.style.visibility = "";
     });
@@ -188,82 +167,7 @@ const live = (() => {
     const form = one("form"),
       problem = one(".said"),
       pad = one("canvas");
-    const ctx = pad.getContext("2d");
-    ctx.lineWidth = 8;
-    ctx.lineCap = ctx.lineJoin = "round";
-    ctx.textAlign = "center";
-    ctx.textBaseline = "middle";
-    ctx.fillStyle = ctx.strokeStyle = "#120d0a";
-    let strokes = [],
-      typed = "",
-      active = null,
-      lifted = 0;
-    const fresh = () => !strokes.length && !typed;
-    /* What they signed with last time, until they touch it. */
-    function show(signature) {
-      ctx.clearRect(0, 0, 840, 336);
-      if (signature?.typed) {
-        ctx.font = "italic 130px LoraX,Georgia,serif";
-        ctx.fillText(signature.typed, 420, 176, 760);
-      } else if (signature?.strokes) {
-        const aspect = signature.aspect || 2.5,
-          w = Math.min(840, 336 * aspect),
-          h = w / aspect;
-        for (const stroke of signature.strokes) {
-          ctx.beginPath();
-          for (const [x, y] of stroke)
-            ctx.lineTo((840 - w) / 2 + x * w, (336 - h) / 2 + y * h);
-          ctx.stroke();
-        }
-      }
-    }
-    show(guest ? config.guest?.signature : answer?.signature);
-    function draw(e) {
-      if (active !== e.pointerId) return;
-      const r = pad.getBoundingClientRect(),
-        x = (e.clientX - r.left) / r.width,
-        y = (e.clientY - r.top) / r.height;
-      const stroke = strokes.at(-1),
-        [a, b] = stroke.at(-1) || [x, y];
-      stroke.push([x, y]);
-      ctx.beginPath();
-      ctx.moveTo(a * 840, b * 336);
-      ctx.lineTo(x * 840, y * 336);
-      ctx.stroke();
-    }
-    pad.onpointerdown = (e) => {
-      if (active !== null || strokes.length >= 120) return;
-      // The first touch wipes the old one. So does coming back to it after a pause; a quick return is the dot on an i.
-      if (fresh() || typed || performance.now() - lifted > 1500) {
-        strokes = [];
-        typed = "";
-        show();
-      }
-      active = e.pointerId;
-      pad.setPointerCapture(active);
-      strokes.push([]);
-      draw(e);
-    };
-    pad.onpointermove = draw;
-    pad.onlostpointercapture = () => {
-      active = null;
-      lifted = performance.now();
-      // A tap on its own only clears the box.
-      if (strokes.length === 1 && strokes[0].length < 3) {
-        strokes = [];
-        show();
-      }
-    };
-    // Anyone who can't draw can type into the same box.
-    pad.onkeydown = (e) => {
-      if (e.ctrlKey || e.metaKey || e.altKey) return;
-      if (e.key === "Backspace") typed = typed.slice(0, -1);
-      else if (e.key.length === 1) typed = (typed + e.key).slice(0, 40);
-      else return;
-      e.preventDefault();
-      strokes = [];
-      show({ typed });
-    };
+    const signed = signature.on(pad, answer?.signature);
     one("#close").onclick = () => open.dialog.close();
     let busy = false;
     async function submit(data, path = "manage") {
@@ -285,90 +189,37 @@ const live = (() => {
       if (busy) e.preventDefault();
     });
     if (check) one("#address").value = check.email;
-    if (guest) {
-      for (const field of ["name", "phone", "instagram"])
-        one("#" + field).value = guest[field] || "";
-      for (const email of managed.emails)
-        one("#address").add(new Option(email, email, false, email === guest.email));
-      if (managed.emails.length === 1) {
-        const address = one("#address");
-        address.disabled = true;
-        address.style.cssText = "appearance:none;opacity:1;color:inherit;border:0;height:26px";
-      }
-      for (const other of managed.other) {
-        const link = document.createElement("a");
-        link.href = "?manage=1&edit=1&entry=" + other.id;
-        link.textContent = "Switch to " + other.name;
-        one("#links").append(link);
-      }
-      one("#verify").onclick = async () => {
-        const email = one("#newemail").value.trim();
-        if (await submit({ action: "verify", email }))
-          one("#sent").textContent =
-            "Open the link in your new inbox, then select that address and save.";
-      };
-      one("#newemail").onkeydown = (e) => {
-        if (e.key === "Enter") {
-          e.preventDefault();
-          one("#verify").click();
-        }
-      };
-      one("#withdraw").onclick = async () => {
-        if (await submit({ action: "withdraw", id: guest.id, previousEmail: guest.email })) {
-          leaving = true;
-          open.dialog.close();
-          location.replace(config.path + "?withdrawn=1");
-        }
-      };
-    }
     form.onsubmit = async (e) => {
       e.preventDefault();
-      const signature = typed.trim()
-        ? { typed: typed.trim() }
-        : strokes.length
-          ? tidy({ aspect: 2.5, strokes })
-          : undefined;
-      if (!guest) {
-        const email = check && one("#address").value.trim();
-        const moved = check && email !== check.email;
-        if (check && !moved && !signature) {
-          problem.textContent = "Change your email or signature first.";
-          return;
-        }
-        if (moved) {
-          const fixed = await submit({ fix: check.fix, email }, "fix-email");
-          if (!fixed) return;
-          check.email = fixed.email;
-          check.fix = fixed.fix;
-          answer.emailed = fixed.emailed;
-          one("#address").value = fixed.email;
-        }
-        if (signature || !moved) {
-          const result = await submit({ action: "redo", fix: check?.fix || answer.redo, signature });
-          if (!result) return;
-          answer.signature = result.signature;
-          live.redraw(result.signature);
-        }
-        if (!moved) return open.dialog.close();
-        form.innerHTML = `<p role="status" tabindex="-1">Fixed. ${answer.emailed ? "I've emailed you again." : "Your email's running late, but I've got you down."}</p><button type="button">Close</button>`;
-        form.querySelector("button").onclick = () => open.dialog.close();
-        form.querySelector("p").focus();
+      const redone = signed();
+      const email = check && one("#address").value.trim();
+      const moved = check && email !== check.email;
+      if (check && !moved && !redone) {
+        problem.textContent = "Change your email or signature first.";
         return;
       }
-      const data = {
-        action: "save",
-        id: guest.id,
-        previousEmail: guest.email,
-        email: one("#address").value,
-        name: one("#name").value,
-        phone: one("#phone").value,
-        instagram: one("#instagram").value,
-        signature,
-      };
-      if (await submit(data)) {
-        history.replaceState(null, "", managePath + "&entry=" + guest.id + "#saved");
-        location.reload();
+      if (moved) {
+        const fixed = await submit({ fix: check.fix, email }, "fix-email");
+        if (!fixed) return;
+        check.email = fixed.email;
+        check.fix = fixed.fix;
+        answer.emailed = fixed.emailed;
+        one("#address").value = fixed.email;
       }
+      if (redone || !moved) {
+        const result = await submit({
+          action: "redo",
+          fix: check?.fix || answer.redo,
+          signature: redone,
+        });
+        if (!result) return;
+        answer.signature = result.signature;
+        live.redraw(result.signature);
+      }
+      if (!moved) return open.dialog.close();
+      form.innerHTML = `<p role="status" tabindex="-1">Fixed. ${answer.emailed ? "I've emailed you again." : "Your email's running late, but I've got you down."}</p><button type="button">Close</button>`;
+      form.querySelector("button").onclick = () => open.dialog.close();
+      form.querySelector("p").focus();
     };
   }
 
@@ -398,7 +249,7 @@ const live = (() => {
       manageLink.style.padding = "0";
     }
   };
-  document.body.append(manageLink);
+  if (!config.stage) document.body.append(manageLink);
   if (!config.guest) {
     const hide = (e) => {
       if (e.composedPath().includes(manageLink) || e.target.closest?.("dialog")) return;
@@ -410,13 +261,6 @@ const live = (() => {
       if (!answer && e.target.matches("input,textarea")) manageLink.remove();
     });
   }
-  const editing = new URLSearchParams(location.search).has("edit");
-  if (managed && editing)
-    setTimeout(() => {
-      const existing = document.querySelector("dialog[open]");
-      if (existing) existing.addEventListener("close", editor, { once: true });
-      else editor();
-    }, 0);
   if (new URLSearchParams(location.search).has("withdrawn")) {
     const notice = box(
       "RSVP withdrawn",
@@ -428,6 +272,7 @@ const live = (() => {
 
   return {
     guest: config.guest || null,
+    stage: !!config.stage,
     presents: false, // the ticket email asks, at /present
     site: !!config.site,
     song: () => bytes.then((buffer) => buffer.slice(0)),
@@ -507,7 +352,7 @@ const live = (() => {
       return false;
     },
 
-    async rsvp({ name, email, phone, instagram, shiny, signature }) {
+    async rsvp({ name, email, phone, instagram, shiny, signature: signed }) {
       answer = await post("reply", {
         design: config.design,
         name,
@@ -515,9 +360,9 @@ const live = (() => {
         phone,
         instagram,
         shiny,
-        signature: tidy(signature),
+        signature: signature.tidy(signed),
       });
-      answer.signature = signature;
+      answer.signature = signed;
       // So signing in for the ticket already knows who they are. Same key as lib/shared/storage-keys.ts.
       try {
         const key = "mah-browser-profile-v1";
