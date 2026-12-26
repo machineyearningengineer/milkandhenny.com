@@ -252,6 +252,7 @@ export function renderStandingEmail(input: {
     },
   }[input.standing];
   const manage = input.standing === "waiting" ? buildAppUrl(input.origin, MANAGE_PATH) : null;
+  const whatsapp = input.standing === "waiting" ? whatsappGroupUrl() : null;
   const html = shell(l, subject, lines[0], [
     input.standing === "waiting" ? picture(input.origin, design) : "",
     row(heading(l, subject), "30px 28px 0"),
@@ -263,11 +264,23 @@ export function renderStandingEmail(input: {
       `<p style="margin:0;font-size:17px;line-height:1.5">${lines.map(escapeHtml).join("<br>")}</p>`,
       "22px 28px 0",
     ),
-    manage ? row(button(l, "Manage my RSVP", manage), "22px 28px 0") : "",
+    whatsapp ? row(button(l, "Join the WhatsApp", whatsapp), "28px 28px 0") : "",
+    whatsapp
+      ? row(
+          `<p style="margin:0;font-size:15px;line-height:1.55;color:${l.quiet}">${WHATSAPP_LINE}</p>`,
+          "14px 28px 0",
+        )
+      : "",
     row(
       `<p style="margin:0;font-size:15px;line-height:1.6;color:${l.quiet}">${escapeHtml(foot)}</p>`,
       "18px 28px 0",
     ),
+    manage
+      ? row(
+          `<p style="margin:0;font-size:15px;line-height:1.6"><a href="${escapeHtml(manage)}" style="color:${l.text};text-decoration:underline">Something wrong? Fix it</a></p>`,
+          "10px 28px 0",
+        )
+      : "",
   ]);
   return {
     subject,
@@ -278,8 +291,10 @@ export function renderStandingEmail(input: {
       date,
       "",
       ...lines,
-      ...(manage ? [`Manage my RSVP: ${manage}`] : []),
+      ...(whatsapp ? ["", `Join the WhatsApp: ${whatsapp}`, WHATSAPP_LINE] : []),
+      "",
       foot,
+      ...(manage ? [`Something wrong? Fix it: ${manage}`] : []),
       "",
       "Abel",
       "milk & henny",
@@ -360,6 +375,8 @@ Don't send the address around. If your friend isn't on the list, they're not get
 
 You've got a week to find something shiny. Earrings don't count.
 
+It's my birthday, so if you want to [get me a present]({{links.present}}), I won't stop you. Works even if you can't come.
+
 ${TICKET_BUTTON}
 
 Abel`,
@@ -419,6 +436,7 @@ export function renderGuestEmail(input: {
     "{{links.ticket}}": input.ticketUrl,
     "{{links.manage}}": buildAppUrl(origin, MANAGE_PATH),
     "{{links.songs}}": buildAppUrl(origin, "/songs"),
+    "{{links.present}}": buildAppUrl(origin, PRESENT_PATH),
     "{{event.when}}": invitationDateLine(event),
     "{{event.place}}": [
       event.venueName ? `**${event.venueName}**` : "",

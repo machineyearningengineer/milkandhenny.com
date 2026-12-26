@@ -169,6 +169,40 @@ test("a guest who has to be let in is told so, with no ticket", async ({ page })
   await pool.query("update invitations set approval = false where event_slug = $1", [SLUG]);
 });
 
+test("the gold cloth keeps the last screen if the phone drops its graphics", async ({ page }) => {
+  const faults: string[] = [];
+  page.on("pageerror", (error) => faults.push(error.message));
+  await page.route("**/api/invitation/reply", (route) =>
+    route.fulfill({ json: { emailed: true, ticket: "x", redo: "x.y" } }),
+  );
+  await page.emulateMedia({ reducedMotion: "reduce" });
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.goto("/shiny-shokoto?design=cloth");
+  await page.getByRole("button", { name: "Keep it still" }).click();
+  const press = (selector: string) => page.locator(selector).dispatchEvent("click");
+  await press("#pull");
+  await expect(page.locator("#yes")).toBeVisible();
+  await press("#yes");
+  await page.getByLabel("Full name").first().fill("Ada Lovelace");
+  await page.locator("#reply [name=e]").fill("ada@example.com");
+  await page.getByLabel(/wear something shiny/i).check();
+  await page.getByLabel(/wished Abel happy birthday/i).check();
+  await page.locator("#reply .go").first().click();
+  await page.getByRole("button", { name: "Type it" }).click();
+  await page.locator("input:visible").last().fill("Ada");
+  await page.locator("#signed").click();
+  const ending = page.getByRole("heading", { name: /You're in, Ada/ });
+  await expect(ending).toBeVisible();
+  await page.evaluate(() =>
+    document
+      .querySelector("#c")
+      ?.dispatchEvent(new Event("webglcontextlost", { cancelable: true })),
+  );
+  await expect(ending).toBeVisible();
+  await expect(page.locator("html")).toHaveClass(/nogl/);
+  expect(faults).toEqual([]);
+});
+
 test("a returning guest verifies their inbox and edits an existing RSVP", async ({ page }) => {
   test.setTimeout(90_000);
   await page.setViewportSize({ width: 390, height: 844 });

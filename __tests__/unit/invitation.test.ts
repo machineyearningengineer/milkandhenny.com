@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 
 import { isPresentPayment, startPresent } from "@/features/event-operations/present.server";
 import { formatEventHours, type EventRecord } from "@/features/events/types";
@@ -6,6 +6,7 @@ import {
   GUEST_EMAILS,
   invitationDateLine,
   renderGuestEmail,
+  renderStandingEmail,
 } from "@/features/invitation/email.server";
 import {
   DATE_MIGHT_CHANGE,
@@ -59,6 +60,7 @@ describe("the party's emails", () => {
   it("says when, where, and links the ticket", () => {
     const email = draw(0, { venueName: "The Hall", address: "1 Example Road, London E1 1AA" });
     expect(email.html).toContain('href="https://example.com/songs"');
+    expect(email.html).toContain('href="https://example.com/present"');
     expect(email.html).toContain('href="https://example.com/shiny-shokoto?manage=1"');
     expect(email.subject).toBe("It's next Friday, Ada.");
     expect(email.html).toContain("Friday 22 January, 10pm to 3am<br>");
@@ -66,6 +68,22 @@ describe("the party's emails", () => {
     expect(email.html).toContain("query=1%20Example%20Road%2C%20London%20E1%201AA");
     expect(email.html).toContain('href="https://example.com/ticket/ABC"');
     expect(email.text).toContain("Open your ticket (https://example.com/ticket/ABC)");
+  });
+
+  it("offers the WhatsApp to somebody waiting, and not to somebody turned down", () => {
+    vi.stubEnv("INVITATION_WHATSAPP_URL", "https://chat.whatsapp.com/Example");
+    const standing = (standing: "waiting" | "declined") =>
+      renderStandingEmail({
+        event: { startsAt: "2027-01-22T22:00:00Z", timezone: "Europe/London" } as EventRecord,
+        design: "film",
+        name: "Ada",
+        standing,
+        origin: "https://example.com",
+      });
+    expect(standing("waiting").html).toContain('href="https://chat.whatsapp.com/Example"');
+    expect(standing("waiting").html).toContain('href="https://example.com/shiny-shokoto?manage=1"');
+    expect(standing("declined").html + standing("declined").text).not.toContain("whatsapp");
+    vi.unstubAllEnvs();
   });
 
   it("leaves nothing unfilled, even without a venue", () => {

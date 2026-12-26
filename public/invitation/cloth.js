@@ -3003,8 +3003,11 @@ void main(){float cd=1.;if(cutM>.5)cd=sd(C);if(cutM>1.5&&cd<0.)discard;
   /* back from the email: the trousers are already cut and signed */
   live.redraw=s=>{signature=s;signedOff()};
   function restore() {
-    first = live.guest.name;
-    signature = live.guest.signature;
+    // Losing the graphics just after answering lands here too, with the name and signature already in hand.
+    if (live.guest.signature) {
+      first = live.guest.name;
+      signature = live.guest.signature;
+    }
     hideCover();
     signedOff();
     page("done", false);

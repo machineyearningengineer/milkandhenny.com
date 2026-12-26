@@ -159,7 +159,7 @@ describeWithDatabase("invitation (postgres)", () => {
     await seed("published", 5, { approval: true });
     const first = await answer();
     if (!("waiting" in first) || !first.check) throw new Error("Expected a waiting reply");
-    expect(sendEmail.mock.calls[0][0].html).toContain("Manage my RSVP");
+    expect(sendEmail.mock.calls[0][0].html).toContain("Something wrong? Fix it");
     const { fix } = first.check;
     expect((await redoSignature({ fix: fix + "x", signature }, shinyInvitation)).status).toBe(409);
     expect((await redoSignature({ fix, signature: { typed: "Ada" } }, shinyInvitation)).ok).toBe(
