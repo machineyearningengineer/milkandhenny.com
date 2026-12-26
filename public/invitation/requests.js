@@ -45,8 +45,58 @@
     last,
     suppressTap = false;
   const waves = [];
-  // Coordinates stay in the SVG's viewBox. Sample the pointer once per frame,
-  // then displace each title from its fixed anchor, never its last painted bounds.
+  // Keep the original text for kerning, navigation and hit testing. During a
+  // gesture, position glyphs in the font's own units, then restore normal layout.
+  let runs = [];
+  function scatter() {
+    if (runs.length) return;
+    runs = Array.from(document.querySelectorAll("#words text"), (node) => {
+      const width = Number(node.getAttribute("textLength"));
+      node.removeAttribute("textLength");
+      return {
+        node,
+        width,
+        x: Number(node.getAttribute("x")),
+        y: Number(node.getAttribute("y")),
+        transform: node.getAttribute("transform"),
+      };
+    });
+    for (const run of runs) {
+      const { node, x, y, width } = run;
+      run.scale = width / Math.max(1, node.getComputedTextLength());
+      const count = node.getNumberOfChars();
+      const height = parseFloat(node.style.fontSize);
+      run.letters = Array.from({ length: count }, (_, i) => {
+        const start = node.getStartPositionOfChar(i).x - x;
+        const end = node.getEndPositionOfChar(i).x - x;
+        return {
+          start,
+          x: x + (start + end) * 0.5 * run.scale,
+          y: y - height * 0.35,
+          tx: 0,
+          ty: 0,
+          vx: 0,
+          vy: 0,
+        };
+      });
+    }
+    for (const r of runs)
+      r.node.setAttribute(
+        "transform",
+        (r.transform || "") + " translate(" + r.x + " " + r.y + ") scale(" + r.scale + " 1)",
+      );
+  }
+  function restore() {
+    for (const r of runs) {
+      r.node.setAttribute("x", r.x);
+      r.node.setAttribute("y", r.y);
+      r.node.removeAttribute("rotate");
+      if (r.transform) r.node.setAttribute("transform", r.transform);
+      else r.node.removeAttribute("transform");
+      r.node.setAttribute("textLength", r.width);
+    }
+    runs = [];
+  }
   function flow(now) {
     const dt = Math.min(0.032, (now - last) / 1000 || 0.016);
     last = now;
@@ -73,45 +123,61 @@
       wave.ring.setAttribute("r", wave.radius * 0.57);
       wave.ring.setAttribute("opacity", 0.65 * (1 - wave.radius / 200) ** 2);
     }
-    for (const node of $("#words").children) {
-      const p = node.motion;
-      let x = 0,
-        y = 0;
-      if (finger) {
-        const dx = p.x - finger.x,
-          dy = p.y - finger.y;
-        const distance = Math.hypot(dx, dy);
-        const push = 38 * Math.max(0, 1 - distance / 144) ** 2;
-        x = (push * dx) / Math.max(12, distance);
-        y = (push * dy) / Math.max(12, distance);
+    if (finger || waves.length) scatter();
+    const decay = Math.exp(-15 * dt);
+    for (const run of runs) {
+      const xs = [],
+        ys = [],
+        angles = [];
+      for (const p of run.letters) {
+        let x = 0,
+          y = 0;
+        if (finger) {
+          const dx = p.x - finger.x,
+            dy = p.y - finger.y;
+          const distance = Math.hypot(dx, dy);
+          const push = 55 * Math.max(0, 1 - distance / 92) ** 2;
+          x = (push * dx) / Math.max(9, distance) + finger.vx * push * 0.017;
+          y = (push * dy) / Math.max(9, distance) + finger.vy * push * 0.017;
+        }
+        for (const wave of waves) {
+          const dx = p.x - wave.x,
+            dy = p.y - wave.y;
+          const d = Math.max(1, Math.hypot(dx, dy));
+          const phase = (d - wave.radius) / 32;
+          if (Math.abs(phase) > 2) continue;
+          const swell =
+            9 * Math.cos(phase * 2) * Math.exp(-phase * phase) * (1 - wave.radius / 200);
+          x += (dx / d) * swell;
+          y += (dy / d) * swell;
+        }
+
+        p.vx = (p.vx + (x - p.tx) * 360 * dt) * decay;
+        p.vy = (p.vy + (y - p.ty) * 360 * dt) * decay;
+        p.tx += p.vx * dt;
+        p.ty += p.vy * dt;
+        if (
+          !reduced.matches &&
+          Math.abs(p.tx) + Math.abs(p.ty) + 0.05 * (Math.abs(p.vx) + Math.abs(p.vy)) > 0.06
+        ) {
+          active = true;
+        } else {
+          p.tx = p.ty = p.vx = p.vy = 0;
+        }
+        xs.push((p.start + p.tx / run.scale).toFixed(2));
+        ys.push(p.ty.toFixed(2));
+        angles.push((p.tx * 0.65 + p.ty * 0.23).toFixed(1));
       }
-      for (const wave of waves) {
-        const dx = p.x - wave.x,
-          dy = p.y - wave.y;
-        const d = Math.max(1, Math.hypot(dx, dy));
-        const phase = (d - wave.radius) / 32;
-        if (Math.abs(phase) > 2) continue;
-        const swell = 9 * Math.cos(phase * 2) * Math.exp(-phase * phase) * (1 - wave.radius / 200);
-        x += (dx / d) * swell;
-        y += (dy / d) * swell;
-      }
-      const decay = Math.exp(-17 * dt);
-      p.vx = (p.vx + (x - p.tx) * 360 * dt) * decay;
-      p.vy = (p.vy + (y - p.ty) * 360 * dt) * decay;
-      p.tx += p.vx * dt;
-      p.ty += p.vy * dt;
-      if (
-        !reduced.matches &&
-        Math.abs(p.tx) + Math.abs(p.ty) + 0.05 * (Math.abs(p.vx) + Math.abs(p.vy)) > 0.06
-      ) {
-        node.style.translate = p.tx + "px " + p.ty + "px";
-        active = true;
-      } else {
-        p.tx = p.ty = p.vx = p.vy = 0;
-        node.style.translate = "";
-      }
+      run.node.setAttribute("x", xs.join(" "));
+      run.node.setAttribute("y", ys.join(" "));
+      run.node.setAttribute("rotate", angles.join(" "));
+    }
+    if (finger) {
+      finger.vx *= decay;
+      finger.vy *= decay;
     }
     frame = active || waves.length ? requestAnimationFrame(flow) : 0;
+    if (!frame) restore();
   }
   art.addEventListener("pointerdown", (e) => {
     if (!e.isPrimary || e.button !== 0) return;
@@ -131,6 +197,11 @@
       art.setPointerCapture(e.pointerId);
       close();
     }
+
+    stroke.vx = Math.min(28, Math.max(-28, e.clientX - stroke.startX));
+    stroke.vy = Math.min(28, Math.max(-28, e.clientY - stroke.startY));
+    stroke.startX = e.clientX;
+    stroke.startY = e.clientY;
     stroke.x = ((e.clientX - stroke.box.left) * 420) / stroke.box.width;
     stroke.y = ((e.clientY - stroke.box.top) * 400) / stroke.box.height;
     if (!frame && !reduced.matches) {
@@ -192,6 +263,7 @@
       visible.splice(Math.min(12, visible.length), 0, newest);
     }
 
+    restore();
     $("#words").classList.toggle("settled", $("#words").childElementCount > 0);
     $("#words").replaceChildren();
 
@@ -199,8 +271,7 @@
       let t = visible[i];
       if (!t) return;
       const g = document.createElementNS("http://www.w3.org/2000/svg", "g");
-      g.motion = { x: x + w / 2, y: y - z / 2, tx: 0, ty: 0, vx: 0, vy: 0 };
-      const radius = Math.hypot(g.motion.x - 210, g.motion.y - 200);
+      const radius = Math.hypot(x + w / 2 - 210, y - z / 2 - 200);
       g.style.setProperty("--lag", 40 + radius * 1.25 + "ms");
       g.style.setProperty("--dx", (210 - x - w / 2) * 0.18 + "px");
       g.style.setProperty("--dy", (200 - y) * 0.25 + "px");
@@ -265,10 +336,81 @@
     submit = $("#submit");
   const credit = (t) =>
     [t.a, t.n + " request" + (t.n === 1 ? "" : "s")].filter(Boolean).join(" · ");
+  const vinyl = $(".vinyl");
+  let turn,
+    rotation = 0,
+    speed = 0,
+    spinFrame,
+    previous;
+  function paintDisc() {
+    vinyl.style.rotate = rotation + "rad";
+  }
+  function coast(now) {
+    const dt = Math.max(0, Math.min(48, now - previous));
+    previous = now;
+    rotation += speed * dt;
+    speed *= Math.exp(-dt / 410);
+    paintDisc();
+    if (Math.abs(speed) > 0.00012 && !reduced.matches) spinFrame = requestAnimationFrame(coast);
+  }
+  function launch(velocity) {
+    cancelAnimationFrame(spinFrame);
+    speed = velocity;
+    previous = performance.now();
+    if (!reduced.matches) spinFrame = requestAnimationFrame(coast);
+  }
+  const angle = (e) => Math.atan2(e.clientY - turn.y, e.clientX - turn.x);
+  vinyl.onpointerdown = (e) => {
+    if (!e.isPrimary || e.button !== 0) return;
+    cancelAnimationFrame(spinFrame);
+    const box = vinyl.getBoundingClientRect();
+    turn = {
+      id: e.pointerId,
+      x: box.left + box.width / 2,
+      y: box.top + box.height / 2,
+      time: e.timeStamp,
+    };
+    turn.angle = angle(e);
+    speed = 0;
+    vinyl.setPointerCapture(e.pointerId);
+  };
+  vinyl.onpointermove = (e) => {
+    if (e.pointerId !== turn?.id) return;
+    const a = angle(e);
+    const diff = a - turn.angle;
+    const step = Math.atan2(Math.sin(diff), Math.cos(diff));
+    rotation += step;
+    speed = Math.max(-0.032, Math.min(0.032, step / Math.max(8, e.timeStamp - turn.time)));
+    turn.distance = (turn.distance || 0) + Math.abs(step);
+    turn.angle = a;
+    turn.time = e.timeStamp;
+    paintDisc();
+  };
+  vinyl.onpointerup = (e) => {
+    if (e.pointerId !== turn?.id) return;
+    if (turn.distance > 0.08) launch(e.timeStamp - turn.time < 100 ? speed : 0);
+    else if (reduced.matches) {
+      rotation += Math.PI / 3;
+      paintDisc();
+    } else launch(0.018);
+    turn = null;
+  };
+  vinyl.onlostpointercapture = () => {
+    turn = null;
+  };
+  vinyl.onclick = (e) => {
+    if (e.detail === 0) {
+      if (reduced.matches) {
+        rotation += Math.PI / 3;
+        paintDisc();
+      } else launch(0.018);
+    }
+  };
   let opener;
   function select(t) {
     if (!picked) opener = document.activeElement;
     picked = t;
+    launch(0.011);
     $("#matches").hidden = true;
     $("#detail").hidden = false;
     $("#detail strong").textContent = t.t;
@@ -281,6 +423,8 @@
   }
   function close() {
     if (!picked) return;
+    cancelAnimationFrame(spinFrame);
+    turn = null;
     picked = null;
     $("#detail").hidden = true;
     if (opener?.isConnected && opener.matches(":focus-visible, [tabindex],button"))
@@ -456,7 +600,14 @@
     const seen = revision;
     let again = true;
     try {
-      if (document.hidden || stroke || picked || busy || form.contains(document.activeElement))
+      if (
+        document.hidden ||
+        stroke ||
+        frame ||
+        picked ||
+        busy ||
+        form.contains(document.activeElement)
+      )
         return;
       controller = new AbortController();
       const response = await fetch("/songs?tracks=1", { signal: controller.signal });
@@ -467,6 +618,7 @@
       const data = await response.json();
       if (
         seen !== revision ||
+        frame ||
         stroke ||
         picked ||
         busy ||

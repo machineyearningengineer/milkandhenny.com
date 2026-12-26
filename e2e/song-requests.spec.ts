@@ -81,12 +81,48 @@ test("touch ripples settle without voting, opening the sleeve or starting sound"
   };
   const lift = () => touch.send("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] });
   await drag();
-  await expect(page.locator("#words g[style*='translate:']").first()).toBeAttached();
+  await expect
+    .poll(() =>
+      page
+        .locator("#words text[rotate]")
+        .evaluateAll((words) =>
+          words.some((word) => new Set(word.getAttribute("rotate")?.split(" ")).size > 2),
+        ),
+    )
+    .toBe(true);
   await lift();
   await expect(page.locator("#ripples circle")).toHaveCount(0);
-  await expect(page.locator("#words g[style*='translate:']")).toHaveCount(0);
+  await expect(page.locator("#words text[rotate]")).toHaveCount(0);
   await expect(page.locator("#detail")).toBeHidden();
   await expect(page.locator("#sound")).toHaveAttribute("aria-pressed", "false");
+  await page.locator("#words g").first().click();
+  const disc = page.getByRole("button", { name: "Spin the record" });
+  await expect(disc).toBeVisible();
+  await disc.evaluate((el) =>
+    el
+      .closest("#detail")!
+      .getAnimations()
+      .forEach((a) => a.finish()),
+  );
+  const center = await disc.evaluate((el) => {
+    const b = el.getBoundingClientRect();
+    return { x: b.left + b.width / 2, y: b.top + b.height / 2 };
+  });
+  const angle = () => disc.evaluate((el) => parseFloat(el.style.rotate));
+  for (const [type, x, y] of [
+    ["touchStart", 24, 0],
+    ["touchMove", 0, 24],
+  ] as const) {
+    await touch.send("Input.dispatchTouchEvent", {
+      type,
+      touchPoints: [{ x: center.x + x, y: center.y + y }],
+    });
+  }
+  const held = await angle();
+  await lift();
+  await expect.poll(angle).toBeGreaterThan(held);
+  await expect(page.getByRole("dialog")).toBeVisible();
+  await page.keyboard.press("Escape");
   await page.emulateMedia({ reducedMotion: "reduce" });
   await drag();
   await lift();
