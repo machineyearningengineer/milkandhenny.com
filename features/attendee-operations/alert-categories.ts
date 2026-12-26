@@ -30,6 +30,11 @@ export const ADMIN_ALERT_CATEGORIES = [
     label: "refund consent email failed",
     description: "A holder did not receive the link needed to review a ticket return.",
   },
+  {
+    id: "rsvps-waiting",
+    label: "people waiting for a yes",
+    description: "Daily digest only. Names everyone whose invitation RSVP is waiting for you.",
+  },
 ] as const;
 
 export type AdminAlertCategory = (typeof ADMIN_ALERT_CATEGORIES)[number]["id"];

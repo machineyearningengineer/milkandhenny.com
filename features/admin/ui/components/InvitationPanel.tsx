@@ -1,17 +1,16 @@
 "use client";
 
-import { useCallback, useEffect, useState, type ReactNode } from "react";
+import { useCallback, useEffect, useState } from "react";
 
+import { countGuests, groupGuests, type GuestGroup } from "@/features/invitation/guest-list";
 import {
   INVITATION_DESIGNS,
   INVITATION_PATH,
   type InvitationAdminView,
-  type InvitationReplyView,
-  type InvitationRequestView,
-  type InvitationSignature,
 } from "@/features/invitation/types";
 import { useActionDialog } from "@/hooks/useActionDialog";
 import { AdminStatus } from "./AdminStatus";
+import { InvitationGuests } from "./InvitationGuests";
 
 type AuthFetch = (url: string, options?: RequestInit) => Promise<Response>;
 type StepUp = {
@@ -24,34 +23,6 @@ type StepUp = {
 const ACTION =
   "min-h-11 px-2 font-mono text-micro underline underline-offset-4 theme-muted hover:text-foreground disabled:opacity-50";
 
-function Signature({ name, signature }: { name: string; signature: InvitationSignature }) {
-  if ("typed" in signature) {
-    return <span className="font-serif text-xl italic">{signature.typed}</span>;
-  }
-  const { aspect, strokes } = signature;
-  return (
-    <svg
-      role="img"
-      aria-label={`${name}'s signature`}
-      viewBox={`0 0 ${aspect * 100} 100`}
-      className="h-12 w-28"
-    >
-      {strokes.map((stroke, index) => (
-        <polyline
-          key={index}
-          points={stroke.map(([x, y]) => `${x * aspect * 100},${y * 100}`).join(" ")}
-          fill="none"
-          stroke="currentColor"
-          strokeWidth="2"
-          strokeLinecap="round"
-          strokeLinejoin="round"
-          vectorEffect="non-scaling-stroke"
-        />
-      ))}
-    </svg>
-  );
-}
-
 /** Quoted for spreadsheets. A leading = + - @ would otherwise run as a formula. */
 function csvCell(value: string | undefined): string {
   const text = value ?? "";
@@ -59,31 +30,31 @@ function csvCell(value: string | undefined): string {
   return `"${safe.replaceAll('"', '""')}"`;
 }
 
-function downloadList(replies: InvitationReplyView[], requests: InvitationRequestView[]): void {
+function downloadList(groups: GuestGroup[]): void {
+  const status = { in: "in", waiting: "waiting", out: "said no", unanswered: "not answered" };
   const rows = [
-    ["status", "name", "email", "phone", "instagram", "+1", "invitation", "answered", "arrived"],
-    ...requests.map((request) => [
-      request.status === "waiting" ? "waiting" : "said no",
-      request.name,
-      request.email,
-      request.phone,
-      request.instagram,
-      undefined,
-      request.design,
-      request.createdAt,
-      undefined,
-    ]),
-    ...replies.map((reply) => [
-      "in",
-      reply.name,
-      reply.email,
-      reply.phone,
-      reply.instagram,
-      reply.plusOne,
-      reply.design,
-      reply.createdAt,
-      reply.arrivedAt,
-    ]),
+    ["status", "name", "+1 of", "who they are", "email", "phone", "instagram", "invitation"].concat(
+      "answered",
+      "arrived",
+    ),
+    ...groups
+      .flatMap(({ guest, plusOnes }) => [guest, ...plusOnes])
+      .map((guest) => {
+        const answer =
+          "request" in guest ? guest.request : "reply" in guest ? guest.reply : undefined;
+        return [
+          status[guest.state],
+          guest.name,
+          guest.inviter,
+          guest.relation,
+          guest.email,
+          answer?.phone,
+          answer?.instagram,
+          answer?.design,
+          answer?.createdAt,
+          guest.state === "in" ? guest.reply.arrivedAt : undefined,
+        ];
+      }),
   ];
   const csv = rows.map((row) => row.map(csvCell).join(",")).join("\r\n");
   const url = URL.createObjectURL(new Blob(["\ufeff", csv], { type: "text/csv" }));
@@ -94,90 +65,7 @@ function downloadList(replies: InvitationReplyView[], requests: InvitationReques
   setTimeout(() => URL.revokeObjectURL(url), 4_000);
 }
 
-/** One person: their signature, how to reach them, and what can be done about them. */
-function Guest({
-  guest,
-  details,
-  faded = false,
-  children,
-}: {
-  guest: Pick<InvitationReplyView, "name" | "email" | "phone" | "instagram" | "signature">;
-  details: (string | null | undefined)[];
-  faded?: boolean;
-  children: ReactNode;
-}) {
-  return (
-    <li className="theme-border flex flex-wrap items-center gap-x-5 gap-y-2 py-4">
-      <span className={`w-28 shrink-0 overflow-hidden ${faded ? "opacity-30" : ""}`}>
-        <Signature name={guest.name} signature={guest.signature} />
-      </span>
-      <span className="min-w-0 flex-1 basis-52">
-        <span className="block truncate font-mono text-xs text-foreground">{guest.name}</span>
-        <span className="mt-1 block break-words font-mono text-micro theme-muted">
-          {[guest.email, guest.phone].filter(Boolean).join(" · ")}
-        </span>
-        {guest.instagram ? (
-          <a
-            href={`https://www.instagram.com/${guest.instagram}/`}
-            target="_blank"
-            rel="noreferrer"
-            aria-label={`${guest.name} on Instagram`}
-            className="inline-flex min-h-11 items-center font-mono text-micro text-foreground underline underline-offset-4"
-          >
-            @{guest.instagram}
-          </a>
-        ) : null}
-        <span className="mt-1 block font-mono text-micro theme-faint">
-          {details.filter(Boolean).join(" · ")}
-        </span>
-      </span>
-      <span className="flex flex-wrap gap-x-2">{children}</span>
-    </li>
-  );
-}
-
-/** Open by itself when their email came back; tucked away otherwise. */
-function FixEmail({
-  request,
-  busy,
-  onFix,
-}: {
-  request: InvitationRequestView;
-  busy: boolean;
-  onFix: (email: string) => void;
-}) {
-  return (
-    <details open={request.emailFailed} className="basis-full">
-      <summary className="min-h-11 cursor-pointer py-3 font-mono text-micro theme-muted">
-        {request.emailFailed ? "their email bounced, fix the address" : "fix their email"}
-      </summary>
-      <form
-        className="flex flex-wrap items-center gap-2"
-        onSubmit={(event) => {
-          event.preventDefault();
-          onFix(String(new FormData(event.currentTarget).get("email")));
-        }}
-      >
-        <input
-          key={request.email}
-          name="email"
-          type="email"
-          required
-          autoComplete="off"
-          defaultValue={request.email}
-          aria-label={`${request.name}'s email`}
-          className="min-h-11 min-w-0 flex-1 basis-52 rounded border theme-border bg-transparent px-3 font-mono text-base"
-        />
-        <button type="submit" disabled={busy} className={ACTION}>
-          save and send again
-        </button>
-      </form>
-    </details>
-  );
-}
-
 const LIST = "mt-4 divide-y theme-border border-y theme-border";
-const EMPTY = "mt-4 border-y theme-border py-5 font-mono text-xs theme-faint";
 const HELP = "mt-2 max-w-xl font-mono text-micro leading-relaxed theme-muted";
 
 /** Who gets in, what the wall says at the party, and whether the invitation is the homepage. */
@@ -276,9 +164,10 @@ export function InvitationPanel({
     );
   }
 
+  const groups = groupGuests(view);
+  const counts = countGuests(groups);
   const arrived = view.replies.filter((reply) => reply.arrivedAt).length;
   const waiting = view.requests.filter((request) => request.status === "waiting");
-  const turnedAway = view.requests.filter((request) => request.status === "out");
   const letInAll = async () => {
     const sure = await confirm({
       title: `Let all ${waiting.length} in?`,
@@ -304,6 +193,23 @@ export function InvitationPanel({
             {view.approval ? "you say who gets in" : "everyone gets straight in"}
           </AdminStatus>
         </div>
+        <p className="mt-3 font-mono text-xs text-foreground">
+          {[
+            `${counts.in} in`,
+            arrived > 0 && `${arrived} here`,
+            counts.unanswered > 0 && `+1s not answered: ${counts.unanswered}`,
+            counts.out > 0 && `${counts.out} said no`,
+            view.spaces !== undefined &&
+              `${view.spaces} ${view.spaces === 1 ? "space" : "spaces"} left`,
+          ]
+            .filter(Boolean)
+            .join(" · ")}
+        </p>
+        {view.spaces !== undefined && counts.waiting > view.spaces ? (
+          <p className="mt-1 font-mono text-micro text-foreground">
+            More people are waiting than you have space for.
+          </p>
+        ) : null}
         <p className={HELP}>
           {view.approval
             ? "Everyone who answers, +1s included, waits here and gets an email saying you'll let them know. Their ticket goes out when you let them in."
@@ -334,72 +240,14 @@ export function InvitationPanel({
             {view.approval ? "let everyone straight in instead" : "let me say who gets in"}
           </button>
         </div>
-        {waiting.length > 0 ? (
-          <ul className={LIST}>
-            {waiting.map((request) => (
-              <Guest
-                key={request.id}
-                guest={request}
-                details={[request.design, request.broughtBy && `${request.broughtBy}'s +1`]}
-              >
-                <button
-                  type="button"
-                  disabled={busy}
-                  className={ACTION}
-                  aria-label={`Let ${request.name} in`}
-                  onClick={() =>
-                    void change({ action: "approve", id: request.id }, `${request.name} is in`)
-                  }
-                >
-                  let in
-                </button>
-                <button
-                  type="button"
-                  disabled={busy}
-                  className={ACTION}
-                  aria-label={`Say no to ${request.name}`}
-                  onClick={() => void turnAway(request, "decline")}
-                >
-                  say no
-                </button>
-                <FixEmail
-                  request={request}
-                  busy={busy}
-                  onFix={(email) =>
-                    void change(
-                      { action: "correct-email", id: request.id, email },
-                      `Saved, and ${request.name} has been emailed`,
-                    )
-                  }
-                />
-              </Guest>
-            ))}
-          </ul>
-        ) : null}
-        {turnedAway.length > 0 ? (
-          <details className="mt-4">
-            <summary className="min-h-11 cursor-pointer py-3 font-mono text-micro theme-muted">
-              {turnedAway.length} not coming in
-            </summary>
-            <ul className={LIST}>
-              {turnedAway.map((request) => (
-                <Guest key={request.id} guest={request} details={[request.design]} faded>
-                  <button
-                    type="button"
-                    disabled={busy}
-                    className={ACTION}
-                    aria-label={`Let ${request.name} in after all`}
-                    onClick={() =>
-                      void change({ action: "approve", id: request.id }, `${request.name} is in`)
-                    }
-                  >
-                    let in after all
-                  </button>
-                </Guest>
-              ))}
-            </ul>
-          </details>
-        ) : null}
+        <InvitationGuests
+          groups={groups}
+          busy={busy}
+          change={change}
+          turnAway={turnAway}
+          onRefresh={() => void load()}
+          onDownload={() => downloadList(groups)}
+        />
       </div>
 
       <div className="border-t theme-border pt-6">
@@ -567,78 +415,6 @@ export function InvitationPanel({
             ))}
           </ul>
         ) : null}
-      </div>
-
-      <div className="border-t theme-border pt-6">
-        <div className="flex flex-wrap items-start justify-between gap-3">
-          <div>
-            <h4 className="font-serif text-2xl">
-              {view.replies.length} in{arrived > 0 ? `, ${arrived} here` : ""}
-            </h4>
-          </div>
-          <div className="flex gap-x-3">
-            <button type="button" className={ACTION} disabled={busy} onClick={() => void load()}>
-              refresh
-            </button>
-            {view.replies.length + view.requests.length > 0 ? (
-              <button
-                type="button"
-                className={ACTION}
-                onClick={() => downloadList(view.replies, view.requests)}
-              >
-                download the list
-              </button>
-            ) : null}
-          </div>
-        </div>
-        {view.replies.length === 0 ? (
-          <p className={EMPTY}>nobody is in yet</p>
-        ) : (
-          <ul className={LIST}>
-            {view.replies.map((reply) => (
-              <Guest
-                key={reply.id}
-                guest={reply}
-                faded={reply.hidden}
-                details={[
-                  reply.design,
-                  reply.plusOne && `invited ${reply.plusOne}`,
-                  reply.arrivedAt && "here",
-                ]}
-              >
-                <button
-                  type="button"
-                  disabled={busy}
-                  className={ACTION}
-                  aria-label={
-                    reply.hidden
-                      ? `Put ${reply.name} back on the wall`
-                      : `Hide ${reply.name} from the wall`
-                  }
-                  onClick={() =>
-                    void change(
-                      { action: "hide", id: reply.id, hidden: !reply.hidden },
-                      reply.hidden ? "Back on the wall" : "Hidden from the wall",
-                    )
-                  }
-                >
-                  {reply.hidden ? "put back" : "hide from wall"}
-                </button>
-                {reply.arrivedAt ? null : (
-                  <button
-                    type="button"
-                    disabled={busy}
-                    className={ACTION}
-                    aria-label={`Take ${reply.name} off the list`}
-                    onClick={() => void turnAway(reply, "remove")}
-                  >
-                    take off the list
-                  </button>
-                )}
-              </Guest>
-            ))}
-          </ul>
-        )}
       </div>
     </section>
   );

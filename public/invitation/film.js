@@ -1579,14 +1579,15 @@
     live
       .send(
         $("#pf .big"),
-        () => live.bring($("#pn").value, $("#pe").value),
+        () => live.bring($("#pn").value, $("#pe").value, $("#pk").value),
         (error) => err("pe", error.message),
       )
       .then((sent) => {
         if (!sent) return;
         document.activeElement.blur();
         adding(false);
-        $(".plus").hidden = true;
+        $("#pf").reset();
+        $(".plus").hidden = !live.canBring();
         $("#donep").textContent =
           `Your ticket's in your email. ${sent.name}'s got one to sign too.`;
         $("#doneh").focus({ preventScroll: true });

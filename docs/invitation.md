@@ -117,8 +117,17 @@ with the site's normal transfer.
   not, and in the ticket email, so don't put the address in the group. This repository is public:
   keep the link in the web service's variables. Unset, the button is left out. If it leaks, reset it
   in WhatsApp and change the variable.
-- A guest has one +1. The +1 gets an email, signs for themselves, and is let in like anyone else.
-  A +1 can't bring one of their own. They're matched by email, so signing with another address gets past it.
+- A guest has one +1 unless you give them another number, from 0 to 5, on the invitation tab. Extra places aren't
+  mentioned to guests. The +1 gets an email, signs for themselves, and is let in like anyone else. They're matched by
+  email, so signing with another address loses the link. A +1 starts with none of their own.
+- **Add my +1** in the ticket email opens the form straight away (`&bring=1`). "Who are they to you?" is optional and
+  only admins see it.
+- The invitation tab lists everybody once, with each +1 under the guest who named them first. "Don't know them" is
+  anybody waiting with no Instagram and no word on who they are.
+- `INVITATION_HOST_WHATSAPP` is your own number, digits only with the country code. Somebody waiting who left no
+  Instagram gets a "Message me" link with the message started. Guests can see the number. Unset, the link is left out.
+- For a daily email of who's waiting, add yourself in admin → alerts with **daily digest** and **people waiting for a
+  yes**. Nothing is sent on a day nobody is waiting.
 - The gold cloth: trousers dance behind it to a muffled song, get caught when it comes down, and run off. No browser
   plays sound before the first touch, so until then the cloth only twitches. Reduce motion leaves them out.
 - The clip is made in the browser. Nothing is uploaded.

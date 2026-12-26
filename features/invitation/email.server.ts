@@ -69,6 +69,7 @@ export function invitationDateLine(event: EventRecord): string {
 }
 
 const PLACE_TO_COME = "I'll tell you where once it's confirmed.";
+const PLUS_ONE_LINE = "Add them now, so you're not asking me on the day.";
 const WHATSAPP_LINE = "Anything you need to know, I'll say it in there.";
 
 async function signatureRow(
@@ -130,6 +131,7 @@ export async function renderInvitationTicketEmail(input: {
   const date = invitationDateLine(event);
   const manage = buildAppUrl(origin, MANAGE_PATH);
   const again = buildAppUrl(origin, INVITATION_PATH, { search: { ticket: input.ticketId } });
+  const bring = `${again}&bring=1`;
   const present = isPaymentsConfigured() ? buildAppUrl(origin, PRESENT_PATH) : null;
   const whatsapp = whatsappGroupUrl();
   const signature = await signatureRow(l, reply, name);
@@ -166,6 +168,15 @@ export async function renderInvitationTicketEmail(input: {
       `<p style="margin:0;font-size:15px;line-height:1.55;color:${l.quiet}">Show this at the door.</p>`,
       "14px 28px 0",
     ),
+    ...(input.canBring
+      ? [
+          row(
+            `<p style="margin:0;font-size:17px;line-height:1.5"><strong>Bringing someone?</strong><br>${PLUS_ONE_LINE}</p>`,
+            "34px 28px 0",
+          ),
+          row(button(l, "Add my +1", bring), "16px 28px 0"),
+        ]
+      : []),
     whatsapp ? row(button(l, "Join the WhatsApp", whatsapp), "28px 28px 0") : "",
     whatsapp
       ? row(
@@ -178,7 +189,7 @@ export async function renderInvitationTicketEmail(input: {
       "34px 28px 0",
     ),
     row(
-      `<p style="margin:0;font-size:15px;line-height:2.3">${input.canBring ? `${link("Add a +1", again)} &nbsp; ` : ""}${link("Add to calendar", input.calendarUrl)}<br>${link("Make a clip to post", again)}<br>${link("Manage my RSVP", manage)}</p>`,
+      `<p style="margin:0;font-size:15px;line-height:2.3">${link("Add to calendar", input.calendarUrl)}<br>${link("Make a clip to post", again)}<br>${link("Manage my RSVP", manage)}</p>`,
       "22px 28px 0",
     ),
     row(
@@ -197,12 +208,13 @@ export async function renderInvitationTicketEmail(input: {
     "",
     `Your ticket: ${input.ticketUrl}`,
     "Show it at the door.",
+    ...(input.canBring ? ["", `Bringing someone? ${PLUS_ONE_LINE}`, `Add my +1: ${bring}`] : []),
     ...(whatsapp ? ["", `Join the WhatsApp: ${whatsapp}`, WHATSAPP_LINE] : []),
     "",
     "One shiny piece. Trouser, shirt, boot. And be ready to dance.",
     "Or you're not getting in.",
     "",
-    `${input.canBring ? "Add a +1, or make" : "Make"} a clip to post: ${again}`,
+    `Make a clip to post: ${again}`,
     `Add to calendar: ${input.calendarUrl}`,
     `Manage my RSVP: ${manage}`,
     ...(present ? ["", `It's free. But if you want to get me a present: ${present}`] : []),

@@ -114,6 +114,7 @@ const live = (() => {
   let answer =
     managed && !managed.entry.ticket ? { waiting: true, whatsapp: config.guest.whatsapp } : null;
   if (answer) document.documentElement.classList.add("on-hold");
+  let bringing = new URLSearchParams(location.search).get("bring") === "1";
   let group = null,
     links = null;
   const next = document.createElement("span");
@@ -127,7 +128,7 @@ const live = (() => {
   style.textContent +=
     ".wa{display:flex;align-items:center;justify-content:center;text-decoration:none;white-space:nowrap;pointer-events:auto}" +
     ".links{display:flex;flex-wrap:wrap;gap:0 22px;font-size:15px;pointer-events:auto}.links>*{white-space:nowrap}.links [hidden]{display:none!important}" +
-    ".links>span{min-height:44px;display:flex;align-items:center;flex-wrap:wrap;white-space:normal}" +
+    ".links>a{min-height:44px;display:flex;align-items:center;color:inherit;text-decoration:underline;text-underline-offset:4px;text-decoration-thickness:1px}.links>span{min-height:44px;display:flex;align-items:center;flex-wrap:wrap;white-space:normal}" +
     ".links button{display:block;text-transform:inherit;width:auto!important;height:auto!important;min-width:0;min-height:44px!important;margin:0!important;padding:0!important;border:0;background:none;color:inherit;font:inherit!important;letter-spacing:inherit!important;cursor:pointer;text-decoration:underline;text-underline-offset:4px;text-decoration-thickness:1px}";
   document.head.append(style);
 
@@ -512,7 +513,7 @@ const live = (() => {
         signature: tidy(signature),
       });
       answer.signature = signature;
-      this.guest = { ticket: answer.ticket, plusOne: null };
+      this.guest = { ticket: answer.ticket, plusOnesLeft: 1 };
       document.documentElement.classList.add("on-hold");
       return answer;
     },
@@ -600,17 +601,34 @@ const live = (() => {
         };
         next.append(yes);
       }
+
+      // Somebody waiting who didn't leave their Instagram can say who they are.
+      if (answer?.waiting && answer.message && !links.querySelector(".who-am-i")) {
+        const say = document.createElement("a");
+        say.className = "who-am-i";
+        say.target = "_blank";
+        say.rel = "noopener";
+        say.textContent = "Not sure I'll know you? Message me";
+        say.href = answer.message;
+        links.prepend(say);
+      }
+
+      // "Add my +1" in the ticket email lands on the form itself, once.
+      if (bringing && this.canBring()) {
+        bringing = false;
+        setTimeout(() => (plus.matches("button") ? plus : document.querySelector("#b")).click(), 700);
+      }
       return group;
     },
 
-    /* Only somebody holding their own ticket can bring someone, only once, and not if they're a +1 themselves. */
+    /* Only somebody holding their own ticket can bring someone, and only as many as they've been given. */
     canBring() {
-      const { ticket, plusOne, noPlusOne } = this.guest || {};
-      return Boolean(ticket && !plusOne && !noPlusOne);
+      const { ticket, plusOnesLeft } = this.guest || {};
+      return Boolean(ticket && plusOnesLeft > 0);
     },
-    async bring(name, email) {
-      const sent = await post("plus-one", { ticket: this.guest.ticket, name, email });
-      this.guest.plusOne = sent.name;
+    async bring(name, email, relation) {
+      const sent = await post("plus-one", { ticket: this.guest.ticket, name, email, relation });
+      this.guest.plusOnesLeft = sent.left;
       return sent;
     },
 

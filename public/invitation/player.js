@@ -1700,7 +1700,7 @@ function makeGL(cv, scr, gly, eng, sig) {
     c.textAlign = "left";
     G && G.T.eng();
   }
-  const canBring = () => !guest && live.canBring();
+  const canBring = () => live.canBring();
   const firstOf = (i = "n") => {
     const n = $(i).value.trim().split(/\s+/)[0] || "";
     return n.slice(0, 1).toUpperCase() + n.slice(1, 14);
@@ -1930,7 +1930,7 @@ function makeGL(cv, scr, gly, eng, sig) {
     live
       .send(
         e.target.querySelector(".go"),
-        () => live.bring($("n2").value, $("m2").value),
+        () => live.bring($("n2").value, $("m2").value, $("k2").value),
         (error) => {
           $("em2").textContent = error.message;
           cardSize();
@@ -1943,6 +1943,7 @@ function makeGL(cv, scr, gly, eng, sig) {
         if (!sent) return;
         document.activeElement.blur();
         guest = firstOf("n2");
+        $("card2").reset();
         busy = true;
         Snd.fx("rack", 1);
         slide(0).then(() => {

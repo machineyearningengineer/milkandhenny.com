@@ -49,6 +49,7 @@ import { revealEmailLedgerRecipient } from "@/features/email-operations/email-op
 import { handleStripeWebhookEvent } from "@/features/event-operations/stripe-webhook.server";
 import { normaliseEventInput } from "@/features/events/events.server";
 import { putEvent } from "@/features/events/store.server";
+import { sendOperationsDigests } from "@/features/attendee-operations/notifications.server";
 import { hashEmailRecipient } from "@/lib/platform/email-outbox.server";
 import { homepageTakeover, invitationDocument } from "@/features/invitation/document.server";
 import {
@@ -63,9 +64,11 @@ import {
   setApproval,
   setNoteHidden,
   setNotes,
+  setPlusOnes,
   setReplyHidden,
   setTakeover,
   setWords,
+  waitingNames,
 } from "@/features/invitation/store.server";
 import { forgetTakeover } from "@/features/invitation/takeover.server";
 import { INVITATION_EVENT_SLUG as SLUG, WALL_WORDS } from "@/features/invitation/types";
@@ -143,7 +146,7 @@ const configIn = async (response: Response | null) =>
     )?.[1] ?? "null",
   ) as {
     design: string;
-    guest?: { name: string; plusOne: string | null; noPlusOne: boolean };
+    guest?: { name: string; plusOnesLeft: number };
   } | null;
 
 describeWithDatabase("invitation (postgres)", () => {
@@ -343,9 +346,66 @@ describeWithDatabase("invitation (postgres)", () => {
       invitePlusOne({ ticketId: ticket, name: "Kemi Ade", email }, context);
     expect(await bring("ada@example.com")).toMatchObject({ ok: false, status: 400 });
     expect(await bring("kemi@example.com", "NOPE")).toMatchObject({ ok: false, status: 404 });
-    expect(await bring("kemi@example.com")).toEqual({ ok: true, name: "Kemi" });
+    expect(await bring("kemi@example.com")).toEqual({ ok: true, name: "Kemi", left: 0 });
     expect(await bring("tobi@example.com")).toMatchObject({ ok: false, status: 409 });
-    expect((await readAdminView(SLUG)).replies[0].plusOne).toBe("Kemi Ade");
+    const { plusOnes, replies } = await readAdminView(SLUG);
+    expect(plusOnes).toMatchObject([
+      { name: "Kemi Ade", inviter: "Ada Lovelace", inviterId: replies[0].id },
+    ]);
+  });
+
+  it("lets Abel give somebody more +1s, or none", async () => {
+    await seed();
+    const ticketId = await signIn();
+    const bring = (email: string) =>
+      invitePlusOne({ ticketId, name: "Kemi Ade", email, relation: "my sister" }, context);
+    const [{ id }] = (await readAdminView(SLUG)).replies;
+
+    expect(await setPlusOnes(SLUG, id, 0)).toBe(true);
+    expect(await bring("kemi@example.com")).toMatchObject({ ok: false, status: 403 });
+    expect(await setPlusOnes(SLUG, id, 2)).toBe(true);
+    expect(await bring("kemi@example.com")).toMatchObject({ ok: true, left: 1 });
+    expect(await bring("kemi@example.com")).toMatchObject({ ok: false, status: 409 });
+    // Two at once can't both take the last one.
+    const both = await Promise.all([bring("tobi@example.com"), bring("sam@example.com")]);
+    expect(both.filter(({ ok }) => ok)).toHaveLength(1);
+
+    const view = await readAdminView(SLUG);
+    expect(view.replies[0].allowed).toBe(2);
+    expect(view.plusOnes).toHaveLength(2);
+    expect(view.plusOnes[0].relation).toBe("my sister");
+    expect(await setPlusOnes("another-event", id, 3)).toBe(false);
+  });
+
+  it("lists who's waiting for the daily email, and whose +1 they are", async () => {
+    await seed("published", 5, { approval: true });
+    expect(await waitingNames()).toEqual([]);
+    await answer();
+    const [ada] = (await readAdminView(SLUG)).requests;
+    await approveRequest(ada.id, context);
+    const [ticket] = await query<{ id: string }>("select id from tickets");
+    await invitePlusOne({ ticketId: ticket.id, name: "Kemi", email: "kemi@example.com" }, context);
+    await answer("kemi@example.com", "Kemi Ade");
+    expect(await waitingNames()).toEqual(["Kemi Ade (Ada Lovelace's +1)"]);
+
+    vi.stubEnv("APP_BASE_URL", "https://example.com");
+    await query(
+      `insert into admin_alert_recipients
+         (id,email_hash,email_hint,email_address,categories,event_slugs,cadence,digest_hour,status,verified_at)
+       values ('alert_recipient_1',repeat('c',64),'a•••','abel@example.com',array['rsvps-waiting'],'{}','digest',9,'active',now())`,
+    );
+    sendEmail.mockClear();
+    const nine = new Date("2026-12-28T09:10:00Z");
+    expect(await sendOperationsDigests(new Date("2026-12-28T08:10:00Z"))).toMatchObject({
+      queued: 0,
+    });
+    expect(await sendOperationsDigests(nine)).toMatchObject({ queued: 1 });
+    expect(sendEmail.mock.calls[0][0]).toMatchObject({
+      to: "abel@example.com",
+      subject: "1 waiting for your yes",
+      text: expect.stringContaining("Kemi Ade (Ada Lovelace's +1)"),
+    });
+    vi.unstubAllEnvs();
   });
 
   it("doesn't let a +1 bring a +1", async () => {
@@ -358,16 +418,17 @@ describeWithDatabase("invitation (postgres)", () => {
 
     expect(await bring(ada, "Kemi@example.com")).toMatchObject({ ok: true });
     const kemi = await signIn("kemi@example.com", "Kemi Ade");
-    expect(await guestOf(kemi)).toMatchObject({ noPlusOne: true });
+    expect(await guestOf(kemi)).toMatchObject({ plusOnesLeft: 0 });
     const sent = sendEmail.mock.calls.length;
     expect(await bring(kemi, "tobi@example.com")).toMatchObject({ ok: false, status: 403 });
     expect(sendEmail.mock.calls).toHaveLength(sent);
 
     // Being named by someone later takes nothing away from a guest who was already in.
     const tobi = await signIn("tobi@example.com", "Tobi B");
+    expect(await guestOf(tobi)).toMatchObject({ plusOnesLeft: 1 });
     expect(await bring(tobi, "ada@example.com")).toMatchObject({ ok: true });
-    expect(await guestOf(ada)).toMatchObject({ noPlusOne: false, plusOne: "Someone" });
-    expect(await guestOf(tobi)).toMatchObject({ noPlusOne: false });
+    expect(await guestOf(ada)).toMatchObject({ plusOnesLeft: 0 });
+    expect(await guestOf(tobi)).toMatchObject({ plusOnesLeft: 0 });
   });
 
   it("gives the +1 back when their email could not be sent", async () => {
@@ -376,7 +437,7 @@ describeWithDatabase("invitation (postgres)", () => {
     const input = { ticketId, name: "Kemi", email: "kemi@example.com" };
     sendEmail.mockResolvedValueOnce({ ok: false, error: "down" });
     expect(await invitePlusOne(input, context)).toMatchObject({ ok: false, status: 502 });
-    expect(await invitePlusOne(input, context)).toEqual({ ok: true, name: "Kemi" });
+    expect(await invitePlusOne(input, context)).toEqual({ ok: true, name: "Kemi", left: 0 });
   });
 
   it("shows live signatures on the wall, first names only, and marks arrivals", async () => {
@@ -478,7 +539,7 @@ describeWithDatabase("invitation (postgres)", () => {
     expect(body).not.toContain("</script><b>");
     expect(await configIn(response)).toMatchObject({
       design: "ring",
-      guest: { name: "</script><b>", plusOne: null },
+      guest: { name: "</script><b>", plusOnesLeft: 1 },
     });
     expect(
       (await configIn(await invitationDocument(page("/shiny-shokoto?ticket=NOPE"))))?.guest,

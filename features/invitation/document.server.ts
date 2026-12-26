@@ -14,7 +14,7 @@ import player from "./pages/player.html?raw";
 import ring from "./pages/ring.html?raw";
 import note from "./pages/note.html?raw";
 import wall from "./pages/wall.html?raw";
-import { cameAsPlusOne, eventForNote, plusOneFor, replyForTicket } from "./store.server";
+import { eventForNote, plusOnesLeft, replyForTicket } from "./store.server";
 import { invitationIsOpen, takeoverIsOn } from "./takeover.server";
 import {
   firstName,
@@ -39,9 +39,8 @@ type Guest = {
   name: string;
   ticket: string;
   signature: InvitationSignature;
-  plusOne: string | null;
-  /** They came as a +1 themselves, so they aren't offered one. */
-  noPlusOne: boolean;
+  /** How many more people they can bring. */
+  plusOnesLeft: number;
   whatsapp?: string;
 };
 
@@ -112,8 +111,7 @@ async function readGuest(reference: string) {
     name: firstName(ticket.holderName),
     ticket: ticket.accessReference ?? ticket.id,
     signature: reply.signature,
-    plusOne: await plusOneFor(ticket.id),
-    noPlusOne: await cameAsPlusOne(ticket.id),
+    plusOnesLeft: (await plusOnesLeft(ticket.id)).left,
     whatsapp: whatsappGroupUrl(),
   };
   return { design: reply.design, guest };
@@ -151,8 +149,7 @@ export async function invitationDocument(
               name: firstName(managed.entry.name),
               signature: managed.entry.signature,
               ticket: "",
-              plusOne: null,
-              noPlusOne: true,
+              plusOnesLeft: 0,
               whatsapp: whatsappGroupUrl(),
             },
           }

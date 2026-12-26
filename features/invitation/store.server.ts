@@ -372,52 +372,90 @@ export async function setReplyHidden(
   return row !== null;
 }
 
-/** Each guest gets one +1. Returns false when they have already used it. */
+/** One +1 each, none for somebody who came as a +1, or whatever number they've been given. */
+const ALLOWED = `coalesce(
+  (select given.plus_ones from invitation_replies given where given.ticket_id = mine.id),
+  case when exists (
+    select 1
+      from invitation_plus_ones named
+      join tickets theirs on theirs.id = named.ticket_id
+     where named.guest_email = lower(mine.email)
+       and theirs.id <> mine.id
+       and theirs.event_slug = mine.event_slug
+       and named.created_at <= mine.issued_at
+  ) then 0 else 1 end
+)`;
+const USED = "(select count(*)::int from invitation_plus_ones u where u.ticket_id = mine.id)";
+
+export async function plusOnesLeft(ticketId: string): Promise<{ allowed: number; left: number }> {
+  const row = await queryOne<{ allowed: number; used: number }>(
+    `select ${ALLOWED} as allowed, ${USED} as used from tickets mine where mine.id = $1`,
+    [ticketId],
+  );
+  const allowed = row?.allowed ?? 0;
+  return { allowed, left: Math.max(0, allowed - (row?.used ?? 0)) };
+}
+
+/** Holds the guest's ticket while counting, so two at once can't both take the last place. */
 export async function savePlusOne(
   ticketId: string,
-  guestName: string,
-  guestEmail: string,
-): Promise<boolean> {
-  const row = await queryOne<{ ticket_id: string }>(
-    `insert into invitation_plus_ones (ticket_id, guest_name, guest_email)
-     values ($1, $2, $3) on conflict (ticket_id) do nothing returning ticket_id`,
-    [ticketId, guestName, guestEmail],
-  );
-  return row !== null;
+  guest: { name: string; email: string; relation?: string },
+): Promise<"saved" | "again" | "full"> {
+  return transaction(async (client) => {
+    await client.query("select id from tickets where id = $1 for update", [ticketId]);
+    const [row] = (
+      await client.query<{ allowed: number; used: number; again: boolean }>(
+        `select ${ALLOWED} as allowed, ${USED} as used,
+                exists (select 1 from invitation_plus_ones
+                         where ticket_id = mine.id and guest_email = $2) as again
+           from tickets mine where mine.id = $1`,
+        [ticketId, guest.email],
+      )
+    ).rows;
+    if (row?.again) return "again";
+    if (!row || row.used >= row.allowed) return "full";
+    await client.query(
+      `insert into invitation_plus_ones (ticket_id, guest_name, guest_email, relation)
+       values ($1, $2, $3, $4)`,
+      [ticketId, guest.name, guest.email, guest.relation ?? null],
+    );
+    return "saved";
+  });
 }
 
-export async function removePlusOne(ticketId: string): Promise<void> {
-  await query("delete from invitation_plus_ones where ticket_id = $1", [ticketId]);
+export async function removePlusOne(ticketId: string, email: string): Promise<void> {
+  await query("delete from invitation_plus_ones where ticket_id = $1 and guest_email = $2", [
+    ticketId,
+    email,
+  ]);
 }
 
-/** True for a guest who was already somebody's +1 when they got their ticket. They can't bring one of their own. */
-export async function cameAsPlusOne(ticketId: string): Promise<boolean> {
-  const row = await queryOne<{ came: boolean }>(
-    `select exists (
-       select 1
-         from tickets mine
-         join invitation_plus_ones p on p.guest_email = lower(mine.email)
-         join tickets theirs on theirs.id = p.ticket_id
-        where mine.id = $1
-          and theirs.id <> mine.id
-          and theirs.event_slug = mine.event_slug
-          and p.created_at <= mine.issued_at
-     ) as came`,
-    [ticketId],
+/** Lets one guest bring more people than everyone else, or none. */
+export async function setPlusOnes(slug: string, replyId: string, count: number): Promise<boolean> {
+  if (!UUID.test(replyId)) return false;
+  const row = await queryOne(
+    "update invitation_replies set plus_ones = $3 where event_slug = $1 and id = $2 returning id",
+    [slug, replyId, count],
   );
-  return row?.came ?? false;
+  return Boolean(row);
 }
 
-export async function plusOneFor(ticketId: string): Promise<string | null> {
-  const row = await queryOne<{ guest_name: string }>(
-    "select guest_name from invitation_plus_ones where ticket_id = $1",
-    [ticketId],
+/** Everyone waiting for a yes, oldest first, for the daily email. */
+export async function waitingNames(): Promise<string[]> {
+  const rows = await query<{ name: string; inviter: string | null }>(
+    `select q.name,
+            (select t.holder_name from invitation_plus_ones p join tickets t on t.id = p.ticket_id
+              where p.guest_email = q.email and t.event_slug = q.event_slug
+              order by p.created_at limit 1) as inviter
+       from invitation_requests q join events e on e.slug = q.event_slug
+      where q.status = 'waiting' and coalesce(e.ends_at, e.starts_at) > now()
+      order by q.created_at, q.id`,
   );
-  return row?.guest_name ?? null;
+  return rows.map(({ name, inviter }) => (inviter ? `${name} (${inviter}'s +1)` : name));
 }
 
 export async function readAdminView(eventSlug: string): Promise<InvitationAdminView> {
-  const [settings, requests, notes, rows] = await Promise.all([
+  const [settings, requests, notes, rows, invited, room] = await Promise.all([
     queryOne<{
       takeover: boolean;
       approval: boolean;
@@ -468,15 +506,46 @@ export async function readAdminView(eventSlug: string): Promise<InvitationAdminV
       hidden_at: Date | null;
       redeemed_at: Date | null;
       created_at: Date;
-      guest_name: string | null;
+      allowed: number;
     }>(
-      `select r.id, t.holder_name, t.email, r.phone, r.instagram, r.design, r.signature, r.hidden_at,
-              t.redeemed_at, r.created_at, p.guest_name
+      `select r.id, mine.holder_name, mine.email, r.phone, r.instagram, r.design, r.signature, r.hidden_at,
+              mine.redeemed_at, r.created_at, ${ALLOWED} as allowed
          from invitation_replies r
-         join tickets t on t.id = r.ticket_id
-         left join invitation_plus_ones p on p.ticket_id = r.ticket_id
-        where r.event_slug = $1 and t.status = 'valid'
+         join tickets mine on mine.id = r.ticket_id
+        where r.event_slug = $1 and mine.status = 'valid'
         order by r.created_at desc, r.id`,
+      [eventSlug],
+    ),
+    query<{
+      guest_name: string;
+      guest_email: string;
+      relation: string | null;
+      created_at: Date;
+      inviter: string;
+      inviter_id: string | null;
+    }>(
+      `select p.guest_name, p.guest_email, p.relation, p.created_at, t.holder_name as inviter,
+              r.id as inviter_id
+         from invitation_plus_ones p
+         join tickets t on t.id = p.ticket_id
+         left join invitation_replies r on r.ticket_id = t.id and t.status = 'valid'
+        where t.event_slug = $1
+        order by p.created_at, p.guest_email`,
+      [eventSlug],
+    ),
+    // The same free ticket an answer turns into, and the event's own limit if it's lower.
+    queryOne<{ spaces: number | null }>(
+      `select least(
+                (select tt.quantity - (select count(*) from tickets k
+                                        where k.event_slug = e.slug and k.ticket_type_id = tt.id
+                                          and k.status = 'valid')
+                   from ticket_types tt
+                  where tt.event_slug = e.slug and tt.price_minor = 0 and not tt.hidden
+                  order by tt.position limit 1),
+                e.capacity - (select count(*) from tickets k
+                               where k.event_slug = e.slug and k.status = 'valid')
+              )::int as spaces
+         from events e where e.slug = $1`,
       [eventSlug],
     ),
   ]);
@@ -499,6 +568,15 @@ export async function readAdminView(eventSlug: string): Promise<InvitationAdminV
       broughtBy: request.brought_by ?? undefined,
       emailFailed: request.email_failed ?? false,
     })),
+    plusOnes: invited.map((guest) => ({
+      name: guest.guest_name,
+      email: guest.guest_email,
+      relation: guest.relation ?? undefined,
+      createdAt: guest.created_at.toISOString(),
+      inviter: guest.inviter,
+      inviterId: guest.inviter_id ?? undefined,
+    })),
+    spaces: room?.spaces == null ? undefined : Math.max(0, room.spaces),
     wallPath: settings?.wall_token ? wallPath(settings.wall_token) : undefined,
     replies: rows.map((row) => ({
       id: row.id,
@@ -511,7 +589,7 @@ export async function readAdminView(eventSlug: string): Promise<InvitationAdminV
       hidden: row.hidden_at !== null,
       arrivedAt: row.redeemed_at?.toISOString(),
       createdAt: row.created_at.toISOString(),
-      plusOne: row.guest_name ?? undefined,
+      allowed: row.allowed,
     })),
   };
 }

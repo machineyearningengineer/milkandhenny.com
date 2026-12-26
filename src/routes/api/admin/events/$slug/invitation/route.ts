@@ -14,12 +14,18 @@ import {
   setApproval,
   setNoteHidden,
   setNotes,
+  setPlusOnes,
   setReplyHidden,
   setTakeover,
   setWords,
 } from "@/features/invitation/store.server";
 import { forgetTakeover, invitationIsOpen } from "@/features/invitation/takeover.server";
-import { INVITATION_EVENT_SLUG, MAX_WALL_LINE, MAX_WALL_WORDS } from "@/features/invitation/types";
+import {
+  INVITATION_EVENT_SLUG,
+  MAX_PLUS_ONES,
+  MAX_WALL_LINE,
+  MAX_WALL_WORDS,
+} from "@/features/invitation/types";
 import { apiErrorFromRequest } from "@/lib/platform/api-error";
 import { getBaseUrlForRequest } from "@/lib/shared/config";
 
@@ -83,6 +89,15 @@ async function handlePOST(request: Request, slug: string) {
         });
         if (!outcome.ok) return Response.json({ error: outcome.error }, { status: outcome.status });
         return Response.json({ ...(await readAdminView(slug)), emailed: outcome.emailed });
+      }
+      case "plus-ones": {
+        const { id, count } = body;
+        if (typeof id !== "string" || !Number.isInteger(count)) break;
+        if ((count as number) < 0 || (count as number) > MAX_PLUS_ONES) break;
+        if (!(await setPlusOnes(slug, id, count as number))) {
+          return Response.json({ error: "They're no longer on the list" }, { status: 404 });
+        }
+        return Response.json(await readAdminView(slug));
       }
       case "words": {
         if (!Array.isArray(body.words)) break;

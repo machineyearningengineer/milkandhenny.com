@@ -2362,7 +2362,7 @@
     live
       .send(
         pf.querySelector(".yes"),
-        () => live.bring(pn.value, pe.value),
+        () => live.bring(pn.value, pe.value, $("#pk").value),
         (error) => {
           $("#pe-e").textContent = error.message;
           slot();
@@ -2374,7 +2374,8 @@
         $(".said").textContent = `${plus} gets their own to sign.`;
         pf.hidden = true;
         $("#in").classList.remove("plus");
-        $("#add").hidden = true;
+        $("#add").hidden = !live.canBring();
+        pf.reset();
         slot();
         st.face = 0;
         if (!RM.matches) st.om += 12;

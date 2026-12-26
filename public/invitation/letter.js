@@ -1143,7 +1143,7 @@ function invite(el, mode) {
     live
       .send(
         f.querySelector(".go"),
-        () => live.bring(f.pn.value, f.pe.value),
+        () => live.bring(f.pn.value, f.pe.value, f.pk.value),
         (error) => (er.textContent = error.message),
       )
       .then((sent) => {
@@ -1152,7 +1152,7 @@ function invite(el, mode) {
         f.reset();
         $(".done p").textContent =
           `${sent.name}'s getting their own post. They have to sign for it too.`;
-        $(".share").hidden = true;
+        $(".share").hidden = !live.canBring();
       });
   };
   $(".skip").onclick = () => live.leave();
