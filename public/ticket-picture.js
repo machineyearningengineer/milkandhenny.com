@@ -29,6 +29,12 @@
     pen.fillStyle = "#fff";
     pen.fillRect(0, 0, WIDTH, HEIGHT);
     pen.drawImage(picture, 120, 120, 840, 840);
+    // The frame every ticket has.
+    pen.strokeStyle = "#a8a29e";
+    pen.lineWidth = 9;
+    pen.beginPath();
+    pen.roundRect(110, 110, 860, 860, 36);
+    pen.stroke();
     pen.fillStyle = "#1c1917";
     pen.textAlign = "center";
     const write = (text, y, size, weight) => {
