@@ -65,7 +65,7 @@ export function PasskeyOffer({
           type="button"
           disabled={busy}
           onClick={() => void leave()}
-          className="mh-action mh-action--secondary whitespace-nowrap px-1 disabled:opacity-45"
+          className="mh-action mh-action--quiet justify-self-end whitespace-nowrap disabled:opacity-45"
         >
           Not now
         </button>
