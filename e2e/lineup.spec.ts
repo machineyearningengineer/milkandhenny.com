@@ -271,7 +271,12 @@ test("a DJ claims inline, updates the time note, undoes it and edits their name"
   expect(edges.slice(0, 2)).toEqual(edges.slice(2));
   await phone.getByRole("button", { name: /Claim 1:00am/ }).click();
   await expect(phone.getByRole("dialog")).toHaveCount(0);
-  await phone.getByLabel("Your DJ name").fill("DJ Inline");
+  const name = moment.locator("h3").getByLabel("Your DJ name");
+  await expect(name).toBeFocused();
+  expect((await name.boundingBox())!.height).toBeLessThan(32);
+  await expect(moment.getByText("Timed cues", { exact: true })).toBeVisible();
+  await expect(moment.getByText("Note", { exact: true })).toBeVisible();
+  await name.fill("DJ Inline");
   await phone.getByRole("button", { name: "claim this slot", exact: true }).click();
   await phone.getByRole("button", { name: "done" }).click();
   for (const [label, value] of [
@@ -304,6 +309,9 @@ test("an organiser drags a DJ and can move them back by tap", async ({ page }) =
   await waitForAppHydration(page);
   await page.getByRole("button", { name: "timed cues", exact: true }).click();
   await expect(page.getByRole("dialog", { name: "Timed cues" })).toBeVisible();
+  await page.keyboard.press("Escape");
+  await page.getByRole("button", { name: /The big moment, edit/ }).click();
+  await expect(page.getByRole("dialog", { name: "Edit slot" })).toBeVisible();
   await page.keyboard.press("Escape");
   const move = page.getByRole("button", { name: "Edit DJ name at 11:00pm", exact: true });
   const dest = page.getByRole("button", { name: "Edit DJ name at 11:30pm" });

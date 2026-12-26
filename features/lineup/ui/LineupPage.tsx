@@ -293,6 +293,25 @@ export function LineupPage() {
   const details = (slot: LineupSlot, cues: LineupBar[] = []) => (
     <SlotDetails
       key={slot.id}
+      onHighlight={owner ? () => setSheet({ kind: "slot", slotId: slot.id }) : undefined}
+      claiming={
+        claiming === slot.id && !slot.djName && !board.locked && !owner && !mySlotId ? (
+          <input
+            name="djName"
+            required
+            aria-label="Your DJ name"
+            placeholder="Your DJ name"
+            ref={focusName}
+            maxLength={LINEUP_LIMITS.name}
+            form={"claim-" + slot.id}
+            className="lineup-inline"
+            enterKeyHint="done"
+            onKeyDown={(event) => {
+              if (event.key === "Escape") setClaiming(null);
+            }}
+          />
+        ) : null
+      }
       cues={cues.map((bar) =>
         owner ? (
           <button
@@ -466,6 +485,7 @@ export function LineupPage() {
     if (claiming === slot.id)
       return (
         <form
+          id={"claim-" + slot.id}
           className="flex w-full flex-wrap items-center gap-2"
           onSubmit={async (event) => {
             event.preventDefault();
@@ -483,15 +503,6 @@ export function LineupPage() {
               });
           }}
         >
-          <input
-            name="djName"
-            required
-            aria-label="Your DJ name"
-            placeholder="Your DJ name"
-            ref={focusName}
-            maxLength={LINEUP_LIMITS.name}
-            className="w-full rounded border px-2 py-2 text-base"
-          />
           <button type="submit" className="lineup-link" disabled={saving}>
             claim this slot
           </button>
