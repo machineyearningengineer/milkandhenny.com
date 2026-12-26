@@ -28,8 +28,8 @@ Use blast-radius-based verification:
   Run the full `pnpm test` suite for cross-feature changes or release candidates.
 - Run `pnpm build` when bundling, server/client boundaries, build inputs, or deployment packaging
   changed.
-- Run focused Playwright journeys when browser behavior changed. Run `pnpm verify:release` for a
-  release candidate or when explicitly requested.
+- Run focused Playwright journeys when browser behavior changed. Run `pnpm verify:release` when
+  releasing a commit CI has not passed, or when explicitly requested.
 - For documentation-only changes, verify formatting, local links, referenced paths, and documented
   commands; source tests are unnecessary unless the documentation change exposes a code mismatch.
 

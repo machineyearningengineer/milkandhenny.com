@@ -75,21 +75,64 @@ Postgres leases. No separate maintenance service is required. The one cron servi
 
 ### Safe Railway release
 
-Run the release gate from the repository root:
+Merging to `main` deploys `web` and `media-worker` by itself, and Railway does not wait for CI, so
+merge only once CI has passed. Wait for the merged commit to be live:
+
+```bash
+(
+  git fetch origin main || exit 1
+  sha=$(git rev-parse origin/main) || exit 1
+  for _ in $(seq 40); do
+    live=$(curl -fsS --max-time 10 https://milkandhenny.com/api/health | jq -r .commit)
+    [ "$live" = "$sha" ] && echo "live: $sha" && exit 0
+    sleep 15
+  done
+  echo "not live yet, last answer: $live"
+  exit 1
+)
+```
+
+Compare `commit`, not `version`, which can be a fixed label. If the loop gives up, look at
+`railway deployment list --service web`. The commit never matches when the change touched no watched
+path, or when a later merge replaced it. The health endpoint covers `web` only; check the worker with
+`railway deployment list --service media-worker`.
+
+To release a commit without merging, verify it first. If CI passed on exactly this commit, run
+only `pnpm test:coverage`: every Vitest test, plus the coverage thresholds CI does not enforce.
+Without a CI pass, run the whole gate:
 
 ```bash
 pnpm verify:release
 ```
 
-Then deploy the verified tree:
+Then upload it and wait for that deployment. `railway up` sends the folder as it is, uncommitted
+edits included, so this stops unless the tree is clean. It also names the project and environment,
+because in a folder that is not linked `railway up` can create a new project. An uploaded tree has no
+commit to compare, so the loop follows the deployment ID:
 
 ```bash
-railway up --detach -m "release: describe the change"
+(
+  service=web
+  [ -z "$(git status --porcelain)" ] || { echo "uncommitted changes, not uploading"; exit 1; }
+  project=$(railway list --json | jq -er '.[] | select(.name == "milkandhenny").id') || { echo "project not found"; exit 1; }
+  target=(--project "$project" --environment production --service "$service")
+  id=$(railway up "${target[@]}" --detach --json -m "release: describe the change" | tail -n 1 | jq -er .deploymentId) || { echo "upload failed"; exit 1; }
+  for _ in $(seq 60); do
+    state=$(railway deployment list "${target[@]}" --json | jq -r --arg id "$id" '.[] | select(.id == $id).status')
+    case "$state" in SUCCESS | FAILED | CRASHED | REMOVED | SKIPPED) break ;; esac
+    sleep 15
+  done
+  echo "$service $id: $state"
+  [ "$state" = SUCCESS ]
+)
 ```
 
-Wait for the new deployment to reach `SUCCESS`. A queued or building
-deployment is not a completed release. After it succeeds, check the health
-endpoint and canonical origin:
+This updates only `web`. When the change affects media processing, run it again with
+`service=media-worker`.
+It does not update the database either. `web` will not become healthy until any new migration has been
+applied, so see [how that is done](./postgres-runtime-roles.md) first.
+
+Both blocks exit non-zero on failure or timeout. Only `SUCCESS` is a completed release. Then check the health endpoint and canonical origin:
 
 ```bash
 curl --fail https://milkandhenny.com/api/health

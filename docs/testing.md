@@ -17,7 +17,7 @@ evidence. Do not repeatedly run the full suite while iterating.
 | `pnpm test`             | All Vitest tests                                | Postgres suites skip without Postgres |
 | `pnpm test:coverage`    | All Vitest tests with the release coverage gate | Postgres suites skip without Postgres |
 | `pnpm test:e2e`         | Critical browser journeys                       | Postgres, S3 test server, Chromium    |
-| `pnpm verify:release`   | Full local release gate                         | Postgres, S3 test server, Chromium    |
+| `pnpm verify:release`   | Full gate for a commit CI has not passed        | Postgres, Redis, S3 server, Chromium  |
 
 ## CI
 
@@ -150,15 +150,20 @@ pnpm test:unit
 Use a focused test file when a whole tier is unnecessary. Run the full `pnpm test` suite for
 cross-feature changes or release candidates.
 
-For a release candidate or deployment, run:
+When CI has passed on the exact commit being released, one command is left. It runs every Vitest
+test, where a pull request runs only those its changes can reach, and enforces the coverage
+thresholds, which CI does not:
+
+```bash
+pnpm test:coverage
+```
+
+Without a CI pass, run the full gate with the same test services that CI provides. It repeats CI's
+checks, build and browser journeys:
 
 ```bash
 pnpm verify:release
 ```
-
-The release command is intentionally broader: it includes coverage, the real
-browser flow, and the production build. It should be run with the same test
-services that CI provides.
 
 For a documentation-only change, verify Markdown formatting, local links, referenced paths, and
 documented commands. Source tests are not required unless the audit exposes a code/configuration

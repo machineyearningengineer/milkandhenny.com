@@ -7,6 +7,7 @@ const PUBLIC_DISCOVERY_CACHE_CONTROL =
   "public, max-age=0, s-maxage=3600, stale-while-revalidate=3600, stale-if-error=86400";
 const STATIC_ROOT_IMAGE_PATHS = [
   "/MAHLogo.svg",
+  "/MAHLogo.webp",
   "/MAHtext.svg",
   "/apple-icon.png",
   "/email-logo.png",

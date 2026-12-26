@@ -230,7 +230,7 @@ export function Finale({ ticketHref }: { ticketHref: string }) {
       <div className="pitch-night-finale-inner">
         <AppImage
           data-final-logo
-          src="/MAHLogo.svg"
+          src="/MAHLogo.webp"
           alt=""
           width={1693}
           height={1100}
