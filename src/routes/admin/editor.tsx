@@ -55,7 +55,14 @@ function AdminEditorPage() {
           </p>
           <Link
             to="/admin"
-            search={{ view: "overview" }}
+            search={{
+              view: "overview",
+              ...(auth.status === 403
+                ? {}
+                : {
+                    next: slug ? `/admin/editor?slug=${encodeURIComponent(slug)}` : "/admin/editor",
+                  }),
+            }}
             className="inline-flex min-h-11 items-center font-mono text-xs underline"
           >
             {auth.status === 403 ? "return to admin" : "go to admin login"}

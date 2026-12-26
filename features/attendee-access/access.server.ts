@@ -548,15 +548,17 @@ export async function inspectAttendeeAccessLink(input: {
   issue?: "invalid" | "expired" | "used";
   /** Where the request started. Only given to someone holding the genuine link. */
   returnTo?: string;
+  consumedPersonId?: string;
 }> {
   if (!input.challengeId || !input.token) return { available: false, issue: "invalid" };
   const challenge = await queryOne<{
     token_hash: string;
     expires_at: Date;
     consumed_at: Date | null;
+    consumed_person_id: string | null;
     return_to: string;
   }>(
-    `select token_hash,expires_at,consumed_at,return_to
+    `select token_hash,expires_at,consumed_at,consumed_person_id::text,return_to
        from event_person_login_challenges where id = $1`,
     [input.challengeId],
   );
@@ -564,7 +566,14 @@ export async function inspectAttendeeAccessLink(input: {
     return { available: false, issue: "invalid" };
   }
   const returnTo = safeReturnTo(challenge.return_to);
-  if (challenge.consumed_at) return { available: false, issue: "used", returnTo };
+  if (challenge.consumed_at) {
+    return {
+      available: false,
+      issue: "used",
+      returnTo,
+      consumedPersonId: challenge.consumed_person_id ?? undefined,
+    };
+  }
   if (challenge.expires_at.getTime() <= Date.now()) {
     return { available: false, issue: "expired", returnTo };
   }

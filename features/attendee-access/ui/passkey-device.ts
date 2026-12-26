@@ -47,13 +47,16 @@ export const passkeyDevice = (): PasskeyDevice => ({
 export const rememberPasskeyHere = () => setStored("passkeyHere", "1");
 
 /** The browser's own words here are for developers. Ours are the server's, and safe to show. */
-export function passkeyProblem(error: unknown): string {
+export function passkeyProblem(
+  error: unknown,
+  otherwise = "Use a code from your email instead.",
+): string {
   const name = error instanceof Error ? error.name : "";
   const code = error instanceof Error && "code" in error;
   if (name === "NotAllowedError" || name === "AbortError") return "That was cancelled. Try again.";
   if (name === "InvalidStateError") return "This device is already set up.";
   if (name === "Error" && !code && error instanceof Error) return error.message;
-  return "That didn't work here. Use a code from your email instead.";
+  return `That didn't work here. ${otherwise}`;
 }
 
 type Begun = Awaited<ReturnType<typeof beginPasskeyRegistrationFn>>;
@@ -69,15 +72,24 @@ export async function registerPasskey(setup: PasskeySetup, label: string) {
   return finished.value.passkey;
 }
 
-/** A real sign-in with this one passkey, so a pass means it will work next time. */
-export async function testPasskey(passkeyId: string): Promise<void> {
-  const begun = await beginPasskeyAuthenticationFn({ data: { returnTo: "/my", passkeyId } });
+/** A real sign-in, without leaving the page. Returns where the server says to go next. */
+export async function authenticateWithPasskey(
+  returnTo: string,
+  passkeyId?: string,
+): Promise<string> {
+  const begun = await beginPasskeyAuthenticationFn({ data: { returnTo, passkeyId } });
   if (!begun.ok) throw new Error(begun.error);
   const response = await startAuthentication({ optionsJSON: begun.value.options });
   const finished = await finishPasskeyAuthenticationFn({
     data: { ceremonyId: begun.value.ceremonyId, response },
   });
   if (!finished.ok) throw new Error(finished.error);
+  return finished.value.returnTo;
+}
+
+/** Signs in with this one passkey, so a pass means it will work next time. */
+export async function testPasskey(passkeyId: string): Promise<void> {
+  await authenticateWithPasskey("/my", passkeyId);
 }
 
 /**
