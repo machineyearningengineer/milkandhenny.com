@@ -1,4 +1,5 @@
-import { MANAGE_PATH } from "@/features/invitation/types";
+import { accountRsvps } from "@/features/invitation/active.server";
+import { managedEvent } from "@/features/invitation/types";
 import {
   createHash,
   createHmac,
@@ -148,7 +149,7 @@ function accessEmail(input: {
   const intro = input.adding
     ? "Only continue if you asked to add this address to your Milk & Henny account. It will be able to sign in to that account."
     : input.manage
-      ? "Use this private link to manage your Shiny Shokoto RSVP."
+      ? "Use this private link to manage your RSVP."
       : "Use this private, one-time link to see and manage your tickets on this device.";
   const text = [
     "Your milk & henny sign-in",
@@ -248,7 +249,7 @@ export async function requestAttendeeAccess(input: {
   });
 
   const rendered = accessEmail({
-    manage: input.returnTo === MANAGE_PATH,
+    manage: !!managedEvent(input.returnTo),
     adding: purpose === "add-email",
     email,
     origin: input.origin,
@@ -263,8 +264,8 @@ export async function requestAttendeeAccess(input: {
       subject:
         purpose === "add-email"
           ? "Confirm your additional Milk & Henny sign-in address"
-          : input.returnTo === MANAGE_PATH
-            ? "Manage your Shiny Shokoto RSVP"
+          : managedEvent(input.returnTo)
+            ? "Manage your RSVP"
             : "Your milk & henny sign-in",
       text: rendered.text,
       html: rendered.html,
@@ -713,6 +714,7 @@ export async function attendeeAccount(personId: string): Promise<AttendeeAccount
     emails,
     pitches,
     tickets,
+    rsvps,
     ticketOperations,
     globalAccess,
     eventAccess,
@@ -769,6 +771,7 @@ export async function attendeeAccount(personId: string): Promise<AttendeeAccount
         order by t.id, t.issued_at desc`,
       [personId],
     ),
+    accountRsvps(personId),
     ticketOperationsForPerson(personId),
     query<{ role_preset: string; status: string; expires_at: Date | null }>(
       `select role_preset,status,expires_at from global_admin_grants
@@ -819,6 +822,7 @@ export async function attendeeAccount(personId: string): Promise<AttendeeAccount
   }
   return {
     name: person.canonical_name,
+    rsvps,
     pitches,
     gameHistory,
     gameStats,

@@ -23,6 +23,7 @@ type EmailBody = {
   body?: unknown;
   /** "all", or an array of ticket ids to target specific people. */
   recipients?: unknown;
+  rsvpBefore?: unknown;
   preview?: unknown;
   requestId?: unknown;
 };
@@ -44,6 +45,22 @@ async function handlePOST(request: Request, slug: string) {
       return Response.json({ error: "Write the message first" }, { status: 400 });
     }
 
+    const rsvpBefore = typeof parsed.rsvpBefore === "string" ? parsed.rsvpBefore : undefined;
+    if (parsed.recipients === "active-rsvps" || parsed.rsvpBefore !== undefined) {
+      if (
+        parsed.recipients !== "active-rsvps" ||
+        !rsvpBefore ||
+        !Number.isFinite(Date.parse(rsvpBefore)) ||
+        new Date(rsvpBefore).toISOString() !== rsvpBefore ||
+        Date.parse(rsvpBefore) > Date.now()
+      )
+        return Response.json({ error: "Choose a past RSVP cutoff." }, { status: 400 });
+    } else if (
+      parsed.recipients !== undefined &&
+      parsed.recipients !== "all" &&
+      !Array.isArray(parsed.recipients)
+    )
+      return Response.json({ error: "Unknown audience" }, { status: 400 });
     const ticketIds = Array.isArray(parsed.recipients)
       ? parsed.recipients.filter(isValidTicketId)
       : undefined;
@@ -52,7 +69,13 @@ async function handlePOST(request: Request, slug: string) {
       const result = await runEventsEffect(
         Effect.gen(function* () {
           const communications = yield* CommunicationsService;
-          return yield* communications.previewEventBroadcast({ slug, subject, body, ticketIds });
+          return yield* communications.previewEventBroadcast({
+            slug,
+            subject,
+            body,
+            ticketIds,
+            rsvpBefore,
+          });
         }),
         request.signal,
       );
@@ -84,6 +107,7 @@ async function handlePOST(request: Request, slug: string) {
           subject,
           body,
           ticketIds,
+          rsvpBefore,
           requestId,
         });
       }),

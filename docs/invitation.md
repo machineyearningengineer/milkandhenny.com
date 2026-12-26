@@ -120,3 +120,18 @@ the DJ to set the tempo.
 `/present` opens Stripe for £1 to £500. It issues nothing. The webhook recognises these by
 `metadata.kind = birthday-present` and ignores them; refund one from Stripe. Without Stripe keys the
 buttons and the line in the email are left out.
+
+### Reusing RSVP management
+
+Register each invitation in `rsvpEvents` with its slug, path and title. Bind that same
+server-owned event to `invitationPage` and `manageRequest` in its route. Supply the event
+path to the page config and use `managePath(event)` in its emails. The event provides its
+own invitation artwork, copy and renderer. The account at `/my` finds active requests
+and unused free invitation tickets through verified email addresses. A ticket URL alone
+does not grant editing access.
+
+For a service update to existing guests use the admin event email endpoint with
+`recipients: "active-rsvps"`, `rsvpBefore` (a past UTC ISO timestamp with milliseconds),
+subject and body. Preview with `preview: true` first. Send with the same cutoff and a stable
+request ID. This includes pending requests and valid unused free invitation tickets,
+excludes suppressed addresses and deduplicates by address. It does not subscribe anyone.

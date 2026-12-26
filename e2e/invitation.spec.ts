@@ -198,7 +198,9 @@ test("a returning guest verifies their inbox and edits an existing RSVP", async 
   await expect(page.getByRole("heading", { name: "I've got you down, Alex." })).toBeVisible({
     timeout: 15000,
   });
-  await page.getByText("Edit my details", { exact: true }).click();
+  await page.goto("/my");
+  await expect(page.getByText("Awaiting approval", { exact: true })).toBeVisible();
+  await page.getByRole("link", { name: "Manage my RSVP for Shiny Shokoto" }).click();
   await expect(editor.getByLabel("Full name")).toHaveValue("Alex Guest");
   await editor.getByText("Withdraw RSVP", { exact: true }).click();
   await editor.getByRole("button", { name: "Yes, withdraw my RSVP" }).click();

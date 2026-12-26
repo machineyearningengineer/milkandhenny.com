@@ -3,6 +3,7 @@
 const live = (() => {
   const config = JSON.parse(document.getElementById("invitation").textContent);
 
+  const managePath = config.path + "?manage=1";
   /* A small box over any of the five. The page underneath listens for taps and keys anywhere, and none of these are for it. */
   function box(label, html) {
     const dialog = document.createElement("dialog");
@@ -62,7 +63,7 @@ const live = (() => {
   async function post(path, body) {
     let response;
     try {
-      response = await fetch(path === "manage" ? "/shiny-shokoto" : `/api/invitation/${path}`, {
+      response = await fetch(path === "manage" ? config.path : `/api/invitation/${path}`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify(body),
@@ -154,7 +155,7 @@ const live = (() => {
       <details><summary>Verify another email</summary>
       <p class="help">Only add your own address. It will also let you sign in to your Milk &amp; Henny account. Save other changes first.</p>
       <label for="newemail">New email</label><input id="newemail" type="text" inputmode="email" autocomplete="off">
-      <button id="verify" type="button">Send verification link</button><p class="help" role="status" id="sent"></p><a href="/access?returnTo=%2Fshiny-shokoto%3Fmanage%3D1">Verify your current email again</a></details>`
+      <button id="verify" type="button">Send verification link</button><p class="help" role="status" id="sent"></p><a href="/access?returnTo=${encodeURIComponent(managePath)}">Verify your current email again</a></details>`
           : ""
       }
       <details id="signature" ${guest ? "" : "open"}><summary>Redo signature</summary>
@@ -163,7 +164,7 @@ const live = (() => {
       <label for="typed">Or type your signature</label><input id="typed" maxlength="40" autocomplete="off"></details>
       <p class="said" role="alert"></p>
       <button id="save">Save changes</button><button type="button" id="close">Cancel</button>
-      ${guest ? `<details><summary>Withdraw RSVP</summary><p class="help">${guest.ticket ? "Your ticket will stop working and your spot will be released." : "You’ll lose your place in the queue."} This can’t be undone.</p><button type="button" id="withdraw">Yes, withdraw my RSVP</button></details>` : '<a href="/shiny-shokoto?manage=1">Edit my details</a>'}
+      ${guest ? `<details><summary>Withdraw RSVP</summary><p class="help">${guest.ticket ? "Your ticket will stop working and your spot will be released." : "You’ll lose your place in the queue."} This can’t be undone.</p><button type="button" id="withdraw">Yes, withdraw my RSVP</button></details>` : `<a href="${managePath}">Edit my details</a>`}
       </form>`,
     );
     if (!open) return;
@@ -269,7 +270,7 @@ const live = (() => {
       one("#withdraw").onclick = async () => {
         if (await submit({ action: "withdraw", id: guest.id, previousEmail: guest.email })) {
           open.dialog.close();
-          location.replace("/shiny-shokoto?withdrawn=1");
+          location.replace(config.path + "?withdrawn=1");
         }
       };
     }
@@ -303,14 +304,14 @@ const live = (() => {
         signature,
       };
       if (await submit(data)) {
-        history.replaceState(null, "", "/shiny-shokoto?manage=1&entry=" + guest.id + "#saved");
+        history.replaceState(null, "", managePath + "&entry=" + guest.id + "#saved");
         location.reload();
       }
     };
   }
 
   const manageLink = document.createElement("a");
-  manageLink.href = "/shiny-shokoto?manage=1";
+  manageLink.href = managePath;
   manageLink.textContent = config.guest ? "Edit my details" : "Already RSVP’d?";
   manageLink.style.cssText =
     "position:fixed;z-index:48;left:50%;transform:translateX(-50%);top:calc(48px + env(safe-area-inset-top));display:flex;align-items:center;min-height:44px;padding:0 13px;white-space:nowrap;border-radius:24px;background:#160f0de0;color:#fff;font:13px GeistMonoX,monospace;letter-spacing:-.035em;text-decoration:underline;text-underline-offset:3px";

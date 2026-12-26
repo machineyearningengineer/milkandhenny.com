@@ -3,7 +3,9 @@ import type { PersonalPitchSummary } from "@/features/things/pitches/types";
 import type { AchievementProgress } from "@/features/achievements/types";
 import type { AccountCredit } from "@/features/credits/types";
 
+import { rsvpEvents } from "@/features/invitation/types";
 export type AttendeeAccount = {
+  rsvps: Array<{ slug: string; title: string; href: string; waiting: boolean }>;
   name: string | null;
   gameHistory: PersonGameHistoryItem[];
   gameStats: PersonGameStats[];
@@ -106,7 +108,7 @@ export function safeReturnTo(value: unknown): string {
     return "/my";
   }
   const allowed =
-    decodedPathname === "/shiny-shokoto" ||
+    rsvpEvents.some((event) => decodedPathname === event.path) ||
     decodedPathname === "/" ||
     [
       "/my",

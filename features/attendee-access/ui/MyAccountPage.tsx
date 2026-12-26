@@ -23,6 +23,18 @@ import { SecuritySettingsPanel } from "./SecuritySettingsPanel";
 import { AchievementCabinet } from "@/features/achievements/ui/AchievementCollection";
 import { myAccountQuery } from "../account.queries";
 
+function RsvpLink({ rsvp }: { rsvp: AttendeeAccount["rsvps"][number] }) {
+  return (
+    <a
+      className="mh-action mh-action--secondary"
+      href={rsvp.href}
+      aria-label={`Manage my RSVP for ${rsvp.title}`}
+    >
+      Manage my RSVP
+    </a>
+  );
+}
+
 function ticketGroups(tickets: AttendeeAccount["tickets"]) {
   const groups = new Map<
     string,
@@ -319,6 +331,11 @@ export function MyAccountPage() {
     }
   }
 
+  const groups = ticketGroups(account.tickets);
+  const rsvps = account.rsvps.map((rsvp) => ({
+    ...rsvp,
+    group: groups.find((group) => group.eventSlug === rsvp.slug),
+  }));
   return (
     <main id="main" className="mx-auto min-h-screen w-full max-w-2xl px-6 py-14">
       <Link
@@ -344,15 +361,40 @@ export function MyAccountPage() {
         <h2 id="my-tickets-heading" className="font-serif text-2xl">
           Your events
         </h2>
+        {rsvps
+          .filter((rsvp) => !rsvp.group)
+          .map((rsvp) => (
+            <div
+              key={rsvp.href}
+              className="mt-4 flex flex-wrap items-center justify-between gap-3 border-t pt-4 theme-border"
+            >
+              <div>
+                <h3 className="font-serif text-xl">{rsvp.title}</h3>
+                <p className="mt-1 font-mono text-micro theme-muted">
+                  {rsvp.waiting ? "Awaiting approval" : "Confirmed"}
+                </p>
+              </div>
+              <RsvpLink rsvp={rsvp} />
+            </div>
+          ))}
         {account.tickets.length === 0 ? (
-          <p className="mt-3 font-mono text-xs theme-muted">
-            No tickets are saved yet. Open a ticket link and choose “save this ticket to You”.
-          </p>
+          account.rsvps.length ? null : (
+            <p className="mt-3 font-mono text-xs theme-muted">
+              No tickets are saved yet. Open a ticket link and choose “save this ticket to You”.
+            </p>
+          )
         ) : (
           <ul className="mt-4 divide-y border-y theme-border">
-            {ticketGroups(account.tickets).map((group) => (
+            {groups.map((group) => (
               <li key={`${group.eventTitle}:${group.tickets[0]!.orderId}`} className="py-5">
-                <h3 className="font-serif text-xl">{group.eventTitle}</h3>
+                <div className="flex flex-wrap items-center justify-between gap-3">
+                  <h3 className="font-serif text-xl">{group.eventTitle}</h3>
+                  {rsvps
+                    .filter((rsvp) => rsvp.group === group)
+                    .map((rsvp) => (
+                      <RsvpLink key={rsvp.href} rsvp={rsvp} />
+                    ))}
+                </div>
                 <p className="mt-1 font-mono text-micro theme-muted">
                   {group.tickets.length} {group.tickets.length === 1 ? "ticket" : "tickets"}
                   {group.managesOrder ? " · you manage this order" : ""}

@@ -1,7 +1,8 @@
 import { getEvent } from "@/features/events/store.server";
 import { renderEventMessage } from "@/features/tickets/email.server";
 import { listTicketsForEvent } from "@/features/tickets/store.server";
-import { enqueueEmails } from "@/lib/platform/email-outbox.server";
+import { rsvpRecipients } from "@/features/invitation/active.server";
+import { enqueueEmails, hashEmailRecipient } from "@/lib/platform/email-outbox.server";
 
 export const MAX_EVENT_BROADCAST_RECIPIENTS = 500;
 
@@ -9,6 +10,7 @@ interface EventBroadcastInput {
   slug: string;
   subject: string;
   body: string;
+  rsvpBefore?: string;
   ticketIds?: readonly string[];
 }
 
@@ -32,6 +34,13 @@ async function prepareEventBroadcast(input: EventBroadcastInput): Promise<Prepar
   const event = await getEvent(input.slug);
   if (!event) return { status: "not-found" };
 
+  const rendered = renderEventMessage({ event, subject: input.subject, body: input.body });
+  if (input.rsvpBefore)
+    return {
+      status: "ready",
+      recipients: await rsvpRecipients(input.slug, input.rsvpBefore),
+      rendered,
+    };
   const tickets = await listTicketsForEvent(input.slug);
   const selected = input.ticketIds ? new Set(input.ticketIds) : null;
   const byEmail = new Map<string, string>();
@@ -46,7 +55,7 @@ async function prepareEventBroadcast(input: EventBroadcastInput): Promise<Prepar
   return {
     status: "ready",
     recipients: [...byEmail.entries()].map(([email, name]) => ({ email, name })),
-    rendered: renderEventMessage({ event, subject: input.subject, body: input.body }),
+    rendered,
   };
 }
 
@@ -64,9 +73,9 @@ export async function queueEventBroadcast(
     return { status: "too-many", limit: MAX_EVENT_BROADCAST_RECIPIENTS };
   }
 
-  await enqueueEmails(
+  const queued = await enqueueEmails(
     prepared.recipients.map((recipient, index) => ({
-      idempotencyKey: `events:broadcast:${input.slug}:${input.requestId}:${index}`,
+      idempotencyKey: `events:broadcast:${input.slug}:${input.requestId}:${input.rsvpBefore ? hashEmailRecipient(recipient.email) : index}`,
       kind: "event-broadcast" as const,
       source: "admin" as const,
       context: { eventSlug: input.slug },
@@ -80,5 +89,5 @@ export async function queueEventBroadcast(
     })),
   );
 
-  return { status: "queued", queued: prepared.recipients.length, requestId: input.requestId };
+  return { status: "queued", queued, requestId: input.requestId };
 }

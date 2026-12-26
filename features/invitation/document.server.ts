@@ -46,6 +46,7 @@ type Guest = {
 
 type Managed = NonNullable<Awaited<ReturnType<typeof managedInvitation>>>;
 type InvitationConfig = {
+  path: string;
   managed?: Managed;
   design: InvitationDesign;
   presents: boolean;
@@ -136,6 +137,7 @@ export async function invitationDocument(
     INVITATION_DESIGNS[randomInt(INVITATION_DESIGNS.length)];
 
   const config: InvitationConfig = {
+    path: INVITATION_PATH,
     design,
     presents: isPaymentsConfigured(),
     managed,
