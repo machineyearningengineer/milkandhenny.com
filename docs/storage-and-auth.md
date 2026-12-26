@@ -50,6 +50,9 @@ The door scanner keeps its offline admission queue and accepted hashes in tab-sc
 against authoritative admission records; a local acceptance cannot guarantee that another device
 has not admitted the same ticket.
 
+Without a connection the scanner uses the last known check-ins. Staff can let a guest in if a
+check-in was undone elsewhere.
+
 ## Browser profile
 
 `localStorage["mah-browser-profile-v1"]` stores preferred name, game name, and email defaults for
