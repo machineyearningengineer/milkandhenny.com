@@ -38,6 +38,123 @@
     [152, 382, 142, 36],
     [310, 379, 94, 26],
   ];
+  const art = $("#art");
+  const reduced = matchMedia("(prefers-reduced-motion: reduce)");
+  let stroke,
+    frame,
+    last,
+    suppressTap = false;
+  const waves = [];
+  // Coordinates stay in the SVG's viewBox. Sample the pointer once per frame,
+  // then displace each title from its fixed anchor, never its last painted bounds.
+  function flow(now) {
+    const dt = Math.min(0.032, (now - last) / 1000 || 0.016);
+    last = now;
+    let active = false;
+    const finger = stroke?.drag && !reduced.matches ? stroke : null;
+    if (
+      finger &&
+      (!finger.ring ||
+        (now - finger.ring > 85 && Math.hypot(finger.x - finger.rx, finger.y - finger.ry) > 18))
+    ) {
+      finger.ring = now;
+      finger.rx = finger.x;
+      finger.ry = finger.y;
+      const ring = document.createElementNS(art.namespaceURI, "circle");
+      ring.setAttribute("cx", finger.x);
+      ring.setAttribute("cy", finger.y);
+      $("#ripples").append(ring);
+      waves.push({ x: finger.x, y: finger.y, at: now, ring });
+    }
+    while (waves.length && (reduced.matches || now - waves[0].at > 620))
+      waves.shift().ring.remove();
+    for (const wave of waves) {
+      wave.radius = (now - wave.at) * 0.32;
+      wave.ring.setAttribute("r", wave.radius * 0.57);
+      wave.ring.setAttribute("opacity", 0.65 * (1 - wave.radius / 200) ** 2);
+    }
+    for (const node of $("#words").children) {
+      const p = node.motion;
+      let x = 0,
+        y = 0;
+      if (finger) {
+        const dx = p.x - finger.x,
+          dy = p.y - finger.y;
+        const distance = Math.hypot(dx, dy);
+        const push = 38 * Math.max(0, 1 - distance / 144) ** 2;
+        x = (push * dx) / Math.max(12, distance);
+        y = (push * dy) / Math.max(12, distance);
+      }
+      for (const wave of waves) {
+        const dx = p.x - wave.x,
+          dy = p.y - wave.y;
+        const d = Math.max(1, Math.hypot(dx, dy));
+        const phase = (d - wave.radius) / 32;
+        if (Math.abs(phase) > 2) continue;
+        const swell = 9 * Math.cos(phase * 2) * Math.exp(-phase * phase) * (1 - wave.radius / 200);
+        x += (dx / d) * swell;
+        y += (dy / d) * swell;
+      }
+      const decay = Math.exp(-17 * dt);
+      p.vx = (p.vx + (x - p.tx) * 360 * dt) * decay;
+      p.vy = (p.vy + (y - p.ty) * 360 * dt) * decay;
+      p.tx += p.vx * dt;
+      p.ty += p.vy * dt;
+      if (
+        !reduced.matches &&
+        Math.abs(p.tx) + Math.abs(p.ty) + 0.05 * (Math.abs(p.vx) + Math.abs(p.vy)) > 0.06
+      ) {
+        node.style.translate = p.tx + "px " + p.ty + "px";
+        active = true;
+      } else {
+        p.tx = p.ty = p.vx = p.vy = 0;
+        node.style.translate = "";
+      }
+    }
+    frame = active || waves.length ? requestAnimationFrame(flow) : 0;
+  }
+  art.addEventListener("pointerdown", (e) => {
+    if (!e.isPrimary || e.button !== 0) return;
+    suppressTap = false;
+    stroke = {
+      id: e.pointerId,
+      startX: e.clientX,
+      startY: e.clientY,
+      box: art.getBoundingClientRect(),
+    };
+  });
+  art.addEventListener("pointermove", (e) => {
+    if (e.pointerId !== stroke?.id) return;
+    if (!stroke.drag) {
+      if (Math.hypot(e.clientX - stroke.startX, e.clientY - stroke.startY) < 8) return;
+      stroke.drag = suppressTap = true;
+      art.setPointerCapture(e.pointerId);
+      close();
+    }
+    stroke.x = ((e.clientX - stroke.box.left) * 420) / stroke.box.width;
+    stroke.y = ((e.clientY - stroke.box.top) * 400) / stroke.box.height;
+    if (!frame && !reduced.matches) {
+      last = undefined;
+      frame = requestAnimationFrame(flow);
+    }
+  });
+  function lift(e) {
+    if (e.type === "lostpointercapture" && e.target !== art) return;
+    if (e.pointerId === stroke?.id) stroke = null;
+  }
+  for (const event of ["pointerup", "pointercancel", "lostpointercapture"])
+    window.addEventListener(event, lift);
+  art.addEventListener(
+    "click",
+    (e) => {
+      if ((suppressTap || picked) && e.detail) {
+        close();
+        e.stopPropagation();
+        suppressTap = false;
+      }
+    },
+    true,
+  );
   function draw(fresh) {
     // Break ties by an editorial order, without counting the original list as votes.
     const opening = [
@@ -88,15 +205,18 @@
       visible.splice(Math.min(12, visible.length), 0, newest);
     }
 
+    $("#words").classList.toggle("settled", $("#words").childElementCount > 0);
     $("#words").replaceChildren();
 
     slots.forEach(([x, y, w, z], i) => {
       let t = visible[i];
       if (!t) return;
       const g = document.createElementNS("http://www.w3.org/2000/svg", "g");
-      g.style.setProperty("--lag", i * 14 + "ms");
+      g.motion = { x: x + w / 2, y: y - z / 2, tx: 0, ty: 0, vx: 0, vy: 0 };
+      const radius = Math.hypot(g.motion.x - 210, g.motion.y - 200);
+      g.style.setProperty("--lag", 40 + radius * 1.25 + "ms");
       g.style.setProperty("--dx", (210 - x - w / 2) * 0.18 + "px");
-      g.style.setProperty("--dy", (169 - y) * 0.25 + "px");
+      g.style.setProperty("--dy", (200 - y) * 0.25 + "px");
       g.style.setProperty("--period", 1.5 + (i % 5) * 0.17 + "s");
 
       if (t.id === fresh) g.classList.add("fresh");
@@ -158,18 +278,26 @@
     submit = $("#submit");
   const credit = (t) =>
     [t.a, t.n + " request" + (t.n === 1 ? "" : "s")].filter(Boolean).join(" · ");
+  let opener;
   function select(t) {
+    if (!picked) opener = document.activeElement;
     picked = t;
     $("#matches").hidden = true;
     $("#detail").hidden = false;
     $("#detail strong").textContent = t.t;
-    $("#detail p").textContent = credit(t);
+    $("#detail p").textContent = t.a;
+    $("#side").textContent = t.mine ? "♥ Your pick" : "✳ Shiny Shokoto";
+    $("#detail").classList.toggle("chosen", t.mine);
+    $("#votes").textContent = t.n + " vote" + (t.n === 1 ? "" : "s");
     $(".pick").textContent = t.mine ? "Remove my request" : "♥  Vote for this song";
     $(".pick").focus({ preventScroll: true });
   }
   function close() {
+    if (!picked) return;
     picked = null;
     $("#detail").hidden = true;
+    if (opener?.isConnected && opener.matches(":focus-visible, [tabindex],button"))
+      opener.focus({ preventScroll: true });
   }
   $("#close").onclick = close;
   document.addEventListener("keydown", (e) => {
@@ -299,7 +427,8 @@
     const seen = revision;
     let again = true;
     try {
-      if (document.hidden || picked || busy || form.contains(document.activeElement)) return;
+      if (document.hidden || stroke || picked || busy || form.contains(document.activeElement))
+        return;
       controller = new AbortController();
       const response = await fetch("/songs?tracks=1", { signal: controller.signal });
       if (!response.ok) {
@@ -309,6 +438,7 @@
       const data = await response.json();
       if (
         seen !== revision ||
+        stroke ||
         picked ||
         busy ||
         JSON.stringify(data.songs) === JSON.stringify(tracks)

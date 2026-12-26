@@ -61,3 +61,37 @@ test("browse publicly, verify before posting, recover draft and remove request",
     await pool.end();
   }
 });
+
+test("touch ripples settle without voting, opening the sleeve or starting sound", async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.goto("/songs");
+  const art = page.locator("#art");
+  const box = (await art.boundingBox())!;
+  const touch = await page.context().newCDPSession(page);
+  const drag = async () => {
+    for (const x of [0.5, 0.58, 0.69, 0.81]) {
+      await touch.send("Input.dispatchTouchEvent", {
+        type: x === 0.5 ? "touchStart" : "touchMove",
+        touchPoints: [{ x: box.x + box.width * x, y: box.y + box.height * 0.49 }],
+      });
+    }
+  };
+  const lift = () => touch.send("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] });
+  await drag();
+  await expect(page.locator("#words g[style*='translate:']").first()).toBeAttached();
+  await lift();
+  await expect(page.locator("#ripples circle")).toHaveCount(0);
+  await expect(page.locator("#words g[style*='translate:']")).toHaveCount(0);
+  await expect(page.locator("#detail")).toBeHidden();
+  await expect(page.locator("#sound")).toContainText("off");
+  await page.emulateMedia({ reducedMotion: "reduce" });
+  await drag();
+  await lift();
+  await expect(page.locator("#ripples circle")).toHaveCount(0);
+  await page.locator("#words g").first().click();
+  await expect(page.getByRole("dialog")).toBeVisible();
+  await page.keyboard.press("Escape");
+  await expect(page.getByRole("dialog")).toBeHidden();
+});
