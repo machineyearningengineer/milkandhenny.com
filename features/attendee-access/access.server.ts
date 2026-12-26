@@ -21,7 +21,7 @@ import { buildAppUrl } from "@/lib/shared/app-url";
 import { invitationDesigns } from "@/features/invitation/store.server";
 import { renderEventFrame } from "@/features/invitation/email-frame.server";
 import type { InvitationDesign } from "@/features/invitation/types";
-import { escapeEmailHtml } from "@/lib/shared/email-design";
+import { emailCode } from "@/lib/shared/email-design";
 import { isValidEmail, normaliseEmail } from "@/lib/shared/email-address";
 import { generateTicketId, hashEmail as hashTicketEmail } from "@/features/tickets/qr.server";
 import { ticketOperationsForPerson } from "@/features/attendee-operations/ticket-operations.server";
@@ -177,7 +177,9 @@ function accessEmail(input: {
       origin: input.origin,
       label: "your sign-in",
       title: "Pick up where you left off",
-      contentHtml: `<p style="margin:0">${intro}</p><p style="margin:18px 0 0">Or enter <strong style="font:600 20px/1.5 ui-monospace,SFMono-Regular,Menlo,monospace;letter-spacing:.12em">${escapeEmailHtml(input.code)}</strong></p>`,
+      contentHtml: `<p style="margin:0">${intro}</p>`,
+      alternativeHtml: `<p style="margin:24px 0 0">Or enter this code</p>${emailCode(input.code)}`,
+      preheader: "Your private link and code. They expire in 15 minutes.",
       action: { label: "continue securely", url: link },
       note: "This expires in 15 minutes and works once. If you did not request it, you can ignore this email.",
     },

@@ -225,6 +225,11 @@ export function applyResponsePolicy(
     response.headers.set(name, value);
   }
   response.headers.set("Content-Security-Policy", buildContentSecurityPolicy(pathname));
+  // An email is read on somebody else's origin, and it loads its pictures and fonts from here.
+  if (pathname.startsWith("/fonts/") || pathname.startsWith("/media/email/")) {
+    response.headers.set("Cross-Origin-Resource-Policy", "cross-origin");
+    response.headers.set("Access-Control-Allow-Origin", "*");
+  }
 
   response.headers.delete("Server");
   response.headers.delete("X-Powered-By");

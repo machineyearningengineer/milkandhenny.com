@@ -131,6 +131,30 @@ describe("communication email rendering", () => {
     expect(rendered.text).toContain("https://milkandhenny.com/credit/private-token");
   });
 
+  it("stands the pixel kid on the footer and keeps structured copy left-aligned", () => {
+    const render = (body: string) =>
+      renderCommunicationMessage({
+        kind: "event_service",
+        subject: "Today",
+        body,
+        origin: "https://milkandhenny.com",
+        context: { event },
+        media: [
+          {
+            kind: "gif",
+            url: "https://milkandhenny.com/media/email/mascots/today.gif?v=11",
+            alt: "The kid at the door",
+          },
+        ],
+      }).html;
+    const html = render("## Where\n\nHere.\n\n[Open it](https://milkandhenny.com/my)");
+    expect(html.match(/today\.gif/g)).toHaveLength(1);
+    expect(html.indexOf("today.gif")).toBeGreaterThan(html.indexOf(">Abel<"));
+    expect(html).toContain("text-align:left");
+    expect(html).toContain('bgcolor="#a8480c"');
+    expect(render("See you soon.")).not.toContain("text-align:left");
+  });
+
   it("does not add a second greeting when the message supplies one", () => {
     const rendered = renderCommunicationMessage({
       kind: "feedback",

@@ -194,3 +194,21 @@ Tailwind v4 layering is used to keep ordering deterministic:
 - `@layer utilities`: small helper classes (prefixed / non-colliding)
 
 If a new style is feature-local, prefer co-locating it with the component (utilities first).
+
+---
+
+## Email
+
+`renderBrandedEmail` in `lib/shared/email-design.ts` is the one layout for every email except Shiny
+Shokoto guests, who keep the design of their invitation.
+
+- **Paper, not white.** One warm surface, the crest at the top, a slightly deeper strip at the foot.
+- **Crest lettering for the headline, a plain sans for everything read.** Apple devices use their own
+  Superclarendon, the crest's typeface. Besley stands in where web fonts load. Gmail on Android and
+  Windows shows a bold serif.
+- **Centred when short, left-aligned when structured.** Headings, lists and long copy start on one edge.
+- **One brandy-coloured button** for the main thing to do. Everything else is a link or a quiet note.
+- **The pixel kid stands on the footer strip**, in tickets and event emails only. Leave the kid out of
+  sign-in, refunds and admin alerts. `pnpm media:email-mascots` redraws every scene. Animations play
+  twice and then rest.
+- **No background texture for Gmail.** Its dark mode recolours text but not pictures.

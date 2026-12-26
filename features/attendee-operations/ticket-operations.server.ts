@@ -93,7 +93,7 @@ function actionEmail(input: {
       label: "ticket access",
       title: copy.title,
       meta: `${input.eventTitle} · ${input.ticketLabel}`,
-      contentHtml: `<p>${escapeEmailHtml(copy.verb + initiator)}</p><p>This one-time link expires ${escapeEmailHtml(expiry)}.</p>`,
+      contentHtml: `<p style="margin:0">${escapeEmailHtml(copy.verb + initiator)}</p><p>This one-time link expires ${escapeEmailHtml(expiry)}.</p>`,
       action: { label: copy.button, url: input.actionUrl },
       note: "If this was not expected, do not use the link and contact us. Private payments or resale are not supported.",
     }),
@@ -155,7 +155,7 @@ async function sendOperationLifecycle(input: {
           label: `ticket ${input.kind}`,
           title: `${input.kind === "transfer" ? "Transfer" : "Assignment"} ${input.state}`,
           meta: `${row.event_title} · ${row.holder_name}`,
-          contentHtml: `<p>${escapeEmailHtml(descriptions[input.state])}</p>`,
+          contentHtml: `<p style="margin:0">${escapeEmailHtml(descriptions[input.state])}</p>`,
           action: operationOrigin()
             ? { label: "open You", url: buildAppUrl(operationOrigin()!, "/my") }
             : undefined,
@@ -245,7 +245,7 @@ async function sendReturnLifecycle(input: {
           label: "ticket return",
           title: `Return ${input.state}`,
           meta: `${row.event_title} · ${row.holder_name}`,
-          contentHtml: `<p>${escapeEmailHtml(description)}</p>`,
+          contentHtml: `<p style="margin:0">${escapeEmailHtml(description)}</p>`,
           action: operationOrigin()
             ? { label: "open You", url: buildAppUrl(operationOrigin()!, "/my") }
             : undefined,

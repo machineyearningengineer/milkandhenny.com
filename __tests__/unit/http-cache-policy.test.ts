@@ -44,6 +44,18 @@ describe("HTTP cache policy", () => {
     expect(result.headers.get("Cache-Control")).toBe(VERSIONED_PUBLIC_MEDIA_CACHE_CONTROL);
   });
 
+  it("lets an email on another origin load its fonts and pictures, and nothing else", () => {
+    const origin = (path: string) => {
+      const result = response();
+      applyResponsePolicy(path, new Request(`https://milkandhenny.com${path}`), result);
+      return result.headers.get("Access-Control-Allow-Origin");
+    };
+    expect(origin("/fonts/besley-black-latin-v22.woff2")).toBe("*");
+    expect(origin("/media/email/crest.png")).toBe("*");
+    expect(origin("/media/private.jpg")).toBeNull();
+    expect(origin("/my")).toBeNull();
+  });
+
   it("overrides route headers for private paths", () => {
     const result = response({ "Cache-Control": PUBLIC_DISCOVERY_CACHE_CONTROL });
 

@@ -10,9 +10,16 @@ import { buildTicketQrPayload } from "./qr.server";
 import type { TicketRecord } from "./types";
 import { BASE_URL } from "@/lib/shared/config";
 import { buildAppUrl } from "@/lib/shared/app-url";
-import { escapeEmailHtml as escapeHtml, renderBrandedEmail } from "@/lib/shared/email-design";
+import {
+  emailButton,
+  emailLink,
+  emailNote,
+  escapeEmailHtml as escapeHtml,
+  renderBrandedEmail,
+} from "@/lib/shared/email-design";
 import { renderCommunicationMessage } from "@/features/communications/email.server";
 import { renderInvitationTicketEmail } from "@/features/invitation/email.server";
+import { firstName } from "@/features/invitation/types";
 import { cameAsPlusOne, replyForOrder, type SavedReply } from "@/features/invitation/store.server";
 import { TEAM_EMAIL_COLOURS, type TeamColourKey } from "@/lib/shared/team-palette";
 
@@ -182,10 +189,9 @@ function buildHtml(
   tickets: TicketRecord[],
   origin: string,
   qrs: TicketQr[],
+  title: string,
   teams: TicketTeamAssignments = {},
 ): string {
-  const when = escapeHtml(formatEventDateTime(event.startsAt, event.timezone));
-  const calendarUrl = escapeHtml(buildTicketIcsUrl(origin, publicTicketId(tickets[0])));
   const threeWordUrl = threeWordMapUrl(event.threeWordHint);
   const canUpgrade = tickets.some((ticket) => {
     const current = event.ticketTypes.find((type) => type.id === ticket.ticketTypeId);
@@ -209,7 +215,7 @@ function buildHtml(
     event.threeWordHint
       ? `Find it: ${
           threeWordUrl
-            ? `<a href="${escapeHtml(threeWordUrl)}" style="color:#b45309">${escapeHtml(event.threeWordHint)}</a>`
+            ? emailLink(event.threeWordHint, threeWordUrl)
             : escapeHtml(event.threeWordHint)
         }`
       : null,
@@ -227,7 +233,7 @@ function buildHtml(
         tickets.length > 1 && !ticket.parentTicketId ? "open ticket · manage order" : "open ticket";
       const team = teams[publicTicketId(ticket)] ?? teams[ticket.id];
       const teamText = team ? ` · Team ${escapeHtml(team.name)}` : "";
-      return `<p style="margin:0 0 8px"><a href="${escapeHtml(buildTicketUrl(origin, publicTicketId(ticket)))}" style="color:#b45309">${escapeHtml(ticket.holderName)} — ${label}</a>${teamText}</p>`;
+      return `<p style="margin:0 0 8px">${emailLink(`${ticket.holderName} — ${label}`, buildTicketUrl(origin, publicTicketId(ticket)))}${teamText}</p>`;
     })
     .join("");
 
@@ -235,59 +241,73 @@ function buildHtml(
   // standing in a doorway should not have to work out whose is whose.
   const qrBlocks = qrs
     .map((qr) => {
-      const size = qrs.length > 1 ? 200 : 240;
-      const ticketUrl = escapeHtml(buildTicketUrl(origin, qr.ticketId));
+      const size = tickets.length > 1 ? 200 : 240;
+      const ticketUrl = buildTicketUrl(origin, qr.ticketId);
       const label =
         qrs.length > 1 && qr.managesOrder ? "open ticket · manage order" : "open ticket";
       const team = teams[qr.ticketId];
       const colour = team ? TEAM_EMAIL_COLOURS[team.colourKey] : null;
       const teamLabel = team
-        ? `<p style="margin:0 0 10px;color:${colour!.ink};font:700 14px/1.4 ui-monospace,SFMono-Regular,Menlo,monospace;text-transform:uppercase;letter-spacing:.08em">Team ${escapeHtml(team.name)}</p>`
+        ? `<p style="margin:0 0 10px;color:${colour!.ink};font-size:16px;line-height:1.4;font-weight:700">Team ${escapeHtml(team.name)}</p>`
         : "";
       const frame = colour
         ? `border:4px solid ${colour.border};background:${colour.wash};border-radius:18px;padding:16px;`
         : "";
-      return `<div style="margin:0 auto 24px;max-width:300px;${frame}">${teamLabel}<img src="cid:${qr.contentId}" width="${size}" height="${size}" alt="Ticket QR code for ${escapeHtml(qr.holderName)}" style="max-width:100%;background:#fff;border-radius:10px">
-      <p style="margin:8px 0 0"><a href="${ticketUrl}" style="color:#b45309;font:14px/1.6 ui-monospace,SFMono-Regular,Menlo,monospace">${escapeHtml(qr.holderName)} — ${label}</a></p></div>`;
+      // A lone ticket has the main button; in a group, each code carries its own way in.
+      const caption =
+        tickets.length > 1
+          ? `<p style="margin:10px 0 0">${emailLink(`${qr.holderName} — ${label}`, ticketUrl)}</p>`
+          : "";
+      return `<div style="margin:0 auto 24px;max-width:300px;${frame}">${teamLabel}<img src="cid:${qr.contentId}" width="${size}" height="${size}" alt="Ticket QR code for ${escapeHtml(qr.holderName)}" style="display:block;margin:0 auto;max-width:100%;height:auto;background:#fff;border-radius:16px">${caption}</div>`;
     })
     .join("");
 
   const missingQrs = withoutQr.length;
 
-  const calendarDetail = event.doorCode
-    ? "address, venue door code and your ticket"
-    : "address and your ticket";
-  const ticketMascotUrl = escapeHtml(
-    buildAppUrl(origin, "/media/email/mascots/ticket-confirmation.png", {
-      search: { v: "2" },
-    }),
-  );
-  const contentHtml = `${detail.length > 0 ? `<p style="margin:0 0 20px">${detail.join("<br>")}</p>` : ""}
-    ${qrs.length > 0 ? `<div style="text-align:center;margin:24px 0">${qrBlocks}</div>` : ""}
-    ${missingQrs > 0 ? `<p style="margin:0 0 12px;text-align:center;color:#78716c;font:13px/1.6 ui-monospace,SFMono-Regular,Menlo,monospace">The other ${missingQrs} ${missingQrs === 1 ? "ticket is" : "tickets are"} on the links below.</p>` : ""}
-    <div style="border-top:1px solid #e7e5e4;padding-top:16px">${ticketRows}
-      <p style="margin:0"><a href="${calendarUrl}" style="color:#b45309">add to calendar</a>
-      <span style="color:#78716c;font:13px/1.6 ui-monospace,SFMono-Regular,Menlo,monospace">— ${calendarDetail}, saved to your phone</span></p>
-    </div>
-    <p style="margin:20px 0 0;color:#78716c;font:13px/1.6 ui-monospace,SFMono-Regular,Menlo,monospace">
-      Open the link at the door and we'll scan it. Screenshots work too.
-      ${tickets.length > 1 ? "Share each guest's own link; it opens only that ticket." : ""}
-      ${canUpgrade ? "Want a different ticket later? If another type is available, open the purchaser ticket and choose manage tickets — upgrades charge only the difference." : "Open the purchaser ticket and choose manage tickets if you need to update this order."}
-      ${event.lastEntryAt ? `Last entry ${escapeHtml(formatEventDateTime(event.lastEntryAt, event.timezone))}.` : ""}
-      ${event.ageLimit ? escapeHtml(event.ageLimit) + "." : ""}
-    </p>
-    <div style="border-top:1px solid #e7e5e4;margin-top:20px;padding-top:16px;color:#78716c;font:12px/1.6 ui-monospace,SFMono-Regular,Menlo,monospace">
-      <strong style="color:#1c1917">Ticket terms</strong><br>
-      ${escapeHtml(event.terms ?? "Tickets are for this named, dated event. Transfers are reassignment or gifting only; Milk & Henny does not arrange or protect private resale payments.")}<br><br>
-      ${escapeHtml(event.refundPolicy ?? "Eligible refunds apply to one unused ticket at a time before doors open and return only to the original payment method. A transferred ticket needs purchaser and current-holder consent. After check-in, contact us for review.")}
-    </div>
-    <p style="margin:24px 0 0"><img src="${ticketMascotUrl}" width="480" height="132" alt="A little pixel character celebrates your ticket" style="display:block;width:100%;height:auto;border:0"></p>`;
+  const single = tickets.length === 1 ? tickets[0] : null;
+  const atTheDoor = [
+    tickets.length > 1
+      ? "Everyone scans their own code. Share each guest's own link; it opens only that ticket."
+      : "Show this at the door. A screenshot is fine.",
+    event.lastEntryAt
+      ? `Last entry ${escapeHtml(formatEventDateTime(event.lastEntryAt, event.timezone))}.`
+      : "",
+    event.ageLimit ? `${escapeHtml(event.ageLimit)}.` : "",
+  ]
+    .filter(Boolean)
+    .join(" ");
+  const contentHtml = `${detail.length > 0 ? `<p style="margin:0">${detail.join("<br>")}</p>` : ""}
+    ${qrs.length > 0 ? `<div style="margin:26px 0 0">${qrBlocks}</div>` : ""}
+    ${missingQrs > 0 ? emailNote(`The other ${missingQrs} ${missingQrs === 1 ? "ticket is" : "tickets are"} on the links below.`, "0 0 12px") : ""}
+    ${single ? "" : ticketRows}
+    ${emailNote(atTheDoor, "0")}
+    ${single ? emailButton("open your ticket", buildTicketUrl(origin, publicTicketId(single)), "24px auto 0") : ""}
+    <p style="margin:22px 0 0">${emailLink("add to calendar", buildTicketIcsUrl(origin, publicTicketId(tickets[0])))}</p>
+    ${emailNote(
+      canUpgrade
+        ? "Want a different ticket later? If another type is available, open the purchaser ticket and choose manage tickets; upgrades charge only the difference."
+        : "Open the purchaser ticket and choose manage tickets if you need to update this order.",
+      "22px 0 0",
+    )}
+    <div style="text-align:left">${emailNote(
+      `<strong>Ticket terms</strong><br>${escapeHtml(event.terms ?? "Tickets are for this named, dated event. Transfers are reassignment or gifting only; Milk & Henny does not arrange or protect private resale payments.")}<br><br>${escapeHtml(event.refundPolicy ?? "Eligible refunds apply to one unused ticket at a time before doors open and return only to the original payment method. A transferred ticket needs purchaser and current-holder consent. After check-in, contact us for review.")}`,
+      "26px 0 0",
+    )}</div>`;
   return renderBrandedEmail({
     origin,
     label: tickets.length === 1 ? "your ticket" : `your ${tickets.length} tickets`,
-    title: event.title,
-    meta: when,
+    title,
+    meta: `${event.title} · ${formatEventDateTime(event.startsAt, event.timezone)}`,
     contentHtml,
+    preheader: [formatEventDateTime(event.startsAt, event.timezone), event.venueName]
+      .filter(Boolean)
+      .join(", "),
+    scene: {
+      url: buildAppUrl(origin, "/media/email/mascots/ticket-celebration.gif", {
+        search: { v: "1" },
+      }),
+      alt: "The pixel kid cheers beside a little henny bottle with a plant growing out of it",
+    },
   });
 }
 
@@ -362,13 +382,21 @@ export async function sendTicketEmail(input: {
     calendar,
   ].filter((item): item is EmailAttachment => item !== null);
 
+  const name = firstName(tickets[0].holderName);
+  const title =
+    input.kind === "event-team"
+      ? (input.subject ?? event.title)
+      : name
+        ? `You're in, ${name}.`
+        : "You're in.";
+
   const result = await sendEmail(
     {
       channel: "tickets",
       to: recipient,
       subject: input.subject ?? invitation?.subject ?? `You're in — ${event.title}`,
       text: invitation?.text ?? buildText(event, tickets, origin, input.teams),
-      html: invitation?.html ?? buildHtml(event, tickets, origin, qrs, input.teams),
+      html: invitation?.html ?? buildHtml(event, tickets, origin, qrs, title, input.teams),
       attachments: attachments.length > 0 ? attachments : undefined,
     },
     {
@@ -448,8 +476,8 @@ export async function sendTicketExchangeEmail(input: {
     meta: `${input.event.title} · ${when}`,
     contentHtml: `<p style="margin:0 0 12px"><strong>${escapeHtml(input.changedTicket.holderName)}</strong></p>
       <p style="margin:0 0 16px">${escapeHtml(moneyLine)}</p>
-      <p style="margin:0 0 16px;color:#78716c;font:13px/1.6 ui-monospace,SFMono-Regular,Menlo,monospace">The ticket link and QR code have not changed.${input.tickets.length > 1 ? ` The other ${input.tickets.length - 1} ticket${input.tickets.length === 2 ? "" : "s"} in the order are unchanged.` : ""}</p>
-      <p style="margin:0"><a href="${escapeHtml(input.managerUrl)}" style="color:#b45309">manage tickets</a></p>`,
+      ${emailNote(`The ticket link and QR code have not changed.${input.tickets.length > 1 ? ` The other ${input.tickets.length - 1} ticket${input.tickets.length === 2 ? "" : "s"} in the order are unchanged.` : ""}`, "0")}`,
+    action: { label: "manage tickets", url: input.managerUrl },
   });
   const result = await sendEmail(
     {
@@ -513,9 +541,9 @@ export async function sendTicketExchangePaymentEmail(input: {
     label: "complete ticket change",
     title: `Change to ${input.targetType.name}`,
     meta: `${input.event.title} · ${when}`,
-    contentHtml: `<p style="margin:0 0 12px">${escapeHtml(input.ticket.holderName)}'s ticket is ready to change.</p>
-      <p style="margin:0 0 16px"><a href="${escapeHtml(input.checkoutUrl)}" style="color:#b45309">pay ${escapeHtml(amount)} difference</a></p>
-      <p style="margin:0;color:#78716c;font:13px/1.6 ui-monospace,SFMono-Regular,Menlo,monospace">The ticket changes only after payment succeeds. Until then, the current ticket and QR remain valid. This link expires after 30 minutes.</p>`,
+    contentHtml: `<p style="margin:0">${escapeHtml(input.ticket.holderName)}'s ticket is ready to change.</p>`,
+    action: { label: `pay ${amount} difference`, url: input.checkoutUrl },
+    note: "The ticket changes only after payment succeeds. Until then, the current ticket and QR remain valid. This link expires after 30 minutes.",
   });
   const result = await sendEmail(
     {
@@ -602,19 +630,16 @@ export async function sendRefundEmail(input: {
     "— milk & henny",
   ].join("\n");
   const rows = tickets
-    .map(
-      (ticket) =>
-        `<li style="margin:0 0 6px">${escapeHtml(ticket.holderName)} <span style="color:#78716c">${escapeHtml(ticket.id)}</span></li>`,
-    )
-    .join("");
+    .map((ticket) => `${escapeHtml(ticket.holderName)} · ${escapeHtml(ticket.id)}`)
+    .join("<br>");
   const html = renderBrandedEmail({
     origin: BASE_URL,
     label: "refund confirmed",
     title: "Your refund is on its way",
     meta: `${event.title} · ${when}`,
-    contentHtml: `<p style="margin:0 0 12px">${amount ? `${escapeHtml(amount)} for ` : ""}${ticketLabel} is on its way back to the original payment method. It usually arrives within a few working days.</p>
-    <ul style="margin:0 0 20px;padding-left:20px">${rows}</ul>
-    <p style="margin:0;color:#78716c;font:13px/1.6 ui-monospace,SFMono-Regular,Menlo,monospace">The ${count === 1 ? "QR code is" : "QR codes are"} cancelled and will no longer work at the door.</p>`,
+    contentHtml: `<p style="margin:0">${amount ? `${escapeHtml(amount)} for ` : ""}${ticketLabel} is on its way back to the original payment method. It usually arrives within a few working days.</p>
+    ${emailNote(rows, "18px 0 0")}
+    ${emailNote(`The ${count === 1 ? "QR code is" : "QR codes are"} cancelled and will no longer work at the door.`, "18px 0 0")}`,
   });
 
   const refundKey = [...new Set(tickets.map((ticket) => ticket.refundRef ?? "refund"))]
