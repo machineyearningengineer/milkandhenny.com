@@ -1,7 +1,8 @@
 import { useState } from "react";
-import { Link, createFileRoute } from "@tanstack/react-router";
+import { createFileRoute } from "@tanstack/react-router";
 
 import { getPresentPageFn } from "@/features/event-operations/present.functions";
+import { MANAGE_PATH } from "@/features/invitation/types";
 import { SITE_BRAND } from "@/lib/shared/config";
 import { buildSeoHead } from "@/lib/shared/seo";
 
@@ -57,12 +58,13 @@ function PresentPage() {
   return (
     <div className="flex min-h-dvh flex-col bg-background text-foreground">
       <main id="main" className="mx-auto flex w-full max-w-md flex-1 flex-col px-6 py-12">
-        <Link
-          to="/"
-          className="inline-flex min-h-11 items-center self-start font-mono text-sm font-bold tracking-tighter hover:opacity-70"
+        {/* Only guests are sent here, from their own page or their email. That page isn't part of the app. */}
+        <a
+          href={MANAGE_PATH}
+          className="inline-flex min-h-11 items-center self-start font-mono text-xs theme-muted transition-colors hover:text-foreground"
         >
-          {SITE_BRAND}
-        </Link>
+          ← my RSVP
+        </a>
         <div className="my-auto py-12">
           {thanks ? (
             <>

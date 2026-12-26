@@ -1718,6 +1718,10 @@
     cancelAnimationFrame(raf);
     clearTimeout(late);
     raf = 0;
+    if (live.holding()) {
+      last = ms;
+      return next();
+    }
     resize();
     let dt = (ms - last) / 1000;
     last = ms;
@@ -1742,6 +1746,7 @@
     frame(now);
     const n = step(now);
     paintFrame(n);
+    if (state === "in") live.drawn();
     clipFrame();
     stats.n = n;
     stats.f++;

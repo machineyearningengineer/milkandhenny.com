@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 
+import { findSame } from "@/features/lineup/same-song";
 import {
   buildTimeline,
   findInBank,
@@ -146,5 +147,37 @@ https://open.spotify.com/track/1`),
     ]) {
       expect(parseMusicLink(bad), bad).toBeUndefined();
     }
+  });
+});
+
+describe("the same song, typed differently", () => {
+  const songs = [
+    { title: "Amapiano", artist: "Asake & Olamide" },
+    { title: "Ojuelegba", artist: "Wizkid" },
+    { title: "4 Kampé", artist: "Joé Dwèt Filé" },
+    { title: "Chop My Money (I Don't Care)", artist: "P-Square ft. May D" },
+    { title: "BELE", artist: "Mahoota, Vetkuk, Mark Khoza, Candy Flow RSA and others" },
+    { title: "Slip & Slide", artist: "Masicka & Di Genius" },
+    { title: "Essence", artist: "Wizkid" },
+  ];
+  it.each([
+    ["amapiano", "asake", "Amapiano"],
+    ["Amapaino", "Olamide", "Amapiano"],
+    ["Ojuelgba", "Wizkidd", "Ojuelegba"],
+    ["4 kampe", "joe dwet file", "4 Kampé"],
+    ["Chop my money I dont care", "P Square", "Chop My Money (I Don't Care)"],
+    ["slip and slide", "Masicka", "Slip & Slide"],
+    ["Essence (feat. Tems)", "Wizkid x Tems", "Essence"],
+  ])("should find %s by %s", (title, artist, found) => {
+    expect(findSame(songs, { title, artist })?.title).toBe(found);
+  });
+  it.each([
+    ["Amapiano", "Davido"],
+    ["Essence (Remix)", "Wizkid"],
+    ["5 Kampé", "Joé Dwèt Filé"],
+    ["Bella", "Mahoota"],
+    ["Joro", "Wizkid"],
+  ])("should keep %s by %s as its own song", (title, artist) => {
+    expect(findSame(songs, { title, artist })).toBeUndefined();
   });
 });

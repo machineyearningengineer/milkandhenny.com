@@ -88,7 +88,7 @@ main,
   height: var(--tall);
   border: 0;
   object-fit: contain;
-  transition: opacity 0.5s;
+  transition: opacity 0.25s;
 }
 .picture iframe {
   opacity: 0;
@@ -96,20 +96,16 @@ main,
 .picture.dancing iframe {
   opacity: 1;
 }
+/* It goes once the dancing is over it, so the pair of them never thin out to the page behind. */
 .picture.dancing img {
   opacity: 0;
-}
-.player img {
-  object-fit: cover;
-  object-position: 50% 12%;
+  transition: opacity 0.1s 0.25s;
 }
 .film .picture {
   --tall: 100lvh;
 }
 .film .picture img {
-  height: 46dvh;
   object-fit: cover;
-  mask: linear-gradient(#000 60%, transparent);
 }
 /* The words start under the dancer, over a floor dark enough to read against. */
 .picture + #stages {

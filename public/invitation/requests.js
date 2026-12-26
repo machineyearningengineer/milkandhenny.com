@@ -12,6 +12,26 @@
       .toLowerCase()
       .normalize("NFD")
       .replace(/[^\p{L}\p{N}]/gu, "");
+  /* How far what they've typed so far is from being somewhere in a name: 0 if it's there, a letter or two of
+     slack once there's enough to go on, 9 if it isn't. The server has the last word on what counts as the same song. */
+  function slips(typed, name) {
+    if (name.includes(typed)) return 0;
+    const most = typed.length < 4 ? 0 : typed.length < 8 ? 1 : 2;
+    if (!most) return 9;
+    let last = Array(name.length + 1).fill(0); // it may start anywhere
+    for (let i = 1; i <= typed.length; i++) {
+      const row = [i];
+      for (let j = 1; j <= name.length; j++)
+        row[j] = Math.min(
+          last[j] + 1,
+          row[j - 1] + 1,
+          last[j - 1] + (typed[i - 1] === name[j - 1] ? 0 : 1),
+        );
+      last = row;
+    }
+    const least = Math.min(...last); // and end anywhere
+    return least <= most ? least : 9;
+  }
   const slots = [
     [7, 42, 146, 39],
     [169, 42, 117, 38],
@@ -600,9 +620,15 @@
     ready();
     const q = norm(title.value),
       a = norm(artist.value);
+    const near = (t) => slips(q, norm(t.t)) + slips(a, norm(t.a));
     const matches =
       q || a
-        ? tracks.filter((t) => norm(t.t).includes(q) && norm(t.a).includes(a)).slice(0, 2)
+        ? tracks
+            .map((t) => [near(t), t])
+            .filter(([n]) => n < 9)
+            .sort((x, y) => x[0] - y[0])
+            .slice(0, 2)
+            .map(([, t]) => t)
         : [];
     rows($("#matches"), matches);
     $("#matches").hidden = !matches.length;

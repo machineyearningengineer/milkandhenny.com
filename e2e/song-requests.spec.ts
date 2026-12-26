@@ -16,6 +16,7 @@ test("browse publicly, verify before posting, recover draft and remove request",
     await page.setViewportSize({ width: 390, height: 844 });
     await page.goto("/songs");
     await expect(page.locator("#words .title")).toHaveCount(24);
+    await expect(page.getByRole("link", { name: "← Shiny Shokoto" })).toBeVisible();
     await expect(page.locator("#submit")).toBeDisabled();
     await expect(page.locator("#reveal")).toHaveCSS("opacity", "0");
     await page.getByLabel("Song title").fill(name);
@@ -58,6 +59,7 @@ test("browse publicly, verify before posting, recover draft and remove request",
     await page.reload();
     await expect(page.locator("#status")).not.toContainText("Sign in");
     await expect(page.locator("header")).toBeHidden();
+    await expect(page.getByRole("link", { name: "← my RSVP" })).toBeVisible();
     await page
       .locator("#words")
       .getByRole("button", { name: new RegExp(name) })

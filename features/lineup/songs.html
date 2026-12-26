@@ -685,6 +685,20 @@
       display: grid;
       align-items: center;
     }
+    #back {
+      display: inline-flex;
+      align-items: center;
+      min-height: 44px;
+      padding: 0 20px;
+      font: 500 13px Mono;
+      letter-spacing: -0.03em;
+      text-decoration: none;
+      color: inherit;
+    }
+    #back:focus-visible {
+      outline: 2px solid;
+      outline-offset: -2px;
+    }
     main {
       width: 100%;
       min-width: 0;
@@ -857,6 +871,7 @@
   </style>
   <body>
     <main data-signed-in="{{signedIn}}">
+      <a id="back" href="{{back}}">← {{backTo}}</a>
       <section>
         <header><span>milk &amp; henny ✳</span><span>SHINY SHOKOTO</span></header>
         <h1>What gets you <i>moving?</i></h1>

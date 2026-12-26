@@ -834,6 +834,11 @@ canvas.wait {
   justify-content: center;
   margin-top: 4px;
 }
+@media (min-width: 800px) {
+  #done .links {
+    justify-content: flex-start;
+  }
+}
 #done.adding .links,
 #done.gifting .links {
   display: none;

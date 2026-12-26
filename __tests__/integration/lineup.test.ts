@@ -548,6 +548,8 @@ describeWithDatabase("line-up board (postgres)", () => {
     const first = await requestSong(a.id, info);
     const again = await requestSong(a.id, { title: "new SOUND", artist: "The Test" });
     expect(again.id).toBe(first.id);
+    const slip = await requestSong(a.id, { title: "New sounnd!", artist: "the test ft. Somebody" });
+    expect(slip.id).toBe(first.id);
     expect(again.songs.find((track) => track.id === first.id)).toMatchObject({ mine: true, n: 1 });
     await requestSong(b.id, { id: first.id });
     const publicView = await songCloud(null);

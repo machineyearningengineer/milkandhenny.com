@@ -2855,6 +2855,7 @@ void main(){float cd=1.;if(cutM>.5)cd=sd(C);if(cutM>1.5&&cd<0.)discard;
     cancelAnimationFrame(raf);
     clearTimeout(tm);
     next();
+    if (live.holding()) return void (ct = last = now);
     try {
       frame(now);
     } catch (e) {
@@ -2953,11 +2954,14 @@ void main(){float cd=1.;if(cutM>.5)cd=sd(C);if(cutM>1.5&&cd<0.)discard;
   /* ---------- start ---------- */
   let t0 = 0,
     rw = 0;
-  function setup() {
+  function measure() {
     size();
     rw = W;
     heapPx = W >= 800 ? H * 0.12 : clamp(H * 0.1, H < 620 ? 36 : 46, 92);
     document.documentElement.style.setProperty("--heap", heapPx + "px");
+  }
+  function setup() {
+    measure();
     kill(sheet);
     sheet = makeSheet(1.19);
     hang(sheet);
@@ -3026,10 +3030,9 @@ void main(){float cd=1.;if(cutM>.5)cd=sd(C);if(cutM>1.5&&cd<0.)discard;
       e.preventDefault();
       lost();
     });
-    setup();
     if (live.guest) {
-      kill(sheet);
-      sheet = null;
+      // Theirs is already cut, so the uncut cloth is never hung: working out how it falls held the page up.
+      measure();
       restore();
     } else drawLabel();
     (document.fonts?.load("800 100px GeistMonoX") || Promise.resolve())
@@ -3037,6 +3040,7 @@ void main(){float cd=1.;if(cutM>.5)cd=sd(C);if(cutM>1.5&&cd<0.)discard;
       .then(() => RM && (wake = 2))
       .catch(() => {});
     draw();
+    live.drawn();
     t0 = last = performance.now();
     next();
     let rt;

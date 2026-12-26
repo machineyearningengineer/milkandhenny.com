@@ -945,6 +945,7 @@ function invite(el, mode) {
     if (s === "done") {
       step = 0;
       doneAt = performance.now();
+      if (live.stage) doneAt -= 2 * SPB * 1000; // no standing about first: they answered long ago
       tune.full();
     } else if (["reply", "sign"].includes(s)) tune.under();
     else if (s !== "letter" && !sealed) tune.stop();
@@ -1289,6 +1290,11 @@ function invite(el, mode) {
   };
   function loop(now) {
     tick(loop);
+    if (live.holding()) {
+      doneAt += now - last;
+      last = now;
+      return;
+    }
     const dt = Math.min(0.05, (now - last) / 1000),
       T = now / 1000;
     last = now;
@@ -1414,6 +1420,7 @@ function invite(el, mode) {
       tr.u("T", T % 100);
       tr.u("yaw", yaw + Y + mx * 0.2);
       tr.draw();
+      live.drawn();
       clipFrame();
       const bar = $(".cap .bar");
       bar && bar.style.setProperty("--p", score);

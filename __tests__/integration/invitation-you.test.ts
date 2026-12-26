@@ -221,7 +221,7 @@ describeWithDatabase("a guest's own page (postgres)", () => {
     const html = await response.text();
     expect(html).toContain("I can&#39;t find your RSVP.");
     expect(html).toContain('class="mono ring"');
-    expect(html).toContain("@example.com, and that one hasn&#39;t RSVP&#39;d.");
+    expect(html).toContain("@example.com. Did you use another email?");
     expect(html).not.toContain("wrong@example.com");
     expect(html).toContain("Try another email");
   });

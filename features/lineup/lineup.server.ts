@@ -2,6 +2,7 @@ import { createHash, randomBytes } from "node:crypto";
 import type { PoolClient } from "pg";
 
 import { query, transaction } from "@/lib/platform/postgres.server";
+import { findSame } from "./same-song";
 import {
   BAR_KINDS,
   LINEUP_BOARD,
@@ -314,6 +315,14 @@ async function findSameSong(client: PoolClient, title: string, artist: string) {
     [LINEUP_BOARD, title, artist],
   );
   return rows[0];
+}
+
+async function boardSongs(client: PoolClient) {
+  const { rows } = await client.query<SongRow>(
+    "select * from lineup_songs where board_slug = $1 order by list_order",
+    [LINEUP_BOARD],
+  );
+  return rows;
 }
 
 async function insertSong(
@@ -798,7 +807,7 @@ export async function requestSong(voter: string, body: Record<string, unknown>) 
         artist = text(body.artist, LINEUP_LIMITS.artist, "an artist");
       if (/https?:|www\.|@/i.test(title + " " + artist))
         throw new LineupError("Just a song title and artist, no links or handles.");
-      song = await findSameSong(client, title, artist);
+      song = findSame(await boardSongs(client), { title, artist });
       if (!song) {
         const { rows } = await client.query<{ total: number }>(
           "select count(*)::int as total from lineup_requests r join lineup_songs s on s.id=r.song_id where voter=$1 and s.song_group='requests'",
