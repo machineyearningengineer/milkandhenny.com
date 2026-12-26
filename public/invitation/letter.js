@@ -1421,6 +1421,7 @@ function invite(el, mode) {
       bar && bar.style.setProperty("--p", score);
     }
   }
+  live.redraw=s=>{sig.strokes=s.typed?typed(s.typed):s.strokes};
   if (live.guest) {
     const s = live.guest.signature;
     name = live.guest.name;

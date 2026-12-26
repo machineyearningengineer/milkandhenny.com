@@ -1064,6 +1064,8 @@
       app.classList.toggle("signing", S.state == "sign");
       return;
     }
+    // Keep audio in sync, but leave the GPU free for drawing a new signature.
+    if (live.editing && frame > 0 && !reframing) return;
     // full rate while the camera moves, film rate while it rests
     acc += raw;
     const busy =
@@ -1630,6 +1632,12 @@
     $(".tip").textContent = $(".tip").textContent.replace("finger", "mouse");
   if (still) $(".go span").textContent = "Tap to go in";
   size();
+  live.redraw=s=>{
+    typed=s.typed||"";
+    strokes=(s.strokes||[]).map(q=>q.map(([x,y])=>[x,y,0]));
+    redraw();
+    S.fit=fitInk();
+  };
   if (live.guest) {
     const s = live.guest.signature;
     if (s.typed) typed = s.typed;

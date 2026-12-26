@@ -67,6 +67,14 @@ with the site's normal transfer.
 - While the switch is on, `/` is the invitation on every visit and for link previews. Nothing on it
   leads to the ordinary site. `/?site=1` still opens it.
 - `?design=ring` shows one without dealing it. `?ticket=…` reopens a guest's own, already signed.
+- **Already RSVP’d?** and **Manage my RSVP** open `/shiny-shokoto?manage=1`. The existing
+  attendee link, code or passkey verifies the guest. A ticket link alone cannot edit details.
+  Active verified emails find waiting requests and valid, unused invitation tickets, including
+  replies from before these links were added. Adding an address also adds it to the account.
+- For 30 minutes the browser that just submitted can redo the signature without opening email.
+  Changing a signature updates the invitation and wall. Emails already sent stay unchanged.
+  Withdrawal releases the spot and voids any issued ticket. A new RSVP needs fresh approval
+  when approval is enabled.
 - A second reply from the same email sends the first ticket again. The page never shows that ticket.
 - Somebody waiting sees the address they gave on the last screen, with **Fix it** beside it. That works only in the
   browser that just answered, and until they're let in or turned down.

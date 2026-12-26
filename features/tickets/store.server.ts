@@ -494,35 +494,44 @@ export async function updateTicketHolder(
   id: string,
   changes: { holderName?: string; email?: string | null },
 ): Promise<TicketRecord | null> {
+  const ticket = await transaction((client) =>
+    updateTicketHolderInTransaction(client, id, changes),
+  );
+  if (ticket) log.info("tickets.update", "Holder details changed", { id });
+  return ticket;
+}
+
+export async function updateTicketHolderInTransaction(
+  client: PoolClient,
+  id: string,
+  changes: { holderName?: string; email?: string | null },
+): Promise<TicketRecord | null> {
   if (!isValidTicketId(id)) return null;
   const { hashEmail } = await import("./qr.server");
   const { normaliseEmail } = await import("@/lib/shared/email-address");
 
   const setEmail = changes.email !== undefined;
   const email = changes.email ? normaliseEmail(changes.email) : null;
-  const row = await transaction(async (client) => {
-    const result = await client.query<TicketRow>(
-      `update tickets
+
+  const result = await client.query<TicketRow>(
+    `update tickets
           set holder_name = coalesce($2, holder_name),
               email = case when $3 then $4 else email end,
               email_hash = case when $3 then $5 else email_hash end
         where id = $1
         returning *`,
-      [id, changes.holderName ?? null, setEmail, email, email ? hashEmail(email) : null],
-    );
-    const updated = result.rows[0];
-    if (updated && changes.holderName !== undefined) {
-      await client.query(
-        `update event_participants
+    [id, changes.holderName ?? null, setEmail, email, email ? hashEmail(email) : null],
+  );
+  const updated = result.rows[0];
+  if (updated && changes.holderName !== undefined) {
+    await client.query(
+      `update event_participants
             set display_name = $2, updated_at = now()
           where ticket_id = $1`,
-        [id, updated.holder_name],
-      );
-    }
-    return updated ?? null;
-  });
-  if (row) log.info("tickets.update", "Holder details changed", { id });
-  return row ? toTicket(row) : null;
+      [id, updated.holder_name],
+    );
+  }
+  return updated ? toTicket(updated) : null;
 }
 
 /** Correct the delivery address on the matching tickets from one order. */
@@ -583,28 +592,38 @@ export async function markTicketStatus(
   status: Exclude<TicketStatus, "valid">,
   refundRef?: string,
 ): Promise<TicketRecord | null> {
+  const ticket = await transaction((client) =>
+    markTicketStatusInTransaction(client, id, status, refundRef),
+  );
+  if (ticket) log.info("tickets.status", "Ticket status changed", { id, status });
+  return ticket;
+}
+
+export async function markTicketStatusInTransaction(
+  client: PoolClient,
+  id: string,
+  status: Exclude<TicketStatus, "valid">,
+  refundRef?: string,
+): Promise<TicketRecord | null> {
   if (!isValidTicketId(id)) return null;
-  const ticket = await transaction(async (client) => {
-    const rows = await client.query<TicketRow>(
-      `update tickets
+
+  const rows = await client.query<TicketRow>(
+    `update tickets
           set status = $2,
               refunded_at = case when $2 = 'refunded' then now() else refunded_at end,
               refund_ref = coalesce($3, refund_ref)
         where id = $1
         returning *`,
-      [id, status, refundRef ?? null],
-    );
-    const updated = rows.rows[0];
-    if (!updated) return null;
-    await client.query(
-      `update event_participants set status = $2, updated_at = now()
+    [id, status, refundRef ?? null],
+  );
+  const updated = rows.rows[0];
+  if (!updated) return null;
+  await client.query(
+    `update event_participants set status = $2, updated_at = now()
         where ticket_id = $1`,
-      [id, status === "refunded" ? "refunded" : "void"],
-    );
-    return toTicket(updated);
-  });
-  if (ticket) log.info("tickets.status", "Ticket status changed", { id, status });
-  return ticket;
+    [id, status === "refunded" ? "refunded" : "void"],
+  );
+  return toTicket(updated);
 }
 
 /** Refund every ticket in an order — used by the Stripe refund webhook. */

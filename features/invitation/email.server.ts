@@ -13,7 +13,14 @@ import { mapSearchQuery, mapSearchUrl } from "@/features/events/maps";
 import { formatEventDateTime, type EventRecord } from "@/features/events/types";
 import { renderSignaturePng } from "./signature-image.server";
 import type { SavedReply } from "./store.server";
-import { dateNote, firstName, INVITATION_PATH, PRESENT_PATH, type InvitationDesign } from "./types";
+import {
+  dateNote,
+  firstName,
+  INVITATION_PATH,
+  MANAGE_PATH,
+  PRESENT_PATH,
+  type InvitationDesign,
+} from "./types";
 import { whatsappGroupUrl } from "./whatsapp.server";
 
 const MONO = "ui-monospace,'SF Mono',Menlo,Consolas,'Courier New',monospace";
@@ -167,6 +174,7 @@ export async function renderInvitationTicketEmail(input: {
   const name = firstName(input.holderName);
   const subject = `You're in, ${name}.`;
   const date = invitationDateLine(event);
+  const manage = buildAppUrl(origin, MANAGE_PATH);
   const again = buildAppUrl(origin, INVITATION_PATH, { search: { ticket: input.ticketId } });
   const present = isPaymentsConfigured() ? buildAppUrl(origin, PRESENT_PATH) : null;
   const whatsapp = whatsappGroupUrl();
@@ -216,7 +224,7 @@ export async function renderInvitationTicketEmail(input: {
       "34px 28px 0",
     ),
     row(
-      `<p style="margin:0;font-size:15px;line-height:2.3">${input.canBring ? `${link("Add a +1", again)} &nbsp; ` : ""}${link("Add to calendar", input.calendarUrl)}<br>${link("Make a clip to post", again)}</p>`,
+      `<p style="margin:0;font-size:15px;line-height:2.3">${input.canBring ? `${link("Add a +1", again)} &nbsp; ` : ""}${link("Add to calendar", input.calendarUrl)}<br>${link("Make a clip to post", again)}<br>${link("Manage my RSVP", manage)}</p>`,
       "22px 28px 0",
     ),
     row(
@@ -242,6 +250,7 @@ export async function renderInvitationTicketEmail(input: {
     "",
     `${input.canBring ? "Add a +1, or make" : "Make"} a clip to post: ${again}`,
     `Add to calendar: ${input.calendarUrl}`,
+    `Manage my RSVP: ${manage}`,
     ...(present ? ["", `It's free. But if you want to get me a present: ${present}`] : []),
     "",
     "milk & henny",
@@ -286,6 +295,7 @@ export function renderStandingEmail(input: {
       foot: "If you think I've got this wrong, reply and tell me.",
     },
   }[input.standing];
+  const manage = input.standing === "waiting" ? buildAppUrl(input.origin, MANAGE_PATH) : null;
   const html = shell(l, subject, lines[0], [
     input.standing === "waiting" ? picture(input.origin, input.design) : "",
     row(heading(l, subject), "30px 28px 0"),
@@ -297,6 +307,7 @@ export function renderStandingEmail(input: {
       `<p style="margin:0;font-size:17px;line-height:1.5">${lines.map(escapeHtml).join("<br>")}</p>`,
       "22px 28px 0",
     ),
+    manage ? row(button(l, "Manage my RSVP", manage), "22px 28px 0") : "",
     row(
       `<p style="margin:0;font-size:15px;line-height:1.6;color:${l.quiet}">${escapeHtml(foot)}</p>`,
       "18px 28px 44px",
@@ -305,7 +316,17 @@ export function renderStandingEmail(input: {
   return {
     subject,
     html,
-    text: [subject, "", date, "", ...lines, foot, "", "milk & henny"].join("\n"),
+    text: [
+      subject,
+      "",
+      date,
+      "",
+      ...lines,
+      ...(manage ? [`Manage my RSVP: ${manage}`] : []),
+      foot,
+      "",
+      "milk & henny",
+    ].join("\n"),
   };
 }
 

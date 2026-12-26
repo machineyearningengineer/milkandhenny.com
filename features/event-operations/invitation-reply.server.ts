@@ -23,6 +23,7 @@ import {
   requestIdFromFixToken,
 } from "@/features/invitation/fix-token.server";
 import {
+  approveLocked,
   cameAsPlusOne,
   markRemoved,
   readApproval,
@@ -278,21 +279,30 @@ type Decision = { ok: true; emailed: boolean } | Failure;
 export async function approveRequest(id: string, context: SendContext): Promise<Decision> {
   const event = await openEvent(context.signal);
   if (!event) return { ok: false, status: 409, error: "The event is not open" };
-  const request = await requestById(event.slug, id);
-  if (!request) return { ok: false, status: 404, error: "They're no longer on the list" };
-  if (request.status === "in") return { ok: true, emailed: true };
-  const result = await letIn(
-    event,
-    { ...request, phone: request.phone ?? undefined, instagram: request.instagram ?? undefined },
-    context,
+  return (
+    (await approveLocked<Decision>(event.slug, id, async (request) => {
+      if (request.status === "in") return { ok: true, emailed: true };
+      const result = await letIn(
+        event,
+        {
+          ...request,
+          phone: request.phone ?? undefined,
+          instagram: request.instagram ?? undefined,
+        },
+        context,
+      );
+      if (!result.ok) {
+        return result === CLOSED
+          ? {
+              ok: false,
+              status: 409,
+              error: "There are no tickets left. Raise the quantity first.",
+            }
+          : result;
+      }
+      return { ok: true, emailed: result.emailed };
+    })) ?? { ok: false, status: 404, error: "They're no longer on the list" }
   );
-  if (!result.ok) {
-    return result === CLOSED
-      ? { ok: false, status: 409, error: "There are no tickets left. Raise the quantity first." }
-      : result;
-  }
-  await setRequestStatus(request.id, "in");
-  return { ok: true, emailed: result.emailed };
 }
 
 /** Says no to someone who is waiting. */

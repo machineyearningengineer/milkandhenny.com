@@ -1,3 +1,4 @@
+import type { managedInvitation } from "@/features/event-operations/manage-invitation.server";
 import { randomInt } from "node:crypto";
 
 import { log } from "@/lib/platform/logger.server";
@@ -43,7 +44,9 @@ type Guest = {
   whatsapp?: string;
 };
 
+type Managed = NonNullable<Awaited<ReturnType<typeof managedInvitation>>>;
 type InvitationConfig = {
+  managed?: Managed;
   design: InvitationDesign;
   presents: boolean;
   /** Present when a guest returns from their email: they go straight to the dancing. */
@@ -115,14 +118,19 @@ async function readGuest(reference: string) {
 }
 
 /** One invitation, ready to play. Null while there is nothing to invite anyone to. */
-export async function invitationDocument(request: Request): Promise<Response | null> {
+export async function invitationDocument(
+  request: Request,
+  managed?: Managed,
+): Promise<Response | null> {
   if (!(await invitationIsOpen())) return null;
   const url = new URL(request.url);
-  const reference = url.searchParams.get("ticket");
+  const reference = managed ? managed.entry.ticket : url.searchParams.get("ticket");
   const returning = reference ? await readGuest(reference) : null;
+  if (managed?.entry.ticket && !returning) return null;
   const asked = url.searchParams.get("design");
   const dealt = cookie(request, DESIGN_COOKIE);
   const design =
+    managed?.entry.design ??
     returning?.design ??
     [asked, dealt].find(isInvitationDesign) ??
     INVITATION_DESIGNS[randomInt(INVITATION_DESIGNS.length)];
@@ -130,7 +138,21 @@ export async function invitationDocument(request: Request): Promise<Response | n
   const config: InvitationConfig = {
     design,
     presents: isPaymentsConfigured(),
-    ...(returning ? { guest: returning.guest } : {}),
+    managed,
+    ...(returning
+      ? { guest: returning.guest }
+      : managed
+        ? {
+            guest: {
+              name: firstName(managed.entry.name),
+              signature: managed.entry.signature,
+              ticket: "",
+              plusOne: null,
+              noPlusOne: true,
+              whatsapp: whatsappGroupUrl(),
+            },
+          }
+        : {}),
   };
   const page = fill(PAGES[design], {
     head: head(),
@@ -140,7 +162,7 @@ export async function invitationDocument(request: Request): Promise<Response | n
   });
   const secure = process.env.NODE_ENV === "production" ? "; Secure" : "";
   // `?design=` is a look at one of them, not the one this person was dealt.
-  if (asked || returning) return html(page);
+  if (asked || returning || managed) return html(page, { "Referrer-Policy": "no-referrer" });
   return html(page, {
     "Set-Cookie": `${DESIGN_COOKIE}=${design}; Path=/; Max-Age=${DESIGN_COOKIE_SECONDS}; HttpOnly; SameSite=Lax${secure}`,
   });

@@ -3003,6 +3003,7 @@ void main(){float cd=1.;if(cutM>.5)cd=sd(C);if(cutM>1.5&&cd<0.)discard;
     live.guest ? restore() : page("invite", false);
   }
   /* back from the email: the trousers are already cut and signed */
+  live.redraw=s=>{signature=s;signedOff()};
   function restore() {
     first = live.guest.name;
     signature = live.guest.signature;

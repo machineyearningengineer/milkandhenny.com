@@ -1,3 +1,4 @@
+import { MANAGE_PATH } from "@/features/invitation/types";
 import {
   createHash,
   createHmac,
@@ -133,6 +134,8 @@ async function reserveRateLimit(key: string, maximum: number): Promise<boolean> 
 }
 
 function accessEmail(input: {
+  manage: boolean;
+  adding: boolean;
   email: string;
   origin: string;
   challengeId: string;
@@ -142,8 +145,14 @@ function accessEmail(input: {
   const link = buildAppUrl(input.origin, "/access/verify", {
     fragment: { challenge: input.challengeId, token: input.token },
   });
+  const intro = input.adding
+    ? "Only continue if you asked to add this address to your Milk & Henny account. It will be able to sign in to that account."
+    : input.manage
+      ? "Use this private link to manage your Shiny Shokoto RSVP."
+      : "Use this private, one-time link to see and manage your tickets on this device.";
   const text = [
     "Your milk & henny sign-in",
+    intro,
     "",
     `Continue: ${link}`,
     "",
@@ -157,7 +166,7 @@ function accessEmail(input: {
     origin: input.origin,
     label: "your sign-in",
     title: "Pick up where you left off",
-    contentHtml: `<p style="margin:0">Use this private, one-time link to see and manage your tickets on this device.</p><p style="margin:18px 0 0">Or enter <strong style="font:600 20px/1.5 ui-monospace,SFMono-Regular,Menlo,monospace;letter-spacing:.12em">${escapeEmailHtml(input.code)}</strong></p>`,
+    contentHtml: `<p style="margin:0">${intro}</p><p style="margin:18px 0 0">Or enter <strong style="font:600 20px/1.5 ui-monospace,SFMono-Regular,Menlo,monospace;letter-spacing:.12em">${escapeEmailHtml(input.code)}</strong></p>`,
     action: { label: "continue securely", url: link },
     note: "This expires in 15 minutes and works once. If you did not request it, you can ignore this email.",
   });
@@ -238,12 +247,25 @@ export async function requestAttendeeAccess(input: {
     );
   });
 
-  const rendered = accessEmail({ email, origin: input.origin, challengeId, token, code });
+  const rendered = accessEmail({
+    manage: input.returnTo === MANAGE_PATH,
+    adding: purpose === "add-email",
+    email,
+    origin: input.origin,
+    challengeId,
+    token,
+    code,
+  });
   const sent = await sendEmail(
     {
       channel: "access",
       to: email,
-      subject: "Your milk & henny sign-in",
+      subject:
+        purpose === "add-email"
+          ? "Confirm your additional Milk & Henny sign-in address"
+          : input.returnTo === MANAGE_PATH
+            ? "Manage your Shiny Shokoto RSVP"
+            : "Your milk & henny sign-in",
       text: rendered.text,
       html: rendered.html,
     },

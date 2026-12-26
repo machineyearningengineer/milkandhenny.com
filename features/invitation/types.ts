@@ -5,6 +5,7 @@ export type InvitationDesign = (typeof INVITATION_DESIGNS)[number];
 /** The event the invitation's words and drawings are about. */
 export const INVITATION_EVENT_SLUG = "shiny-shokoto";
 export const INVITATION_PATH = "/shiny-shokoto";
+export const MANAGE_PATH = INVITATION_PATH + "?manage=1";
 export const PRESENT_PATH = "/present";
 /** While the date is provisional. The invitation pages say it in their own words; see docs/invitation.md. */
 export const DATE_MIGHT_CHANGE = true;

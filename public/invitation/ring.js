@@ -2242,6 +2242,7 @@
     };
   }
   /* back from the email: write the saved line out of their name again */
+  live.redraw=savedSig;
   function savedSig(saved) {
     if (saved.typed) return plainSig(saved.typed);
     const w = 340,
