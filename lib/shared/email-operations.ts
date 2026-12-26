@@ -69,6 +69,8 @@ export interface EmailContext {
   deckId?: string;
   communicationId?: string;
   replayedFrom?: string;
+  /** Hash of the wrong address this email makes up for. Once it arrives, the old bounce is dealt with. */
+  replacesRecipient?: string;
   assignmentId?: string;
   transferId?: string;
   returnRequestId?: string;

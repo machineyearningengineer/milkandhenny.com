@@ -3033,6 +3033,7 @@ function showHelp() {
     email cancel ${dim("<ledger-id>")}                   Cancel an email that has not started sending
     email drain                                  Check and drain the queue now
     email cleanup --step-up                      Apply the 7/30/120-day retention policy
+    email keep-blocked ${dim("<recipient-hash>")}        Close the warning and leave the address blocked
     email unsuppress ${dim("<recipient-hash>")} --step-up Allow a reviewed bounced/complaining address again
     ${dim("Mutations ask for confirmation unless --yes or --dry-run is supplied.")}
 
@@ -4483,6 +4484,13 @@ async function direct() {
                 throw new Error("Email cleanup requires --step-up or --step-up-token.");
               }
               return cmdEmailAction({ action: "cleanup" });
+            case "keep-blocked": {
+              const recipientHash = args[2];
+              if (!recipientHash) {
+                throw new Error("Usage: pnpm cli email keep-blocked <recipient-hash>");
+              }
+              return cmdEmailAction({ action: "keep-block", recipientHash });
+            }
             case "unsuppress": {
               const recipientHash = args[2];
               if (!recipientHash) {
