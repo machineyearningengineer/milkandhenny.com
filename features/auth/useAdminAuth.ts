@@ -1,6 +1,10 @@
 "use client";
 
 import { useCallback, useRef } from "react";
+import {
+  authenticateWithPasskey,
+  passkeyError,
+} from "@/features/attendee-access/ui/passkey-authentication.client";
 import { useActionDialog } from "@/hooks/useActionDialog";
 
 type EnsureStepUpResult =
@@ -19,7 +23,12 @@ export function useAdminAuth() {
   // Step-up is operational state; keep it in refs to avoid re-render churn.
   const stepUpTokenRef = useRef<string>("");
   const stepUpExpiryMsRef = useRef<number>(0);
-  const { prompt: promptStepUp, dialog: authDialog, isOpen: authDialogOpen } = useActionDialog();
+  const {
+    confirm: confirmStepUp,
+    prompt: promptStepUp,
+    dialog: authDialog,
+    isOpen: authDialogOpen,
+  } = useActionDialog();
 
   const authFetch = useCallback(async (url: string, options: RequestInit = {}) => {
     const res = await fetch(url, {
@@ -30,8 +39,8 @@ export function useAdminAuth() {
     });
     if (res.status === 401) {
       // Auth is cookie-based (httpOnly). If the cookie is missing/expired,
-      // bounce back to the server auth gate.
-      window.location.assign("/admin");
+      // reload so the server auth gate appears here and sign-in returns to this view.
+      window.location.reload();
     }
     return res;
   }, []);
@@ -51,17 +60,27 @@ export function useAdminAuth() {
         token?: unknown;
         error?: unknown;
         code?: unknown;
-        returnTo?: unknown;
         expiresInSeconds?: unknown;
       };
       return { res, data };
     };
 
     let { res, data } = await requestStepUp();
-    if (data.code === "FRESH_EMAIL_REQUIRED") {
-      const returnTo = typeof data.returnTo === "string" ? data.returnTo : "/admin";
-      window.location.assign(`/access?returnTo=${encodeURIComponent(returnTo)}`);
-      return { ok: false, cancelled: true };
+    if (data.code === "FRESH_PASSKEY_REQUIRED") {
+      // Verify in place so the action the administrator pressed can carry on.
+      const confirmed = await confirmStepUp({
+        eyebrow: "security check",
+        title: "Confirm it’s you",
+        description: "Use your passkey again to continue with this protected action.",
+        confirmLabel: "use passkey",
+      });
+      if (!confirmed) return { ok: false, cancelled: true };
+      try {
+        await authenticateWithPasskey("/admin");
+      } catch (error) {
+        return { ok: false, error: passkeyError(error) };
+      }
+      ({ res, data } = await requestStepUp());
     }
     if (data.code !== "PASSWORD_REQUIRED") {
       const token = typeof data.token === "string" ? data.token : "";
@@ -109,7 +128,7 @@ export function useAdminAuth() {
     stepUpTokenRef.current = token;
     stepUpExpiryMsRef.current = Date.now() + expiresInSeconds * 1000;
     return { ok: true, token };
-  }, [authFetch, promptStepUp]);
+  }, [authFetch, confirmStepUp, promptStepUp]);
 
   const withStepUpHeaders = useCallback(
     (token: string, extra?: Record<string, string>): Record<string, string> => ({

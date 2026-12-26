@@ -2,18 +2,10 @@ import { useCallback, useEffect, useState } from "react";
 import {
   browserSupportsWebAuthn,
   browserSupportsWebAuthnAutofill,
-  startAuthentication,
   WebAuthnAbortService,
 } from "@simplewebauthn/browser";
 
-import { beginPasskeyAuthenticationFn, finishPasskeyAuthenticationFn } from "../passkeys.functions";
-
-function passkeyError(error: unknown): string {
-  if (error instanceof DOMException && error.name === "NotAllowedError") {
-    return "Passkey sign-in was cancelled or no matching passkey was available.";
-  }
-  return error instanceof Error ? error.message : "Passkey sign-in could not be completed.";
-}
+import { authenticateWithPasskey, passkeyError } from "./passkey-authentication.client";
 
 export function PasskeySignIn({
   returnTo,
@@ -34,17 +26,7 @@ export function PasskeySignIn({
 
   const authenticate = useCallback(
     async (conditional: boolean) => {
-      const begun = await beginPasskeyAuthenticationFn({ data: { returnTo } });
-      if (!begun.ok) throw new Error(begun.error);
-      const response = await startAuthentication({
-        optionsJSON: begun.value.options,
-        useBrowserAutofill: conditional,
-      });
-      const finished = await finishPasskeyAuthenticationFn({
-        data: { ceremonyId: begun.value.ceremonyId, response },
-      });
-      if (!finished.ok) throw new Error(finished.error);
-      await onAuthenticated(finished.value.returnTo);
+      await onAuthenticated(await authenticateWithPasskey(returnTo, conditional));
     },
     [onAuthenticated, returnTo],
   );

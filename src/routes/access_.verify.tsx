@@ -1,6 +1,6 @@
 import { SONG_RETURN } from "@/features/attendee-access/types";
 import { managedEvent } from "@/features/invitation/types";
-import { useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { createFileRoute, Link, useNavigate, useRouter } from "@tanstack/react-router";
 
 import {
@@ -41,6 +41,16 @@ function AccessVerificationPage() {
   const [available, setAvailable] = useState(false);
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState("");
+  const [returnTo, setReturnTo] = useState(search.returnTo);
+
+  const continueTo = useCallback(
+    async (destination: string) => {
+      if (managedEvent(destination) || destination === SONG_RETURN)
+        return window.location.replace(destination);
+      await navigate({ to: destination, replace: true });
+    },
+    [navigate],
+  );
 
   useEffect(() => {
     if (inspectionStarted.current) return;
@@ -65,14 +75,21 @@ function AccessVerificationPage() {
     void inspectAttendeeAccessLinkFn({ data: credential.current })
       .then((result) => {
         if (cancelled) return;
+        // The emailed link does not name the page, so take it from the original request.
+        const destination = result.returnTo ?? search.returnTo;
+        setReturnTo(destination);
         if (result.available) {
           setAvailable(true);
           return;
         }
         credential.current = null;
+        if ("signedIn" in result && result.signedIn) {
+          void continueTo(destination);
+          return;
+        }
         void navigate({
           to: "/access",
-          search: { returnTo: search.returnTo, issue: result.issue ?? "invalid" },
+          search: { returnTo: destination, issue: result.issue ?? "invalid" },
           replace: true,
         });
       })
@@ -83,7 +100,7 @@ function AccessVerificationPage() {
     return () => {
       cancelled = true;
     };
-  }, [navigate, search.returnTo]);
+  }, [continueTo, navigate, search.returnTo]);
 
   async function confirm() {
     if (!credential.current) return;
@@ -96,10 +113,7 @@ function AccessVerificationPage() {
       if (!result.ok) throw new Error(result.error);
       credential.current = null;
       await resetAuthenticatedData(router);
-      const destination = result.value.returnTo ?? search.returnTo;
-      if (managedEvent(destination) || destination === SONG_RETURN)
-        return window.location.replace(destination);
-      await navigate({ to: destination, replace: true });
+      await continueTo(result.value.returnTo ?? returnTo);
     } catch (error) {
       setMessage(error instanceof Error ? error.message : "That link could not be verified");
       setBusy(false);
@@ -133,7 +147,7 @@ function AccessVerificationPage() {
         </button>
         <Link
           to="/access"
-          search={{ returnTo: search.returnTo }}
+          search={{ returnTo }}
           replace
           className="mh-action mh-action--quiet mt-3"
         >

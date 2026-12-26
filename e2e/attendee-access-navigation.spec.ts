@@ -77,3 +77,34 @@ test("missing pages offer back and home recovery", async ({ page }) => {
   await page.getByRole("button", { name: "go back" }).click();
   await expect(page).toHaveURL(/\/$/);
 });
+
+test("an expired email link still knows where the guest was going", async ({ page }) => {
+  const pool = new Pool({ connectionString: databaseUrl });
+  const suffix = Date.now().toString(36);
+  const challengeId = `access_expired_${suffix}`;
+  const token = `expired-token-${suffix}`;
+  const sha256 = (value: string) => createHash("sha256").update(value).digest("hex");
+  try {
+    await pool.query(
+      `insert into event_person_login_challenges
+         (id,email,email_hash,token_hash,code_hash,purpose,return_to,expires_at)
+       values ($1,$2,$3,$4,$5,'sign-in','/action/example',now() - interval '1 minute')`,
+      [challengeId, "expired@example.com", sha256("expired"), sha256(token), sha256("unused")],
+    );
+    await page.goto(`/access/verify#challenge=${challengeId}&token=${token}`);
+    await expect(page.getByText("That sign-in link has expired.")).toBeVisible({ timeout: 15_000 });
+    expect(new URL(page.url()).searchParams.get("returnTo")).toBe("/action/example");
+  } finally {
+    await pool.query("delete from event_person_login_challenges where id=$1", [challengeId]);
+    await pool.end();
+  }
+});
+
+test("admin sign-in returns to the page that asked for it", async ({ page }) => {
+  await page.goto("/admin?view=operations&ticket=abc");
+  await expect(page.locator('input[name="next"]')).toHaveValue("/admin?view=operations&ticket=abc");
+  await page.getByLabel("admin password").fill("not-the-password");
+  await page.getByRole("button", { name: "unlock" }).click();
+  await expect(page.getByText("That admin password was not accepted.")).toBeVisible();
+  await expect(page.locator('input[name="next"]')).toHaveValue("/admin?view=operations&ticket=abc");
+});

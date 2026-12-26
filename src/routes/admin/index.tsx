@@ -30,7 +30,7 @@ import {
   adminOperationsSettingsQuery,
   namedAdminGrantsQuery,
 } from "@/features/attendee-operations/admin-settings.queries";
-import { createFileRoute } from "@tanstack/react-router";
+import { createFileRoute, useLocation } from "@tanstack/react-router";
 import { lazy, Suspense } from "react";
 import { AdminDraftProvider } from "@/features/admin/ui/hooks/useAdminDraftState";
 import { SITE_NAME } from "@/lib/shared/config";
@@ -60,6 +60,7 @@ import {
 import { buildSeoHead } from "@/lib/shared/seo";
 import { PasskeySignIn } from "@/features/attendee-access/ui/PasskeySignIn";
 import {
+  adminReturnTo,
   adminSignInMessage,
   parseAdminSignInState,
   type AdminSignInState,
@@ -86,6 +87,7 @@ export const Route = createFileRoute("/admin/")({
     emailStatus?: string;
     emailQuery?: string;
     auth?: AdminSignInState;
+    next?: string;
   } => ({
     view: isAdminSection(search.view) ? search.view : "overview",
     ...(search.eventWorkspace === "pitches" || search.eventWorkspace === "events"
@@ -114,6 +116,7 @@ export const Route = createFileRoute("/admin/")({
       ? { emailQuery: search.emailQuery.trim().slice(0, 200) }
       : {}),
     ...(parseAdminSignInState(search.auth) ? { auth: parseAdminSignInState(search.auth) } : {}),
+    ...(typeof search.next === "string" ? { next: adminReturnTo(search.next) } : {}),
   }),
   component: AdminPage,
   loaderDeps: ({ search }) => ({
@@ -375,7 +378,10 @@ function AdminPage() {
     emailStatus,
     emailQuery,
     auth: signInState,
+    next,
   } = Route.useSearch();
+  const currentHref = useLocation({ select: (location) => location.href });
+  const signInDestination = adminReturnTo(next ?? currentHref);
   const signInError = adminSignInMessage(signInState);
   const navigate = Route.useNavigate();
 
@@ -393,12 +399,12 @@ function AdminPage() {
               </p>
               {namedAdminHasPasskey ? (
                 <PasskeySignIn
-                  returnTo="/admin"
+                  returnTo={signInDestination}
                   conditional={false}
                   className="mt-4"
                   label="continue with passkey"
                   onAuthenticated={async () => {
-                    window.location.assign("/admin");
+                    window.location.assign(signInDestination);
                   }}
                 />
               ) : (
@@ -410,6 +416,7 @@ function AdminPage() {
           ) : null}
 
           <form action={signInAdmin.url} method="post" encType="multipart/form-data">
+            <input type="hidden" name="next" value={signInDestination} />
             <label htmlFor="admin-password" className="sr-only">
               admin password
             </label>

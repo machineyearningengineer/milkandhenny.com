@@ -21,6 +21,7 @@ import {
   LOCAL_DEV_ADMIN_COOKIE_MAX_AGE_SECONDS,
 } from "./cookies";
 import type { AuthCookieRole } from "./cookies";
+import { adminReturnTo } from "@/features/admin/ui/admin-auth-state";
 import { getAttendeeSession } from "@/features/attendee-access/session.server";
 import { queryOne } from "@/lib/platform/postgres.server";
 import { transferUploadAccessForCurrentAccount } from "@/features/transfers/upload-access.server";
@@ -132,10 +133,15 @@ async function verifyAndSetCookie(
 }
 
 export const signInAdmin = createServerFn({ method: "POST" })
-  .validator(readCredential("password"))
+  .validator((input: unknown) => ({
+    ...readCredential("password")(input),
+    next: adminReturnTo(input instanceof FormData ? input.get("next") : undefined),
+  }))
   .handler(async ({ data }) => {
     const ok = await verifyAndSetCookie("admin", { password: data.value });
-    throw redirect({ href: ok ? "/admin" : "/admin?auth=failed" });
+    throw redirect({
+      href: ok ? data.next : `/admin?auth=failed&next=${encodeURIComponent(data.next)}`,
+    });
   });
 
 export const signInAdminDevelopment = createServerFn({ method: "POST" }).handler(async () => {

@@ -137,3 +137,15 @@ When a change affects navigation or an in-place mode, check:
 The broader test boundary is in [testing.md](./testing.md). This document is
 the product rule; individual features may add stricter rules for their own
 credentials, persistence, or live-room protocol.
+
+## Sign-in continuation
+
+Any page that needs sign-in passes its own path as `returnTo`, built with
+`attendeeSignInHref`. `safeReturnTo` holds the allowed paths, so a new page that
+sends people to sign in must be added there or they land on `/my`. The destination
+is stored with the request, so email links, codes, passkeys, authenticator checks
+and expired links all return to it.
+
+Admin sign-in uses `adminReturnTo`. A protected admin action asks for the passkey
+or password in place, then carries on with that action. Sign-in never submits a
+guest's action for them. Restore what they typed and let them press the button.
