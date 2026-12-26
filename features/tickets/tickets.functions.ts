@@ -510,7 +510,7 @@ export const refundOwnTicketFn = createServerFn({ method: "POST" })
       Effect.gen(function* () {
         const operations = yield* EventOperationsService;
         return yield* operations.refundTicket({
-          ticketId: data.ticketId,
+          ticketId: ticket.id,
           reason: "self-serve",
           actorId: attendeePersonId,
         });
@@ -523,7 +523,7 @@ export const refundOwnTicketFn = createServerFn({ method: "POST" })
         Effect.gen(function* () {
           const operations = yield* AttendeeOperationsService;
           return yield* operations.requestReturn({
-            ticketId: data.ticketId,
+            ticketId: ticket.id,
             requesterPersonId: attendeePersonId,
             origin: getBaseUrlForRequest(getRequest()),
           });

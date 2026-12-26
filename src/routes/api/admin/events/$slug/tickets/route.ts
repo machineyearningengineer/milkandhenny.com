@@ -240,7 +240,7 @@ async function handlePOST(request: Request, slug: string) {
           Effect.gen(function* () {
             const operations = yield* EventOperationsService;
             return yield* operations.refundTicket({
-              ticketId,
+              ticketId: ticket.id,
               reason: "admin",
               actorId: auth.actorId ?? "root-owner",
             });
@@ -256,6 +256,19 @@ async function handlePOST(request: Request, slug: string) {
           refunded: result.value.refunded,
           emailQueued: result.value.emailQueued,
         });
+      }
+
+      case "retry-cancellation-refunds": {
+        const stepUpErr = await requireAdminStepUp(request);
+        if (stepUpErr) return stepUpErr;
+
+        const outcome = await runOperation(request, (operations) =>
+          operations.retryCancellationRefunds({ eventSlug: slug, actorType, actorId }),
+        );
+        if (!outcome.ok) return Response.json({ error: outcome.error }, { status: outcome.status });
+        const result = outcome.value;
+        if (!result.ok) return Response.json({ error: result.error }, { status: result.status });
+        return Response.json({ ok: true, ...result.value });
       }
 
       case "exchange": {

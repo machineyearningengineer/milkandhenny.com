@@ -239,6 +239,9 @@ export async function issueTickets(
         error: `Limit of ${outcome.limit} per person for ${ticketType.name}`,
       };
     }
+    if (outcome.reason === "cancelled") {
+      return { ok: false, status: 409, error: "This event has been cancelled" };
+    }
     if (outcome.reason === "not-on-sale") {
       return { ok: false, status: 409, error: "These tickets aren't on sale right now" };
     }
