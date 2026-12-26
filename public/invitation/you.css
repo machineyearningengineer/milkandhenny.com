@@ -389,9 +389,14 @@ button.stop {
   @view-transition {
     navigation: auto;
   }
-  ::view-transition-group(root) {
-    animation-duration: 0.2s;
+  ::view-transition-group(root),
+  ::view-transition-old(root),
+  ::view-transition-new(root) {
+    animation-duration: 0.14s;
   }
+}
+::view-transition {
+  background: var(--page);
 }
 @keyframes arrive {
   from {

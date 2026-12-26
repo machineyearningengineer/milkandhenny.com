@@ -110,7 +110,7 @@ export function AccessPage({ returnTo, initialMessage = "" }: AccessPageProps) {
   const words = sentTo
     ? `I sent a code to ${sentTo}. It works for 15 minutes.`
     : requestingSong
-      ? "Sign in to finish your request. Only the organiser can see who asked."
+      ? "Sign in and your song goes up."
       : welcoming
         ? ""
         : managing
