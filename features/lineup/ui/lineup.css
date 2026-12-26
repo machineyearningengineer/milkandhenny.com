@@ -539,8 +539,10 @@ body:has(.lineup) :is(.lamp-toggle, .back-to-top) {
 }
 .lineup-notes > * {
   text-align: left;
+  text-wrap: pretty;
 }
 .lineup-notes > .lineup-detail {
+  text-wrap: balance;
   min-height: 1.5rem;
 }
 .lineup-slot[data-movable] :is(.lineup-slot-body, .lineup-slot-time) {
@@ -564,6 +566,23 @@ body:has(.lineup) :is(.lamp-toggle, .back-to-top) {
 }
 
 @media (width < 64rem) {
+  .lineup-slot[data-big] > :is(.lineup-slot-time, .lineup-slot-body) {
+    padding-block: 0.875rem;
+  }
+  .lineup-slot[data-big] .lineup-more {
+    top: 0.25rem;
+  }
+  .lineup-slot[data-big] > .lineup-slot-set {
+    padding: 0;
+  }
+  .lineup-slot[data-big] .lineup-disclosure {
+    border-radius: 0;
+    border-top: 1px solid var(--stone-300);
+    background: color-mix(in oklab, var(--shokoto-gold) 38%, var(--shokoto-milk));
+  }
+  .lineup-slot[data-big] .lineup-disclosure:is(:hover, :has([aria-expanded="true"])) {
+    background: color-mix(in oklab, var(--shokoto-gold) 55%, var(--shokoto-milk));
+  }
   .lineup-slot:has(.lineup-empty-add) .lineup-slot-body {
     padding-right: 2.75rem;
   }

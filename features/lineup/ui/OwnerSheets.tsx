@@ -271,7 +271,7 @@ export function BarsSheet({
     );
   }
   return (
-    <LineupSheet title="MC, sax and dance" onClose={onClose}>
+    <LineupSheet title="Timed cues" onClose={onClose}>
       <ul className="mt-3 border-t border-[var(--stone-300)]">
         {board.bars.map((bar) => (
           <li key={bar.id} className="border-b border-[var(--stone-300)]">
@@ -294,7 +294,7 @@ export function BarsSheet({
         onClick={() => setEditing("new")}
         className="mh-action mh-action--secondary mt-4 w-full"
       >
-        add another
+        add cue
       </button>
     </LineupSheet>
   );
@@ -316,7 +316,7 @@ function BarForm({
     if (await edit(action, done)) onClose();
   };
   return (
-    <LineupSheet title={bar ? `Edit ${bar.label}` : "Add to the timeline"} onClose={onClose}>
+    <LineupSheet title={bar ? `Edit ${bar.label}` : "Add a cue"} onClose={onClose}>
       <form
         className="mt-4 space-y-4"
         onSubmit={(event) => {

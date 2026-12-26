@@ -606,7 +606,7 @@ export function LineupPage() {
                 onClick={() => setSheet({ kind: "bars" })}
                 className="mh-action"
               >
-                MC, sax, dance
+                timed cues
               </button>
               <button
                 type="button"

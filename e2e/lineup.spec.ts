@@ -256,6 +256,19 @@ test("a DJ claims inline, updates the time note, undoes it and edits their name"
   await expect(mix).toContainText("Show");
   await mix.click();
   await expect(phone.getByRole("list", { name: "Songs at 10:00pm" })).toBeVisible();
+  const moment = phone.locator(".lineup-slot[data-big]");
+  const edges = await moment.evaluate((row) => {
+    const bounds = (selector: string) => {
+      const { left, right } = row.querySelector(selector)!.getBoundingClientRect();
+      return [left, right];
+    };
+    return [
+      bounds(".lineup-slot-time")[0],
+      bounds(".lineup-slot-body")[1],
+      ...bounds(".lineup-disclosure"),
+    ];
+  });
+  expect(edges.slice(0, 2)).toEqual(edges.slice(2));
   await phone.getByRole("button", { name: /Claim 1:00am/ }).click();
   await expect(phone.getByRole("dialog")).toHaveCount(0);
   await phone.getByLabel("Your DJ name").fill("DJ Inline");
@@ -289,6 +302,9 @@ test("an organiser drags a DJ and can move them back by tap", async ({ page }) =
   }
   await page.goto(PATH);
   await waitForAppHydration(page);
+  await page.getByRole("button", { name: "timed cues", exact: true }).click();
+  await expect(page.getByRole("dialog", { name: "Timed cues" })).toBeVisible();
+  await page.keyboard.press("Escape");
   const move = page.getByRole("button", { name: "Edit DJ name at 11:00pm", exact: true });
   const dest = page.getByRole("button", { name: "Edit DJ name at 11:30pm" });
   await move.dragTo(dest);
