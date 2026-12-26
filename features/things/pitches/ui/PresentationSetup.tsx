@@ -48,11 +48,11 @@ export function PresentationSetup({ authorised }: { authorised: boolean }) {
           The big screen belongs to the host.
         </h1>
         <p className="mt-5 font-serif text-lg theme-muted">
-          Sign in as admin first, then return here to open a presentation room.
+          Sign in as admin and we’ll bring you back here to open a presentation room.
         </p>
         <Link
           to="/admin"
-          search={{ view: "events" }}
+          search={{ view: "events", next: "/things/pitches/present" }}
           className="mt-10 inline-flex min-h-12 items-center border-b theme-border-strong font-mono text-sm text-foreground"
         >
           admin sign in →

@@ -113,6 +113,7 @@ export function safeReturnTo(value: unknown): string {
     decodedPathname === "/" ||
     [
       "/my",
+      "/action",
       "/upload",
       "/admin",
       "/events",

@@ -219,6 +219,15 @@ export function PitchEditor({
         <div className="mt-10">
           <PitchRecovery compact />
         </div>
+        {serverState === "trashed" ? null : (
+          <Link
+            to="/access"
+            search={{ returnTo: `/things/pitches/${deckId}/edit` }}
+            className="mt-6 inline-flex min-h-11 items-center font-mono text-xs underline theme-muted hover:opacity-60"
+          >
+            saved to your account? sign in
+          </Link>
+        )}
       </main>
     );
   }
