@@ -37,7 +37,7 @@ test("browse publicly, verify before posting, recover draft and remove request",
       [challenge, email, hash(email), hash(token), hash("unused")],
     );
     await page.goto(`/access/verify#challenge=${challenge}&token=${token}`);
-    await page.getByRole("button", { name: "continue securely" }).click();
+    await page.getByRole("button", { name: "Sign in" }).click();
     await expect(page.locator("#title")).toHaveValue(name, { timeout: 15000 });
     await page.locator("#submit").click();
     await expect(page.locator("#status")).toContainText("You requested");

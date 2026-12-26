@@ -211,6 +211,18 @@ describeWithDatabase("a guest's own page (postgres)", () => {
     expect((await next()).status).toBe(401);
   });
 
+  it("says which email has no RSVP, in the invitation's own look", async () => {
+    await seed();
+    await signInAs("wrong@example.com");
+    const response = await visit("/shiny-shokoto?manage=1", "mh-invitation=ring");
+    const html = await response.text();
+    expect(html).toContain("I can&#39;t find your RSVP.");
+    expect(html).toContain('class="mono ring"');
+    expect(html).toContain("@example.com, and that one hasn&#39;t RSVP&#39;d.");
+    expect(html).not.toContain("wrong@example.com");
+    expect(html).toContain("Try another email");
+  });
+
   it("calls it tonight all day, in the party's own timezone, until it finishes", () => {
     const event = { startsAt: "2027-01-22T21:00:00Z", timezone: "Europe/London" };
     const at = (time: string) => partyStage(event, Date.parse(time));

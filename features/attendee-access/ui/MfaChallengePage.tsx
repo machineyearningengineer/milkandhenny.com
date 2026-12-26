@@ -88,7 +88,7 @@ export function MfaChallengePage({ returnTo }: { returnTo: string }) {
           <button
             type="submit"
             disabled={busy || token.length !== 6}
-            className="mh-action mt-6 w-full disabled:opacity-45"
+            className="mh-action mh-action--primary mt-6 w-full disabled:opacity-45"
           >
             {busy ? "checking…" : "continue"}
           </button>

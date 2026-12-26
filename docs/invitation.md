@@ -119,6 +119,10 @@ main button.
 - `?design=ring` shows one without dealing it. `?ticket=…` reopens a guest's own, already signed.
 - **Already RSVP’d?** and **Manage my RSVP** open `/shiny-shokoto?manage=1`, a guest's own page. The
   existing attendee link, code or passkey verifies them. A ticket link alone cannot edit details.
+  Somebody signed in with an email that hasn't RSVP'd is told which one, and offered another.
+- The email about a new passkey or address carries **This wasn't me** (`/access/secure`). The link is
+  signed, lasts 30 days, and asks for one tap before it removes that passkey or address and signs
+  every device out. It needs no sign-in, because whoever added it may be the one holding the account.
   `&edit=1` opens their details over the invitation, and `&play=1` plays it.
   Active verified emails find waiting requests and valid, unused invitation tickets, including
   replies from before these links were added. Adding an address also adds it to the account.

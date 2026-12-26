@@ -1,10 +1,9 @@
-import { escapeEmailHtml as escapeHtml } from "@/lib/shared/email-design";
 import { getAttendeeSessionForRequest } from "@/features/attendee-access/session.server";
 import { attendeeSignInHref } from "@/features/attendee-access/types";
 import { managePath, type RsvpEvent } from "./types";
 import { managedInvitation } from "@/features/event-operations/manage-invitation.server";
 import { invitationIsOpen } from "./takeover.server";
-import { youDocument } from "./you.server";
+import { noRsvpDocument, youDocument } from "./you.server";
 
 /** `?manage=1` is You. `&edit=1` opens their details over the invitation, `&play=1` just plays it. */
 export async function invitationPage(
@@ -32,15 +31,8 @@ export async function invitationPage(
     if (!(await invitationIsOpen(event.slug))) return null;
     const managed = await managedInvitation(session.personId, params.get("entry"), event);
     if (!managed)
-      return new Response(
-        `<!doctype html><html lang="en"><meta name="viewport" content="width=device-width,initial-scale=1"><title>My RSVP</title><main style="margin:15% auto;padding:24px;max-width:28rem;font:18px/1.5 system-ui"><h1>No active RSVP</h1><p>Use the email you gave for ${escapeHtml(event.title)}. If you’ve already checked in, editing is closed.</p><a href="${signin}">Try another email</a> · <a href="${escapeHtml(event.path)}">Back to the invitation</a></main></html>`,
-        {
-          headers: {
-            "Content-Type": "text/html;charset=utf-8",
-            "Cache-Control": "private, no-store",
-          },
-        },
-      );
+      // Asking to change something that is past changing: once checked in, their page is all there is.
+      return (inside && (await youDocument(request))) || noRsvpDocument(request, session.personId);
     const page = await render(request, managed);
     if (page) return page;
     return new Response("This invitation is closed.", { status: 404 });

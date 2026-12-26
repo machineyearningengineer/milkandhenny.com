@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import {
   browserSupportsWebAuthn,
   browserSupportsWebAuthnAutofill,
@@ -27,11 +27,14 @@ export function PasskeySignIn({
   const [supported, setSupported] = useState(false);
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState("");
+  const pressed = useRef(false);
 
   const authenticate = useCallback(
     async (conditional: boolean) => {
       const begun = await beginPasskeyAuthenticationFn({ data: { returnTo } });
       if (!begun.ok) throw new Error(begun.error);
+      // Starting the email box's prompt now would cancel the one they have just asked for.
+      if (conditional && pressed.current) return;
       const response = await startAuthentication({
         optionsJSON: begun.value.options,
         useBrowserAutofill: conditional,
@@ -76,6 +79,7 @@ export function PasskeySignIn({
         disabled={busy}
         aria-busy={busy}
         onClick={() => {
+          pressed.current = true;
           setBusy(true);
           setMessage("");
           void authenticate(false)
