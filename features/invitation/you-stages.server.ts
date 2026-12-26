@@ -5,6 +5,7 @@ import { buildTicketQrPayload } from "@/features/tickets/qr.server";
 import { escapeEmailHtml as escapeHtml } from "@/lib/shared/email-design";
 import { qrArtSvg } from "@/lib/shared/qr-art";
 import { invitationDateLine } from "./email.server";
+import { hostChatUrl } from "./whatsapp.server";
 import { MAX_RELATION, type InvitationSignature } from "./types";
 
 /**
@@ -37,10 +38,12 @@ export const doorCode = (ticket: string) =>
 /** Everything they need on the way there, so there is no second ticket page to go looking for. */
 export function ticketStage(ticket: string, name: string, event: EventRecord): string {
   const address = mapSearchQuery({ address: event.address, venueName: event.venueName });
+  const chat = hostChatUrl(`Hi, it's ${name}. About my ${event.title} ticket: `);
   const lines = [
     address ? line(event.venueName || "Where", "Directions", mapSearchUrl("google", address)) : "",
     event.doorCode ? line("Venue door code", event.doorCode) : "",
     line("Calendar", "Save the date", ticketIcsPath(ticket)),
+    chat ? line("Something wrong?", "Message me", chat) : "",
   ].join("");
   return stage(
     "ticket",

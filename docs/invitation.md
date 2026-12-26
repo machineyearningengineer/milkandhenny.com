@@ -161,7 +161,8 @@ first, and stays for reduced motion, data saving or no graphics chip.
 - The invitation tab lists everybody once, with each +1 under the guest who named them first. "Don't know them" is
   anybody waiting with no Instagram and no word on who they are.
 - `INVITATION_HOST_WHATSAPP` is your own number, digits only with the country code. Somebody waiting who left no
-  Instagram gets a "Message me" link with the message started. Guests can see the number. Unset, the link is left out.
+  Instagram gets a "Message me" link with the message started. Every ticket, for any event, has the same link under "Something wrong?", so
+  anybody holding one can see the number. Unset, waiting guests get no link and tickets offer the email instead.
 - For a daily email of who's waiting, add yourself in admin → alerts with **daily digest** and **people waiting for a
   yes**. Nothing is sent on a day nobody is waiting.
 - The gold cloth: trousers dance behind it to a muffled song, get caught when it comes down, and run off. No browser

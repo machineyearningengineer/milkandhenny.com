@@ -36,6 +36,10 @@ import { useTicketAdmissionState } from "../useTicketAdmissionState";
 const LINK_CLASS =
   "inline-flex min-h-11 items-center font-mono text-xs underline hover:opacity-70 transition-opacity";
 
+/** The whole line is the link, the same as on a guest's own page. */
+const ROW_CLASS =
+  "flex min-h-12 items-center justify-between gap-4 py-2 transition-opacity hover:opacity-70";
+
 export function TicketPage({
   ticket,
   event,
@@ -53,6 +57,7 @@ export function TicketPage({
   embedded = false,
   attendeeIdentity,
   invitation,
+  chatHref,
 }: {
   ticket: TicketPageTicket;
   event: TicketHolderEvent;
@@ -75,6 +80,8 @@ export function TicketPage({
   attendeeIdentity?: AttendeeTicketIdentity;
   /** For somebody who RSVP'd: their own page, and the form for a +1 while they can still bring one. */
   invitation?: { href: string; plusOneHref?: string };
+  /** A direct message to Abel. Without it they get the email address. */
+  chatHref?: string;
 }) {
   const { dataUrl: qr, failed } = useQrCode(qrPayload, 512);
   const eventCancelled = event.status === "cancelled";
@@ -270,48 +277,28 @@ export function TicketPage({
           {team ? (
             <TeamBadge name={`Team ${team.name}`} colourKey={team.colourKey} className="mt-2" />
           ) : null}
-          {/* Only the kinds that tell the holder something. A paid ticket
-              being paid is the unremarkable case, and labelling it invites
-              the reader to wonder what it would mean if it were missing. */}
-          {ticket.kind !== "paid" && (
-            <p className="mt-1 font-mono text-micro theme-muted tracking-widest uppercase">
-              {ticket.kind === "comp" ? "complimentary" : "free entry"}
-            </p>
-          )}
           {/* Readable fallback if the camera or the screen refuses to cooperate. */}
-          <p className="mt-3 font-mono text-sm theme-subtle tracking-[0.2em]">
+          <p className="mt-2 font-mono text-sm theme-subtle tracking-[0.2em]">
             {ticket.publicId ?? ticket.id}
           </p>
-          <p className="mt-2 font-mono text-micro theme-muted">this QR is your entry ticket</p>
+          <p className="mt-5 font-serif text-base text-foreground leading-relaxed">
+            {formatEventDate(event.startsAt, event.timezone)}
+            {dateNote(event.slug)}
+            <br />
+            <span className="theme-subtle">
+              {formatEventHours(event)}
+              {event.address ? "" : `, ${event.venueName ?? event.area ?? "London"}`}
+            </span>
+          </p>
         </div>
 
-        <dl className="mt-8 divide-y theme-border border-y theme-border py-2">
-          <div className="flex gap-4 py-2">
-            <dt className="shrink-0 w-16 font-mono text-micro theme-muted tracking-widest uppercase pt-0.5">
-              When
-            </dt>
-            <dd className="font-serif text-sm text-foreground leading-relaxed">
-              {formatEventDate(event.startsAt, event.timezone)}
-              {dateNote(event.slug)}
-              <br />
-              <span className="theme-subtle">{formatEventHours(event)}</span>
-            </dd>
-          </div>
-
-          <div className="flex gap-4 py-2">
-            <dt className="shrink-0 w-16 font-mono text-micro theme-muted tracking-widest uppercase pt-0.5">
-              Where
-            </dt>
-            <dd className="font-serif text-sm text-foreground leading-relaxed">
+        <ul className="mt-8 divide-y theme-divide border-y theme-border font-mono text-xs">
+          {event.address || event.doorCode || event.threeWordHint || event.mapUrl ? (
+            <li className="py-3">
               {event.venueName && <span className="block">{event.venueName}</span>}
-              {!event.venueName && !event.address && (event.area ?? "London")}
-              <AddressLink
-                address={event.address}
-                venueName={event.venueName}
-                className="theme-subtle"
-              />
+              <AddressLink address={event.address} venueName={event.venueName} />
               {event.doorCode && (
-                <span className="block font-mono text-xs mt-1">
+                <span className="block mt-1">
                   venue door code <strong>{event.doorCode}</strong>
                 </span>
               )}
@@ -321,101 +308,98 @@ export function TicketPage({
                   href={event.mapUrl}
                   target="_blank"
                   rel="noreferrer noopener"
-                  className="inline-block mt-2 font-mono text-xs underline hover:opacity-70 transition-opacity"
+                  className={LINK_CLASS}
                 >
                   open in maps ↗
                 </a>
               )}
-            </dd>
-          </div>
-
-          {/* The reason to open this page again after the night. */}
-          <div className="flex gap-4 py-2">
-            <dt className="shrink-0 w-16 font-mono text-micro theme-muted tracking-widest uppercase pt-0.5">
-              Photos
-            </dt>
-            <dd className="font-serif text-sm text-foreground leading-relaxed">
-              {album.state === "pending" && (
-                <span className="block theme-subtle">
-                  {album.opensAt
-                    ? `The shared album opens ${formatEventDate(album.opensAt, event.timezone)}.`
-                    : "The shared album isn't open yet."}
-                </span>
-              )}
-
-              {album.state === "open" && (
-                <>
-                  <span className="block">
-                    {album.fileCount > 0
-                      ? `${album.fileCount} ${album.fileCount === 1 ? "photo" : "photos"} so far`
-                      : "Nothing in it yet"}
-                  </span>
-                  <span className="mt-2 flex flex-wrap gap-x-4 gap-y-1">
-                    {album.uploadPath && !preview && (
-                      <a href={album.uploadPath} className={LINK_CLASS}>
-                        add yours
-                      </a>
-                    )}
-                    {album.albumPath && (
-                      <a href={album.albumPath} className={LINK_CLASS}>
-                        see the album
-                      </a>
-                    )}
-                  </span>
-                </>
-              )}
-
-              {album.state === "closed" &&
-                (album.albumPath ? (
-                  <>
-                    <span className="block theme-subtle">Uploads have closed.</span>
-                    <a href={album.albumPath} className={`inline-block mt-2 ${LINK_CLASS}`}>
-                      see the album
-                    </a>
-                  </>
-                ) : (
-                  <span className="block theme-subtle">
-                    {album.reason === "expired"
-                      ? "This temporary event album has expired, so it is no longer available. Ask the event lead if that is unexpected."
-                      : "The shared album is not open."}
-                  </span>
-                ))}
-
-              {/* An album is a transfer: saying when it goes is not a detail. */}
-              {album.albumPath && album.expiresAt && (
-                <span className="block font-mono text-micro theme-muted mt-2">
-                  saved until {formatEventDate(album.expiresAt, event.timezone)}
-                </span>
-              )}
-            </dd>
-          </div>
-        </dl>
-
-        {!eventCancelled && (
-          <div className="mt-6 flex flex-wrap items-center justify-center gap-5">
-            <a
-              href={ticketIcsPath(ticketReference)}
-              className="inline-flex min-h-11 items-center font-mono text-xs theme-muted hover:text-foreground transition-colors underline"
-            >
-              add to calendar
-            </a>
-            {invitation?.plusOneHref && !invalid && (
-              <a
-                href={invitation.plusOneHref}
-                className="inline-flex min-h-11 items-center font-mono text-xs theme-muted hover:text-foreground transition-colors underline"
-              >
-                add my +1
+            </li>
+          ) : null}
+          {!eventCancelled && (
+            <li>
+              <a href={ticketIcsPath(ticketReference)} className={ROW_CLASS}>
+                <span>Calendar</span>
+                <b>Save the date</b>
               </a>
-            )}
-            {!preview && !isManagerTicket && !invitation && (
-              <ShareTicketButton
-                ticketId={ticketReference}
-                holderName={ticket.holderName}
-                eventTitle={event.title}
-                className="text-xs"
-                label="share this ticket"
-              />
-            )}
+            </li>
+          )}
+          {invitation?.plusOneHref && !invalid && (
+            <li>
+              <a href={invitation.plusOneHref} className={ROW_CLASS}>
+                <span>Your +1</span>
+                <b>Add them</b>
+              </a>
+            </li>
+          )}
+          {/* The reason to open this page again after the night. Silent until there is something to say. */}
+          {album.state === "open" && album.uploadPath && !preview && (
+            <li>
+              <a href={album.uploadPath} className={ROW_CLASS}>
+                <span>Your photos</span>
+                <b>Add yours</b>
+              </a>
+            </li>
+          )}
+          {album.albumPath && (
+            <li>
+              <a href={album.albumPath} className={ROW_CLASS}>
+                <span>
+                  {album.state === "open" && album.fileCount > 0
+                    ? `${album.fileCount} ${album.fileCount === 1 ? "photo" : "photos"} so far`
+                    : "The photos"}
+                  {/* An album is a transfer: saying when it goes is not a detail. */}
+                  {album.expiresAt && (
+                    <span className="mt-1 block text-micro theme-muted">
+                      saved until {formatEventDate(album.expiresAt, event.timezone)}
+                    </span>
+                  )}
+                </span>
+                <b>See them</b>
+              </a>
+            </li>
+          )}
+          {album.state === "pending" && album.opensAt && (
+            <li className="flex min-h-12 items-center justify-between gap-4">
+              <span>The photos</span>
+              <span className="theme-muted">
+                from {formatEventDate(album.opensAt, event.timezone)}
+              </span>
+            </li>
+          )}
+          {album.state === "closed" && album.reason === "expired" && !album.albumPath && (
+            <li className="flex min-h-12 items-center justify-between gap-4">
+              <span>The photos</span>
+              <span className="theme-muted">gone now</span>
+            </li>
+          )}
+          {/* A way to reach a human, on the page they will actually have open: step-free access, a
+              name that needs changing, a QR the door cannot read. */}
+          <li>
+            <a
+              href={
+                chatHref ??
+                `mailto:${CONTACT_EMAIL}?subject=${encodeURIComponent(
+                  `${event.title} — ticket ${ticketReference}`,
+                )}`
+              }
+              {...(chatHref ? { target: "_blank", rel: "noreferrer noopener" } : {})}
+              className={ROW_CLASS}
+            >
+              <span>Something wrong?</span>
+              <b>{chatHref ? "Message me" : "Email us"}</b>
+            </a>
+          </li>
+        </ul>
+
+        {!preview && !eventCancelled && !isManagerTicket && !invitation && (
+          <div className="mt-4">
+            <ShareTicketButton
+              ticketId={ticketReference}
+              holderName={ticket.holderName}
+              eventTitle={event.title}
+              className="text-xs"
+              label="share this ticket"
+            />
           </div>
         )}
 
@@ -429,24 +413,6 @@ export function TicketPage({
             initialIdentity={attendeeIdentity ?? { account: null, personallyClaimed: false }}
           />
         )}
-
-        {/* A way to reach a human, on the page they will actually have open.
-            Step-free access, a name that needs changing, a QR the door cannot
-            read — all of it is a message to us, and none of it should require
-            finding the contact page from a phone in a queue. The subject line
-            carries the ticket reference so the reply does not start with
-            "which ticket?". */}
-        <p className="mt-6 text-center font-mono text-micro theme-muted leading-relaxed">
-          At the event, show this ticket and its reference to the event lead. For anything else,{" "}
-          <a
-            href={`mailto:${CONTACT_EMAIL}?subject=${encodeURIComponent(
-              `${event.title} — ticket ${ticketReference}`,
-            )}`}
-            className="inline-flex min-h-11 items-center underline hover:text-foreground transition-colors"
-          >
-            email {CONTACT_EMAIL}
-          </a>
-        </p>
 
         {!preview && ticket.kind === "paid" && canManageOrder && managerTicketId && (
           <div className="mt-8 border-t theme-border pt-6">

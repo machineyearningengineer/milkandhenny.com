@@ -432,6 +432,7 @@ const live = (() => {
         const film = clipping && later?.querySelector("button");
         if (film && !film.hidden) {
           film.className = `wa ${look}`;
+          film.querySelector("span")?.remove(); // " to post" is for the small one
           group?.remove();
           group = null;
           links.before(film);

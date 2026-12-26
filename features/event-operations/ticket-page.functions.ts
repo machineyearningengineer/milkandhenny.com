@@ -26,6 +26,7 @@ import {
 } from "@/features/tickets/order-cookie.server";
 import { plusOnesLeft, replyForTicket } from "@/features/invitation/store.server";
 import { INVITATION_PATH, MANAGE_PATH } from "@/features/invitation/types";
+import { hostChatUrl } from "@/features/invitation/whatsapp.server";
 import { resolveTicketOrderAccess } from "@/features/tickets/order-access";
 import { buildTicketQrPayload } from "@/features/tickets/qr.server";
 import { TicketsService } from "@/features/tickets/tickets-service.server";
@@ -59,6 +60,8 @@ export type TicketPageResult =
       };
       preview?: true;
       attendeeIdentity?: AttendeeTicketIdentity;
+      /** Straight to Abel on WhatsApp. Left out when no number is set, and the page offers the email. */
+      chatHref?: string;
       invitation?: { href: string; plusOneHref?: string };
     };
 
@@ -180,6 +183,9 @@ export const getTicketPageFn = createServerFn({ method: "GET" })
         : undefined,
       preview: data.preview ? true : undefined,
       attendeeIdentity,
+      chatHref: data.preview
+        ? undefined
+        : hostChatUrl(`Hi, it's ${ticket.holderName}. About my ${event.title} ticket: `),
       invitation: invitation
         ? {
             href: MANAGE_PATH,

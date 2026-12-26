@@ -444,6 +444,9 @@ test("a code signs somebody in on its last character, and a passkey replaces it 
 test("a guest adds their +1 from the email, and Abel sees who's bringing who", async ({ page }) => {
   test.setTimeout(90_000);
   const { ticket } = await answer(page, "Bola Reed", "bola.invitation@example.com");
+  // The email's "Make a clip" makes that the button to press.
+  await page.goto(`/shiny-shokoto?ticket=${ticket}&clip=1&nogl&design=film`);
+  await expect(page.getByRole("button", { name: "Make a clip", exact: true })).toBeVisible();
   // The email's "Add my +1" lands on the form.
   await page.goto(`/shiny-shokoto?ticket=${ticket}&bring=1&nogl&design=film`);
   await page.getByLabel("Their name").fill("Kemi Ade");
