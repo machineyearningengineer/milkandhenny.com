@@ -284,12 +284,9 @@ function richBodyHtml(
         const safe = safeLinkUrl(link.url);
         if (safe) {
           const key = communicationLinkKey(safe);
+          const url = (key && trackingLinks?.get(key)) || safe;
           blocks.push(
-            button(
-              LOOKS[design],
-              escapeEmailHtml(link.label),
-              (key && trackingLinks?.get(key)) || safe,
-            ),
+            `<div style="padding-bottom:18px">${button(LOOKS[design], escapeEmailHtml(link.label), url)}</div>`,
           );
           paragraph = [];
           return;

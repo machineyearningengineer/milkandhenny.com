@@ -37,6 +37,16 @@ keep the standard layout. The broadcast preview shows one example and the count 
 The templates sign off as Abel. Check previews locally. Do not send a campaign, test message
 or correction to guests without Abel’s explicit approval for that send.
 
+### Adding another design
+
+1. Register its key in `INVITATION_DESIGNS` in `features/invitation/types.ts`.
+2. Add its invitation page to `PAGES` in `document.server.ts` and its palette and font to
+   `LOOKS` in `email-frame.server.ts`. Type checking requires both entries.
+3. Save the hero as `public/media/email/shiny-shokoto/<key>.jpg`. The communications
+   email tests render every registered design and check that its artwork exists.
+4. Before enabling the design, add a new migration extending the design checks on
+   `invitation_requests` and `invitation_replies`. Keep existing keys for returning guests.
+
 ## Emails before and after the night
 
 **admin → events → messages → prepare event plan** makes three for this event, drawn like the invitation

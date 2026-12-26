@@ -1,3 +1,5 @@
+import { readFileSync } from "node:fs";
+import { INVITATION_DESIGNS } from "@/features/invitation/types";
 import { describe, expect, it } from "vitest";
 
 import type { EventRecord } from "@/features/events/types";
@@ -144,7 +146,7 @@ describe("communication email rendering", () => {
 });
 
 describe("invitation correspondence", () => {
-  it.each(["letter", "film", "player", "ring", "cloth"] as const)(
+  it.each(INVITATION_DESIGNS)(
     "keeps %s artwork, links, media and exactly one sign-off",
     (design) => {
       const message = renderCommunicationMessage({
@@ -156,6 +158,8 @@ describe("invitation correspondence", () => {
         context: { event: { ...event, slug: "shiny-shokoto" } },
         media: [{ kind: "image", url: "https://milkandhenny.com/photo.jpg", alt: "Photo" }],
       });
+      const artwork = readFileSync(`public/media/email/shiny-shokoto/${design}.jpg`);
+      expect(artwork.readUInt16BE(0)).toBe(0xffd8);
       expect(message.html).toContain(`/shiny-shokoto/${design}.jpg`);
       expect(message.html).toContain("photo.jpg");
       expect(message.html).toContain('href="https://milkandhenny.com/shiny-shokoto?manage=1"');
