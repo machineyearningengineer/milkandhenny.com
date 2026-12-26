@@ -23,7 +23,9 @@ export function barText(bar: LineupBar): string {
  * The night in time order: rows on a phone, columns side by side on a wide screen. Each bar runs
  * along the edge at its real time, and is also written out in the slot where it starts.
  */
+type DragSet = (event: React.PointerEvent<HTMLElement>, slot: LineupSlot) => void;
 export function LineupTimeline({
+  onDragSet,
   board,
   dropSlotId,
   mayDropOn,
@@ -38,7 +40,8 @@ export function LineupTimeline({
   /** Whether a slot shows its songs. On a wide screen a closed slot is a narrow column. */
   isOpen: (slot: LineupSlot) => boolean;
   renderSet: (slot: LineupSlot) => ReactNode;
-  renderDetails: (slot: LineupSlot) => ReactNode;
+  onDragSet?: DragSet;
+  renderDetails: (slot: LineupSlot, cues: LineupBar[]) => ReactNode;
   renderActions: (slot: LineupSlot) => ReactNode;
 }) {
   const rows = useMemo(() => buildTimeline(board.slots, board.bars), [board.slots, board.bars]);
@@ -64,7 +67,14 @@ export function LineupTimeline({
             key={row.key}
             row={row}
             lanes={lanes}
-            details={row.slot && renderDetails(row.slot)}
+            onDragSet={onDragSet}
+            details={
+              row.slot &&
+              renderDetails(
+                row.slot,
+                row.segments.filter((segment) => segment.starts).map((segment) => segment.bar),
+              )
+            }
             open={row.slot !== null && isOpen(row.slot)}
             dropActive={row.slot !== null && row.slot.id === dropSlotId}
             droppable={row.slot !== null && mayDropOn(row.slot.id)}
@@ -78,6 +88,7 @@ export function LineupTimeline({
 }
 
 function TimelineItem({
+  onDragSet,
   row,
   lanes,
   details,
@@ -87,6 +98,7 @@ function TimelineItem({
   set,
   actions,
 }: {
+  onDragSet?: DragSet;
   row: TimelineRow;
   lanes: readonly { id: string }[];
   details: ReactNode;
@@ -102,6 +114,22 @@ function TimelineItem({
   return (
     <li
       className="lineup-slot"
+      data-movable={slot?.djName && onDragSet ? "" : undefined}
+      onPointerDown={
+        slot?.djName && onDragSet
+          ? (event) => {
+              const el = event.target;
+              if (
+                !(el instanceof Element) ||
+                el.closest(
+                  ".lineup-slot-set,.lineup-lanes,input,details,button:not(.lineup-detail)",
+                )
+              )
+                return;
+              onDragSet(event, slot);
+            }
+          : undefined
+      }
       data-gap={slot ? undefined : ""}
       data-closed={slot && !open ? "" : undefined}
       data-big={slot?.bigMoment ? "" : undefined}
@@ -125,16 +153,14 @@ function TimelineItem({
         ) : (
           <p className="font-mono text-xs theme-muted">No DJ until {formatTime(row.endsAt)}</p>
         )}
-        {starting.length > 0 && (
+        {!slot && starting.length > 0 && (
           <ul className="mt-2 space-y-0.5 font-mono text-xs">
             {starting.map(({ bar }) => (
               <li key={bar.id}>{barText(bar)}</li>
             ))}
           </ul>
         )}
-        {actions && (
-          <div className="mt-2 flex flex-wrap items-center gap-3 empty:hidden">{actions}</div>
-        )}
+        {actions && <div className="flex flex-wrap items-center gap-3 empty:hidden">{actions}</div>}
       </div>
       {set && <div className="lineup-slot-set">{set}</div>}
       <div aria-hidden className="lineup-lanes">

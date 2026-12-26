@@ -251,8 +251,14 @@ export function SlotSheet({
 }
 
 /** Lists the MC, sax and dance bars, and edits one at a time. */
-export function BarsSheet({ board, saving, edit, onClose }: SheetProps) {
-  const [editing, setEditing] = useState<LineupBar | "new" | null>(null);
+export function BarsSheet({
+  board,
+  saving,
+  edit,
+  onClose,
+  initial,
+}: SheetProps & { initial?: LineupBar }) {
+  const [editing, setEditing] = useState<LineupBar | "new" | null>(initial ?? null);
   if (editing) {
     return (
       <BarForm
@@ -260,7 +266,7 @@ export function BarsSheet({ board, saving, edit, onClose }: SheetProps) {
         bar={editing === "new" ? null : editing}
         saving={saving}
         edit={edit}
-        onClose={() => setEditing(null)}
+        onClose={initial ? onClose : () => setEditing(null)}
       />
     );
   }

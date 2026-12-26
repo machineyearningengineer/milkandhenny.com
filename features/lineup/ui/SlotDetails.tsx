@@ -5,11 +5,13 @@ import { LineupIcon } from "./LineupIcon";
 const labels = { djName: "DJ name", vibe: "Set title", sound: "Note" };
 export function SlotDetails({
   slot,
+  cues,
   editable,
   mine,
   save,
 }: {
   slot: LineupSlot;
+  cues: React.ReactNode[];
   editable: boolean;
   mine: boolean;
   save: (change: SlotEdit) => Promise<boolean>;
@@ -33,7 +35,6 @@ export function SlotDetails({
           }
         >
           {content}
-          <LineupIcon name="pencil" />
         </button>
       );
     const change = draft;
@@ -87,13 +88,18 @@ export function SlotDetails({
     }
   }
   return (
-    <div className="font-serif text-sm leading-snug [overflow-wrap:anywhere]">
+    <div className="lineup-details font-serif text-sm leading-snug [overflow-wrap:anywhere]">
       <h3 className="text-lg font-semibold leading-tight tracking-tight">
         {detail(slot.claimable ? "djName" : "vibe")}
         {mine && !draft && <span className="font-mono text-xs font-normal"> (you)</span>}
       </h3>
       <div>{slot.claimable ? detail("vibe") : "Pre-made mix"}</div>
-      {(slot.sound || editable) && <div className="mt-1 theme-muted">{detail("sound")}</div>}
+      {(slot.sound || editable || cues.length > 0) && (
+        <div className="lineup-notes">
+          {(slot.sound || editable) && <div>{detail("sound")}</div>}
+          {cues}
+        </div>
+      )}
     </div>
   );
 }

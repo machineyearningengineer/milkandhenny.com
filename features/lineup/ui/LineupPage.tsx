@@ -7,6 +7,7 @@ import {
   placeInOrder,
   slotsPlaying,
   songsInSlot,
+  type LineupBar,
   type LineupSlot,
   type LineupSong,
   type SongInput,
@@ -23,7 +24,8 @@ import "./lineup.css";
 
 type Sheet =
   | { kind: "slot"; slotId: string }
-  | { kind: "new-slot" | "bars" }
+  | { kind: "new-slot" }
+  | { kind: "bars"; bar?: LineupBar }
   | { kind: "new-song"; title: string }
   | { kind: "song"; songId: string }
   | { kind: "link"; title: string; link: string; explanation: string };
@@ -55,6 +57,7 @@ const plural = (count: number, noun: string) => `${count} ${noun}${count === 1 ?
 
 export function LineupPage() {
   const [claiming, setClaiming] = useState<string | null>(null);
+  const [menu, setMenu] = useState<string | null>(null);
   const [moving, setMoving] = useState<LineupSlot | null>(null);
   const [sheet, setSheet] = useState<Sheet | null>(null);
   const [lift, setLift] = useState<Lift | null>(null);
@@ -277,11 +280,8 @@ export function LineupPage() {
             <p className="font-mono text-xl font-bold tracking-tight">
               {formatRange(slot.startsAt, slot.endsAt)}
             </p>
-            {details(slot)}
-            <p className="mt-2 font-serif text-sm theme-muted">
-              {around.join(", ")}
-              {bars.length > 0 && `. ${bars.map(barText).join(", ")}`}
-            </p>
+            {details(slot, bars)}
+            <p className="mt-2 font-serif text-sm theme-muted">{around.join(", ")}</p>
           </div>
           <div className="shrink-0">{renderActions(slot)}</div>
         </div>
@@ -290,9 +290,23 @@ export function LineupPage() {
     );
   };
 
-  const details = (slot: LineupSlot) => (
+  const details = (slot: LineupSlot, cues: LineupBar[] = []) => (
     <SlotDetails
       key={slot.id}
+      cues={cues.map((bar) =>
+        owner ? (
+          <button
+            type="button"
+            key={bar.id}
+            className="lineup-detail"
+            onClick={() => setSheet({ kind: "bars", bar })}
+          >
+            {barText(bar)}
+          </button>
+        ) : (
+          <span key={bar.id}>{barText(bar)}</span>
+        ),
+      )}
       slot={slot}
       mine={slot.id === mySlotId}
       editable={mayChange && (owner || slot.id === mySlotId)}
@@ -305,22 +319,47 @@ export function LineupPage() {
     const editable = mayEditSlot(slot.id);
     const dragOver = editable && over?.slotId === slot.id;
     const open = isOpen(slot);
-    if (!wide && songs.length === 0 && !open && !dragOver) return null;
-    return (
-      <>
+    const canAdd = owner && slot.claimable;
+    if (!wide && !canAdd && songs.length === 0 && !open && !dragOver) return null;
+    const selected = target?.id === slot.id;
+    const empty = !wide && !songs.length && !open && !dragOver;
+    const add =
+      canAdd && (!wide || open) ? (
         <button
           type="button"
-          aria-expanded={open}
-          aria-label={`${open ? "Hide" : "Show"} ${plural(songs.length, "song")}${clashes ? `, ${clashes} shared,` : ""} at ${formatTime(slot.startsAt)}`}
-          onClick={() => setOpened((current) => ({ ...current, [slot.id]: !open }))}
-          className="lineup-disclosure flex min-h-11 w-full items-center justify-between gap-2 rounded px-3 font-mono text-xs lg:rounded-none"
+          aria-pressed={selected}
+          aria-label={`${selected ? "Finish adding" : "Add songs"} at ${formatTime(slot.startsAt)}`}
+          className="flex min-h-11 min-w-11 items-center justify-center gap-2 rounded font-mono text-xs hover:bg-black/5"
+          onClick={() => {
+            setChosenId(selected ? null : slot.id);
+            if (!selected) {
+              setOpened((current) => ({ ...current, [slot.id]: true }));
+              if (!wide) requestAnimationFrame(() => jump("#songs"));
+            }
+          }}
         >
-          <span className={wide && !open ? "sr-only" : ""}>
-            {open ? "Hide" : "Show"} {plural(songs.length, "song")}
-            {clashes > 0 && <span className="lineup-clash">, {clashes} shared</span>}
-          </span>
-          <LineupIcon name={open ? "close" : "open"} />
+          <LineupIcon name={selected ? "added" : "add"} />
         </button>
+      ) : null;
+    if (empty) return <div className="lineup-empty-add">{add}</div>;
+    return (
+      <>
+        <div className="lineup-disclosure flex items-center rounded lg:rounded-none">
+          <button
+            type="button"
+            aria-expanded={open}
+            aria-label={`${open ? "Hide" : "Show"} ${plural(songs.length, "song")}${clashes ? `, ${clashes} shared,` : ""} at ${formatTime(slot.startsAt)}`}
+            onClick={() => setOpened((current) => ({ ...current, [slot.id]: !open }))}
+            className="flex min-h-11 min-w-0 flex-1 items-center justify-between gap-2 px-3 font-mono text-xs"
+          >
+            <span className={wide && !open ? "sr-only" : ""}>
+              {open ? "Hide" : "Show"} {plural(songs.length, "song")}
+              {clashes > 0 && <span className="lineup-clash">, {clashes} shared</span>}
+            </span>
+            <LineupIcon name={open ? "close" : "open"} />
+          </button>
+          {add}
+        </div>
         {(open || dragOver) && renderList(slot)}
       </>
     );
@@ -346,39 +385,49 @@ export function LineupPage() {
       );
     }
     if (owner) {
+      const active = menu === slot.id;
       return (
         <>
-          {slot.claimable && (
-            <button
-              type="button"
-              aria-pressed={target?.id === slot.id}
-              onClick={() => setChosenId(target?.id === slot.id ? null : slot.id)}
-              aria-label={`Add songs at ${formatTime(slot.startsAt)}`}
-              className="lineup-link relative z-10"
-            >
-              {target?.id === slot.id ? "done" : "add songs"}
-            </button>
-          )}
-          {slot.djName && view === "time" && (
-            <button
-              type="button"
-              className="lineup-link touch-none cursor-grab select-none"
-              data-drag-handle=""
-              aria-label={"Move " + slot.djName}
-              onPointerDown={(event) => begin(event, "dj:" + slot.id, slot.id)}
-              onClick={() => setMoving(slot)}
-            >
-              move
-            </button>
-          )}
           <button
             type="button"
-            onClick={() => setSheet({ kind: "slot", slotId: slot.id })}
-            aria-label={`Edit ${formatTime(slot.startsAt)}`}
-            className="lineup-link"
+            className="lineup-more"
+            aria-expanded={active}
+            aria-label={`Options at ${formatTime(slot.startsAt)}`}
+            onClick={() => setMenu(active ? null : slot.id)}
           >
-            settings
+            <svg width="20" height="6" viewBox="0 0 20 6" fill="currentColor" aria-hidden>
+              <circle cx="3" cy="3" r="1.7" />
+              <circle cx="10" cy="3" r="1.7" />
+              <circle cx="17" cy="3" r="1.7" />
+            </svg>
           </button>
+          {active && (
+            <div className="flex flex-wrap items-center gap-4">
+              {slot.djName && view === "time" && (
+                <button
+                  type="button"
+                  className="lineup-link"
+                  aria-label={"Move " + slot.djName}
+                  onClick={() => {
+                    setMenu(null);
+                    setMoving(slot);
+                  }}
+                >
+                  Move set
+                </button>
+              )}
+              <button
+                type="button"
+                className="lineup-link"
+                onClick={() => {
+                  setMenu(null);
+                  setSheet({ kind: "slot", slotId: slot.id });
+                }}
+              >
+                Slot settings
+              </button>
+            </div>
+          )}
         </>
       );
     }
@@ -490,7 +539,7 @@ export function LineupPage() {
     onEdit: owner ? (song: LineupSong) => setSheet({ kind: "song", songId: song.id }) : null,
   };
   const intro = owner
-    ? "Tap a pencil to edit. Drag a DJ by “move” or tap it and choose a time."
+    ? "Tap text to edit. Hold and drag a set to move it, or use the three dots."
     : board.locked
       ? "The line-up is locked. Here’s the night."
       : mySlotId
@@ -527,6 +576,7 @@ export function LineupPage() {
                 aria-pressed={view === option}
                 onClick={() => {
                   setLift(null);
+                  setMenu(null);
                   setMoving(null);
                   setClaiming(null);
                   setView(option);
@@ -607,6 +657,11 @@ export function LineupPage() {
                   }
                   mayDropOn={mayEditSlot}
                   isOpen={isOpen}
+                  onDragSet={
+                    owner && !moving
+                      ? (event, slot) => begin(event, "dj:" + slot.id, slot.id)
+                      : undefined
+                  }
                   renderDetails={details}
                   renderSet={renderSet}
                   renderActions={renderActions}
@@ -720,7 +775,7 @@ export function LineupPage() {
       );
     }
     const common = { board, saving, edit, onClose: close };
-    if (sheet.kind === "bars") return <BarsSheet {...common} />;
+    if (sheet.kind === "bars") return <BarsSheet {...common} initial={sheet.bar} />;
     if (sheet.kind === "new-song") {
       return <SongSheet {...common} song={null} title={sheet.title} />;
     }

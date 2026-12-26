@@ -289,14 +289,52 @@ test("an organiser drags a DJ and can move them back by tap", async ({ page }) =
   }
   await page.goto(PATH);
   await waitForAppHydration(page);
-  const move = page.getByRole("button", { name: "Move Guest DJ", exact: true });
+  const move = page.getByRole("button", { name: "Edit DJ name at 11:00pm", exact: true });
   const dest = page.getByRole("button", { name: "Edit DJ name at 11:30pm" });
   await move.dragTo(dest);
   await expect(dest).toContainText("Guest DJ");
-  await move.click();
+  await page.getByRole("button", { name: "Options at 11:30pm" }).click();
+  await page.getByRole("button", { name: "Move Guest DJ", exact: true }).click();
   const original = page
     .locator(".lineup-slot")
     .filter({ has: page.getByRole("button", { name: "Edit DJ name at 11:00pm" }) });
   await original.getByRole("button", { name: /Move here/ }).click();
-  await expect(original).toContainText("Guest DJ");
+  await expect(original.getByRole("button", { name: "Edit DJ name at 11:00pm" })).toContainText(
+    "Guest DJ",
+  );
+  await page.getByRole("button", { name: "Add songs at 11:00pm" }).click();
+  await expect(page.getByRole("button", { name: "Finish adding at 11:00pm" })).toBeVisible();
+  // A quick swipe scrolls. A held finger drags from the body of the set.
+  await page.setViewportSize(PHONE.viewport);
+  await move.evaluate((el) => el.scrollIntoView({ block: "center", behavior: "instant" }));
+  const touch = await page.context().newCDPSession(page);
+  await touch.send("Emulation.setTouchEmulationEnabled", { enabled: true });
+  const gesture = async (held: boolean) => {
+    const start = (await move.boundingBox())!;
+    const end = (await dest.boundingBox())!;
+    const send = (type: "touchStart" | "touchMove" | "touchEnd", y: number) =>
+      touch.send("Input.dispatchTouchEvent", {
+        type,
+        touchPoints: type === "touchEnd" ? [] : [{ x: start.x + 12, y }],
+      });
+    await send("touchStart", start.y + 12);
+    if (held) await page.waitForTimeout(400);
+    for (const part of [0.15, 0.45, 0.85, 1])
+      await send("touchMove", start.y + 12 + (held ? end.y - start.y : -100) * part);
+    if (held) await expect(page.locator(".lineup-ghost")).toBeVisible({ timeout: 1000 });
+    else await page.waitForTimeout(150);
+    await send("touchEnd", 0);
+  };
+  const scroll = await page.evaluate(() => scrollY);
+  await gesture(false);
+  await expect.poll(() => page.evaluate(() => scrollY)).toBeGreaterThan(scroll);
+  await expect(move).toContainText("Guest DJ");
+  await page.waitForTimeout(400);
+  await move.evaluate((el) => el.scrollIntoView({ block: "center", behavior: "instant" }));
+  await expect(move).toBeInViewport();
+  await expect(dest).toBeInViewport();
+  await gesture(true);
+  await expect(dest).toContainText("Guest DJ", { timeout: 4000 });
+  await page.getByRole("button", { name: /^Sax 1:00/ }).click();
+  await expect(page.getByRole("dialog")).toBeVisible();
 });
