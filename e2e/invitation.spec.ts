@@ -1,5 +1,5 @@
 import { waitForAppHydration } from "./support/hydration";
-import { createHash, randomUUID } from "node:crypto";
+import { createHash, createHmac, randomUUID } from "node:crypto";
 import { expect, test, type Page } from "@playwright/test";
 import { Pool } from "pg";
 import { INVITATION_DESIGNS } from "../features/invitation/types";
@@ -225,7 +225,7 @@ test("a returning guest verifies their inbox and edits an existing RSVP", async 
     [SLUG, email],
   );
   await page.goto(path);
-  await expect(page.getByRole("heading", { name: "Manage my RSVP" })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Find my RSVP" })).toBeVisible();
   await pool.query(
     `insert into event_person_login_challenges(id,email,email_hash,token_hash,code_hash,purpose,return_to,expires_at)
     values ($1,$2,$3,$4,$5,'sign-in',$6,now()+interval '15 minutes')`,
@@ -233,6 +233,13 @@ test("a returning guest verifies their inbox and edits an existing RSVP", async 
   );
   await page.goto(`/access/verify#challenge=${challenge}&token=${token}`);
   await page.getByRole("button", { name: "continue securely" }).click();
+  // Their own page first. Changing something is one tap further.
+  await expect(page.getByRole("heading", { name: "I've got you down, Sam." })).toBeVisible({
+    timeout: 15000,
+  });
+  await expect(page.getByRole("link", { name: "Join the WhatsApp" })).toBeVisible();
+  await expect(page.getByRole("link", { name: /Message me/ })).toBeVisible();
+  await page.getByRole("link", { name: "My details" }).click();
   const editor = page.getByRole("dialog", { name: "Manage my RSVP" });
   await expect(editor).toBeVisible({ timeout: 15000 });
   await editor.getByLabel("Full name").fill("Alex Guest");
@@ -241,13 +248,105 @@ test("a returning guest verifies their inbox and edits an existing RSVP", async 
   await expect(page.getByRole("heading", { name: "I've got you down, Alex." })).toBeVisible({
     timeout: 15000,
   });
+  await expect(page.getByText("Saved.")).toBeVisible();
+  // The plain address is theirs now too, and changing nothing comes straight back.
+  await page.goto("/shiny-shokoto");
+  await page.getByRole("link", { name: "My details" }).click();
+  await editor.getByRole("button", { name: "Close" }).click();
+  // The invitation behind the box has the same heading, so look for what only their page has.
+  await expect(page.getByRole("link", { name: "My details" })).toBeVisible();
   await page.goto("/my");
   await expect(page.getByText("Awaiting approval", { exact: true })).toBeVisible();
   await page.getByRole("link", { name: "Manage my RSVP for Shiny Shokoto" }).click();
+  await page.getByRole("link", { name: "My details" }).click();
   await expect(editor.getByLabel("Full name")).toHaveValue("Alex Guest");
   await editor.getByText("Withdraw RSVP", { exact: true }).click();
   await editor.getByRole("button", { name: "Yes, withdraw my RSVP" }).click();
   await expect(page.getByText("Your RSVP has been withdrawn.")).toBeVisible();
+});
+
+test("the phone they answered on shows where they stand, and keeps the ticket behind a sign-in", async ({
+  page,
+}) => {
+  test.setTimeout(90_000);
+  const { ticket } = await answer(page, "Tolu Bright", "tolu.invitation@example.com");
+  await page.goto("/shiny-shokoto");
+  await expect(page.getByRole("heading", { name: "You're in, Tolu." })).toBeVisible();
+  expect(await page.content()).not.toContain(ticket);
+  expect(await page.content()).not.toContain("tolu.invitation");
+  await page.getByRole("link", { name: "Show my ticket" }).click();
+  await waitForAppHydration(page);
+  await expect(page.getByRole("heading", { name: "Find my RSVP" })).toBeVisible();
+  await expect(page.getByLabel("Email", { exact: true })).toHaveValue(
+    "tolu.invitation@example.com",
+  );
+  await page.goto("/shiny-shokoto");
+  await page.getByRole("link", { name: "Not Tolu?" }).click();
+  await expect(page).toHaveURL(/\/shiny-shokoto$/);
+  await expect(page.getByRole("link", { name: "Already RSVP’d?" })).toBeVisible();
+});
+
+test("a code signs somebody in on its last character, and a passkey replaces it next time", async ({
+  page,
+  context,
+}) => {
+  test.setTimeout(90_000);
+  const email = `passkey-${Date.now()}@example.com`;
+  const hash = (value: string) => createHash("sha256").update(value).digest("hex");
+  // As access.server.ts makes it, with the secret playwright.config.ts gives the app.
+  const codeHash = createHmac("sha256", "playwright-auth-secret-at-least-thirty-two-characters")
+    .update("milkandhenny/attendee-code/v1:ABCD2345")
+    .digest("hex");
+  await pool.query(
+    `insert into invitation_requests (event_slug,email,name,design,signature) values ($1,$2,'Ife Stone','ring','{"typed":"Ife"}')`,
+    [SLUG, email],
+  );
+  await pool.query(
+    `insert into event_person_login_challenges(id,email,email_hash,token_hash,code_hash,purpose,return_to,expires_at)
+     values ($1,$2,$3,$4,$5,'sign-in','/shiny-shokoto?manage=1',now()+interval '15 minutes')`,
+    [randomUUID(), email, hash(email), hash(randomUUID()), codeHash],
+  );
+  const devtools = await context.newCDPSession(page);
+  await devtools.send("WebAuthn.enable");
+  const { authenticatorId } = await devtools.send("WebAuthn.addVirtualAuthenticator", {
+    options: {
+      protocol: "ctap2",
+      transport: "internal",
+      hasResidentKey: true,
+      hasUserVerification: true,
+      isUserVerified: true,
+      automaticPresenceSimulation: true,
+    },
+  });
+  // A passkey belongs to a name, not to an IP address.
+  const access = new URL(
+    "/access?returnTo=%2Fshiny-shokoto%3Fmanage%3D1",
+    test.info().project.use.baseURL,
+  );
+  access.hostname = "localhost";
+  await page.goto(access.href);
+  await waitForAppHydration(page);
+  await page.getByLabel("Email", { exact: true }).fill(email);
+  await page.getByText("I already have a code").click();
+  await page.getByLabel("Code from the email").pressSequentially("abcd2345");
+  await expect(page.getByRole("heading", { name: "Skip the code next time?" })).toBeVisible();
+  await page.getByRole("button", { name: "Set up a passkey" }).click();
+  await expect(page.getByRole("heading", { name: "I've got you down, Ife." })).toBeVisible({
+    timeout: 15_000,
+  });
+
+  await context.clearCookies();
+  // A real phone waits for the button. This one would answer the email box's own prompt first.
+  const touch = (enabled: boolean) =>
+    devtools.send("WebAuthn.setAutomaticPresenceSimulation", { authenticatorId, enabled });
+  await touch(false);
+  await page.goto(access.href);
+  await expect(page.getByRole("heading", { name: "Welcome back" })).toBeVisible();
+  await page.getByRole("button", { name: "Use my passkey" }).click();
+  await touch(true);
+  await expect(page.getByRole("heading", { name: "I've got you down, Ife." })).toBeVisible({
+    timeout: 15_000,
+  });
 });
 
 test("a guest adds their +1 from the email, and Abel sees who's bringing who", async ({ page }) => {

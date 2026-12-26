@@ -15,7 +15,7 @@ import ring from "./pages/ring.html?raw";
 import note from "./pages/note.html?raw";
 import wall from "./pages/wall.html?raw";
 import { eventForNote, plusOnesLeft, replyForTicket } from "./store.server";
-import { invitationIsOpen, takeoverIsOn } from "./takeover.server";
+import { invitationIsOpen, readHomepage } from "./takeover.server";
 import {
   firstName,
   INVITATION_DESIGNS,
@@ -27,7 +27,9 @@ import {
   type InvitationDesign,
   type InvitationSignature,
 } from "./types";
+import { cookie, fill, html } from "./page.server";
 import { whatsappGroupUrl } from "./whatsapp.server";
+import { youDocument } from "./you.server";
 
 const PAGES: Record<InvitationDesign, string> = { letter, film, player, ring, cloth };
 
@@ -54,21 +56,8 @@ type InvitationConfig = {
   guest?: Guest;
 };
 
-function cookie(request: Request, name: string): string | undefined {
-  for (const part of request.headers.get("cookie")?.split(";") ?? []) {
-    const [key, ...value] = part.trim().split("=");
-    if (key === name) return value.join("=");
-  }
-  return undefined;
-}
-
 /** JSON that can sit inside a script element without being able to close it. */
 const inlineJson = (value: unknown) => JSON.stringify(value).replace(/</g, "\\u003c");
-
-function fill(page: string, values: Record<string, string>): string {
-  // A function replacement, so "$&" in a value is never treated as a pattern.
-  return page.replace(/\{\{([a-z]+)\}\}/g, (whole, key: string) => values[key] ?? whole);
-}
 
 function head(): string {
   const title = "We go again";
@@ -89,16 +78,6 @@ function head(): string {
 }
 
 const NOSCRIPT = `<noscript><p style="position:relative;z-index:99;margin:0;padding:24px;background:#120d0a;color:#fff;font:18px/1.5 monospace">Shiny Shokoto. Friday 22 January (date might change), London. <a style="color:inherit" href="mailto:${CONTACT_EMAIL}">Email me</a> or <a style="color:inherit" href="/?site=1">go to the site</a>.</p></noscript>`;
-
-const html = (body: string, headers: Record<string, string> = {}) =>
-  new Response(body, {
-    headers: {
-      "Cache-Control": "private, no-store",
-      "Content-Type": "text/html; charset=utf-8",
-      Vary: "Cookie",
-      ...headers,
-    },
-  });
 
 async function readGuest(reference: string) {
   const ticket = await getTicketByCurrentReference(reference);
@@ -180,8 +159,9 @@ export async function homepageTakeover(request: Request): Promise<Response | nul
     // Link previews ask for anything at all, and should show the party too.
     if (!/text\/html|\*\/\*/.test(request.headers.get("accept") ?? "*/*")) return null;
     if (new URL(request.url).searchParams.has("site")) return null;
-    if (!(await takeoverIsOn())) return null;
-    return await invitationDocument(request);
+    const { on, night } = await readHomepage();
+    if (!on && !night) return null;
+    return (await youDocument(request)) ?? (on ? await invitationDocument(request) : null);
   } catch (error) {
     log.error("invitation.takeover", "Falling back to the homepage", {}, error);
     return null;

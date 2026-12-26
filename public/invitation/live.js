@@ -176,8 +176,11 @@ const live = (() => {
     );
     if (!open) return;
     live.editing = true;
+    let leaving = false;
     manageLink.style.visibility = "hidden";
     open.dialog.addEventListener("close", () => {
+      // They came from their own page to change something, so that's where closing it goes.
+      if (guest && !leaving) location.replace(manageLink.href);
       live.editing = false;
       manageLink.style.visibility = "";
     });
@@ -294,7 +297,7 @@ const live = (() => {
       }
       for (const other of managed.other) {
         const link = document.createElement("a");
-        link.href = "?manage=1&entry=" + other.id;
+        link.href = "?manage=1&edit=1&entry=" + other.id;
         link.textContent = "Switch to " + other.name;
         one("#links").append(link);
       }
@@ -312,6 +315,7 @@ const live = (() => {
       };
       one("#withdraw").onclick = async () => {
         if (await submit({ action: "withdraw", id: guest.id, previousEmail: guest.email })) {
+          leaving = true;
           open.dialog.close();
           location.replace(config.path + "?withdrawn=1");
         }
@@ -369,13 +373,13 @@ const live = (() => {
   }
 
   const manageLink = document.createElement("a");
-  manageLink.href = managePath;
-  manageLink.textContent = config.guest ? "Edit my details" : "Already RSVP’d?";
+  manageLink.href = managed ? managePath + "&entry=" + managed.entry.id : managePath;
+  manageLink.textContent = config.guest ? "My RSVP" : "Already RSVP’d?";
   manageLink.style.cssText =
     "position:fixed;z-index:48;left:50%;transform:translateX(-50%);top:calc(48px + env(safe-area-inset-top));display:flex;align-items:center;min-height:44px;padding:0 13px;white-space:nowrap;border-radius:24px;background:#160f0de0;color:#fff;font:13px GeistMonoX,monospace;letter-spacing:-.035em;text-decoration:underline;text-underline-offset:3px";
   manageLink.addEventListener("click", (e) => {
     e.stopPropagation();
-    if (managed || answer?.check?.fix || answer?.redo) {
+    if (answer?.check?.fix || answer?.redo) {
       e.preventDefault();
       editor();
     }
@@ -406,7 +410,8 @@ const live = (() => {
       if (!answer && e.target.matches("input,textarea")) manageLink.remove();
     });
   }
-  if (managed && location.hash !== "#saved")
+  const editing = new URLSearchParams(location.search).has("edit");
+  if (managed && editing)
     setTimeout(() => {
       const existing = document.querySelector("dialog[open]");
       if (existing) existing.addEventListener("close", editor, { once: true });
@@ -513,6 +518,15 @@ const live = (() => {
         signature: tidy(signature),
       });
       answer.signature = signature;
+      // So signing in for the ticket already knows who they are. Same key as lib/shared/storage-keys.ts.
+      try {
+        const key = "mah-browser-profile-v1";
+        const known = JSON.parse(localStorage.getItem(key)) || {};
+        localStorage.setItem(
+          key,
+          JSON.stringify({ ...known, name, email }),
+        );
+      } catch {}
       this.guest = { ticket: answer.ticket, plusOnesLeft: 1 };
       document.documentElement.classList.add("on-hold");
       return answer;
@@ -544,7 +558,7 @@ const live = (() => {
     /* The end of every invitation: one big button, the WhatsApp, with small links under it.
        `plus` is the +1 button, or a marker where the design has its own. Safe to call again. */
     ending(plus, look) {
-      manageLink.textContent = "Something wrong? Fix it";
+      if (!config.guest) manageLink.textContent = "Something wrong? Fix it";
       flatHeader();
       if (!manageLink.isConnected) document.body.append(manageLink);
 
