@@ -5370,6 +5370,19 @@ const MIGRATIONS: Migration[] = [
     id: "0128_lineup_requests_by_voter",
     sql: "create index lineup_requests_by_voter on lineup_requests(voter, song_id);",
   },
+  {
+    id: "0129_invitation_plus_one_allowance",
+    sql: `
+      -- One +1 is still the default. A guest can be given more, or none.
+      alter table invitation_replies
+        add column plus_ones smallint check (plus_ones between 0 and 5);
+      alter table invitation_plus_ones
+        drop constraint invitation_plus_ones_pkey,
+        add column relation text check (char_length(relation) between 1 and 80),
+        add primary key (ticket_id, guest_email);
+      create index invitation_plus_ones_guest_idx on invitation_plus_ones (guest_email);
+    `,
+  },
 ];
 
 interface PitchDocumentSchemaRow extends QueryResultRow {

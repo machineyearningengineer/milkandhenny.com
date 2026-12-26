@@ -120,7 +120,8 @@ export type InvitationReplyView = {
   hidden: boolean;
   arrivedAt?: string;
   createdAt: string;
-  plusOne?: string;
+  /** How many people they can bring. One, unless they were given a number. */
+  allowed: number;
 };
 
 /** Someone who has answered but holds no ticket: waiting for a yes, or turned down. */
@@ -140,6 +141,21 @@ export type InvitationRequestView = {
   broughtBy?: string;
 };
 
+/** Somebody a guest is bringing. Matched by email to their own answer once they send one. */
+export type PlusOneView = {
+  name: string;
+  email: string;
+  /** Who they are to the guest, in the guest's words. */
+  relation?: string;
+  createdAt: string;
+  inviter: string;
+  /** The guest's reply, while they still hold a ticket. */
+  inviterId?: string;
+};
+
+export const MAX_PLUS_ONES = 5;
+export const MAX_RELATION = 80;
+
 export type WallNote = { id: string; name: string; body: string };
 
 export type InvitationAdminView = {
@@ -152,6 +168,9 @@ export type InvitationAdminView = {
   notes: (WallNote & { hidden: boolean })[];
   requests: InvitationRequestView[];
   replies: InvitationReplyView[];
+  plusOnes: PlusOneView[];
+  /** Places left, or nothing when there is no limit to count against. */
+  spaces?: number;
 };
 
 /** What the wall says between dances until someone changes it. Six of them were the boards in 2026. */

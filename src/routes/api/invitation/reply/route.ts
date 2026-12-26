@@ -10,7 +10,7 @@ import {
   tooMany,
 } from "@/features/invitation/request.server";
 import { isInvitationDesign, parseInstagram, parseSignature } from "@/features/invitation/types";
-import { whatsappGroupUrl } from "@/features/invitation/whatsapp.server";
+import { messageHostUrl, whatsappGroupUrl } from "@/features/invitation/whatsapp.server";
 import { apiErrorFromRequest } from "@/lib/platform/api-error";
 import { getBaseUrlForRequest } from "@/lib/shared/config";
 import { assessEmailAddress } from "@/lib/shared/email-address";
@@ -58,7 +58,14 @@ async function handlePOST(request: Request) {
     const whatsapp = whatsappGroupUrl();
     if ("waiting" in result) {
       return Response.json(
-        { waiting: true, emailed: result.emailed, check: result.check, whatsapp },
+        {
+          waiting: true,
+          emailed: result.emailed,
+          check: result.check,
+          whatsapp,
+          // Their Instagram would have told him who they are.
+          message: result.check && !instagram ? messageHostUrl(name) : undefined,
+        },
         { headers: { "Cache-Control": "private, no-store" } },
       );
     }

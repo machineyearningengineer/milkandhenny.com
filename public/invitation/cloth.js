@@ -2721,14 +2721,14 @@ void main(){float cd=1.;if(cutM>.5)cd=sd(C);if(cutM>1.5&&cd<0.)discard;
     live
       .send(
         pf.querySelector(".go"),
-        () => live.bring(n, pf.pe.value),
+        () => live.bring(n, pf.pe.value, pf.pk.value),
         (error) => err("pe", error.message),
       )
       .then((sent) => {
         if (!sent) return;
-        const f = sent.name;
-        $("#dt").textContent = `${f}'s invite is on its way. No signature, no ${f}, so chase them.`;
-        $("#share").hidden = true;
+        $("#dt").textContent = live.brought(sent.name);
+        $("#share").hidden = !live.canBring();
+        pf.reset();
         page("done");
       });
   };

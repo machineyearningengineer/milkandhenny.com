@@ -1,3 +1,4 @@
+import { waitForAppHydration } from "./support/hydration";
 import { createHash, randomUUID } from "node:crypto";
 import { expect, test, type Page } from "@playwright/test";
 import { Pool } from "pg";
@@ -247,6 +248,38 @@ test("a returning guest verifies their inbox and edits an existing RSVP", async 
   await editor.getByText("Withdraw RSVP", { exact: true }).click();
   await editor.getByRole("button", { name: "Yes, withdraw my RSVP" }).click();
   await expect(page.getByText("Your RSVP has been withdrawn.")).toBeVisible();
+});
+
+test("a guest adds their +1 from the email, and Abel sees who's bringing who", async ({ page }) => {
+  test.setTimeout(90_000);
+  const { ticket } = await answer(page, "Bola Reed", "bola.invitation@example.com");
+  // The email's "Add my +1" lands on the form.
+  await page.goto(`/shiny-shokoto?ticket=${ticket}&bring=1&nogl&design=film`);
+  await page.getByLabel("Their name").fill("Kemi Ade");
+  await page.getByLabel("Their email").fill("kemi.invitation@example.com");
+  await page.getByLabel(/Who are they/).fill("my sister");
+  await page.getByRole("button", { name: "SEND THEIRS" }).click();
+  await expect(page.getByText("I've emailed Kemi their own invite.")).toBeVisible();
+  await expect(page.getByRole("button", { name: "Add a +1" })).toBeHidden();
+
+  await page.goto("/admin?view=events&eventWorkspace=events");
+  await waitForAppHydration(page);
+  const password = page.getByLabel("admin password", { exact: true });
+  await password.fill("playwright-admin-password");
+  await page.getByRole("button", { name: "unlock", exact: true }).click();
+  await expect(password).toBeHidden();
+  await page.goto(`/admin?view=events&eventWorkspace=events&event=${SLUG}`);
+  await waitForAppHydration(page);
+  await page
+    .getByRole("navigation", { name: "Shiny Shokoto tools" })
+    .getByRole("button", { name: "invitation", exact: true })
+    .click();
+  const plusOnes = page.getByRole("list", { name: "Bola Reed's +1s" });
+  await expect(plusOnes).toContainText("Kemi Ade");
+  await expect(plusOnes).toContainText("Bola’s +1: “my sister”");
+  await expect(plusOnes).toContainText("not answered");
+  await page.getByRole("searchbox", { name: "Search guests" }).fill("sister");
+  await expect(page.getByText("Bola Reed is in, and bringing")).toBeVisible();
 });
 
 test("a note from a phone reaches the wall", async ({ page }) => {

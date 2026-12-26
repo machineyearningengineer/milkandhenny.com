@@ -6,3 +6,11 @@ export function whatsappGroupUrl(): string | undefined {
   const url = process.env.INVITATION_WHATSAPP_URL?.trim();
   return url && /^https:\/\/chat\.whatsapp\.com\/[A-Za-z0-9]+$/.test(url) ? url : undefined;
 }
+
+/** A message to Abel that's already started, for somebody waiting he might not recognise. */
+export function messageHostUrl(name: string): string | undefined {
+  const number = process.env.INVITATION_HOST_WHATSAPP?.replace(/^\+/, "").trim();
+  if (!number || !/^[1-9]\d{7,14}$/.test(number)) return undefined;
+  const text = `Hi, it's ${name}. I just RSVP'd to your birthday. We know each other from `;
+  return `https://wa.me/${number}?text=${encodeURIComponent(text)}`;
+}

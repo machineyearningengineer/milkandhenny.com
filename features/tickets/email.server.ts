@@ -20,7 +20,7 @@ import {
 import { renderCommunicationMessage } from "@/features/communications/email.server";
 import { renderInvitationTicketEmail } from "@/features/invitation/email.server";
 import { firstName } from "@/features/invitation/types";
-import { cameAsPlusOne, replyForOrder, type SavedReply } from "@/features/invitation/store.server";
+import { plusOnesLeft, replyForOrder, type SavedReply } from "@/features/invitation/store.server";
 import { TEAM_EMAIL_COLOURS, type TeamColourKey } from "@/lib/shared/team-palette";
 
 /**
@@ -319,10 +319,10 @@ async function invitationEmail(
   const [ticket] = input.tickets;
   if (input.kind === "event-team" || input.tickets.length !== 1 || !ticket) return null;
   let reply: SavedReply | null;
-  let plusOne = false;
+  let canBring = false;
   try {
     reply = await replyForOrder(ticket.orderId);
-    if (reply) plusOne = await cameAsPlusOne(ticket.id);
+    if (reply) canBring = (await plusOnesLeft(ticket.id)).left > 0;
   } catch (error) {
     log.error("tickets.email", "Invitation lookup failed; sending the standard email", {}, error);
     return null;
@@ -337,7 +337,7 @@ async function invitationEmail(
     ticketUrl: buildTicketUrl(input.origin, ticketId),
     calendarUrl: buildTicketIcsUrl(input.origin, ticketId),
     qrContentId,
-    canBring: !plusOne,
+    canBring,
     origin: input.origin,
   });
 }

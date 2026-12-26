@@ -24,9 +24,9 @@ import {
 } from "@/features/invitation/fix-token.server";
 import {
   approveLocked,
-  cameAsPlusOne,
   markRemoved,
   readApproval,
+  plusOnesLeft,
   removePlusOne,
   replyForTicket,
   requestByEmail,
@@ -451,9 +451,9 @@ const publicId = (ticket: TicketRecord) => ticket.accessReference ?? ticket.id;
 
 /** Sends one invitation on a guest's behalf. The +1 still answers for themselves. */
 export async function invitePlusOne(
-  input: { ticketId: string; name: string; email: string },
+  input: { ticketId: string; name: string; email: string; relation?: string },
   context: SendContext,
-): Promise<{ ok: true; name: string } | Failure> {
+): Promise<{ ok: true; name: string; left: number } | Failure> {
   const [event, ticket] = await Promise.all([
     openEvent(context.signal),
     getTicketByCurrentReference(input.ticketId),
@@ -466,12 +466,21 @@ export async function invitePlusOne(
   if (ticket.email && normaliseEmail(ticket.email) === email) {
     return { ok: false, status: 400, error: "That's you. Who's coming with you?" };
   }
-  if (await cameAsPlusOne(ticket.id)) {
-    return { ok: false, status: 403, error: "You're somebody's +1, so you can't bring one." };
+  if ((await plusOnesLeft(ticket.id)).allowed === 0) {
+    return { ok: false, status: 403, error: "You can't bring anyone this time." };
   }
   const reply = await replyForTicket(ticket.id);
-  if (!(await savePlusOne(ticket.id, input.name, email))) {
-    return { ok: false, status: 409, error: "You've already used your +1." };
+  const saved = await savePlusOne(ticket.id, {
+    name: input.name,
+    email,
+    relation: input.relation,
+  });
+  if (saved !== "saved") {
+    return {
+      ok: false,
+      status: 409,
+      error: saved === "again" ? "You've already added them." : "You've already used your +1.",
+    };
   }
 
   const message = renderPlusOneEmail({
@@ -485,15 +494,15 @@ export async function invitePlusOne(
   const sent = await sendEmail(
     { channel: "tickets", to: email, ...message },
     {
-      idempotencyKey: `invitation:plus-one:${ticket.id}`,
+      idempotencyKey: `invitation:plus-one:${ticket.id}:${hashEmail(email)}`,
       kind: "invitation",
       source: "self-service",
       context: { eventSlug: event.slug },
     },
   );
   if (!sent.ok) {
-    await removePlusOne(ticket.id);
+    await removePlusOne(ticket.id, email);
     return { ok: false, status: 502, error: "That didn't send. Try again in a minute." };
   }
-  return { ok: true, name: firstName(input.name) };
+  return { ok: true, name: firstName(input.name), left: (await plusOnesLeft(ticket.id)).left };
 }

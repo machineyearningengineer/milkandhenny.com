@@ -1,3 +1,5 @@
+import { waitingNames } from "@/features/invitation/store.server";
+import { INVITATION_EVENT_SLUG } from "@/features/invitation/types";
 import { randomUUID } from "node:crypto";
 
 import { sendEmail } from "@/lib/platform/email.server";
@@ -532,15 +534,23 @@ export async function sendOperationsDigests(now = new Date()): Promise<{
     id: string;
     email_address: string;
     digest_hour: number | null;
+    wants_rsvps: boolean;
   }>(
-    `select id,email_address,digest_hour from admin_alert_recipients
+    `select id,email_address,digest_hour,
+            (cardinality(event_slugs) = 0 or $1 = any(event_slugs))
+              and (fallback or categories && array['all','rsvps-waiting']) as wants_rsvps
+       from admin_alert_recipients
       where status = 'active' and cadence = 'digest'`,
+    [INVITATION_EVENT_SLUG],
   );
   let queued = 0;
   let skipped = 0;
   const hour = now.getUTCHours();
   const windowStart = new Date(now.getTime() - 24 * 60 * 60_000);
   const origin = process.env.APP_BASE_URL?.trim() || process.env.VITE_BASE_URL?.trim();
+  const waiting = recipients.some((recipient) => recipient.digest_hour === hour)
+    ? await waitingNames()
+    : [];
   for (const recipient of recipients) {
     if (recipient.digest_hour !== hour || !origin) {
       skipped += 1;
@@ -558,34 +568,47 @@ export async function sendOperationsDigests(now = new Date()): Promise<{
         order by notification.created_at desc limit 50`,
       [recipient.id, windowStart],
     );
-    if (!items.length) {
+    const people = recipient.wants_rsvps ? waiting.length : 0;
+    if (!items.length && !people) {
       skipped += 1;
       continue;
     }
-    const inboxUrl = buildAppUrl(origin, "/admin?view=operations");
+    const peopleTitle = `${people} waiting for your yes`;
+    const onlyPeople = items.length === 0;
+    if (people) items.unshift({ title: peopleTitle, body: waiting.join(", "), deep_link: "" });
+    const inboxUrl = buildAppUrl(
+      origin,
+      onlyPeople ? `/admin?view=events&event=${INVITATION_EVENT_SLUG}` : "/admin?view=operations",
+    );
+    const heading = onlyPeople
+      ? peopleTitle
+      : `${items.length} operations item${items.length === 1 ? "" : "s"} to review`;
     const text = [
       "Operations digest",
       "",
       ...items.flatMap((item) => [`• ${item.title}`, item.body, ""]),
-      `Open the inbox: ${inboxUrl}`,
+      `Open: ${inboxUrl}`,
     ].join("\n");
     const delivery = await sendEmail(
       {
         channel: "operations",
         to: recipient.email_address,
-        subject: `${items.length} operations item${items.length === 1 ? "" : "s"} to review`,
+        subject: heading,
         text,
         html: renderBrandedEmail({
           origin,
           label: "operations digest",
-          title: `${items.length} item${items.length === 1 ? "" : "s"} to review`,
+          title: heading,
           contentHtml: emailList(
             items.map(
               (item) =>
                 `<strong>${escapeEmailHtml(item.title)}</strong><br>${escapeEmailHtml(item.body)}`,
             ),
           ),
-          action: { label: "open operations inbox", url: inboxUrl },
+          action: {
+            label: onlyPeople ? "see who they are" : "open operations inbox",
+            url: inboxUrl,
+          },
         }),
       },
       {

@@ -1206,7 +1206,7 @@
     st.gS = ringy
       ? min(r.height * 0.72, r.width * 1.04, 760)
       : min(
-          r.height * (H < 700 && state === "in" ? 0.8 : 0.92),
+          r.height * ((H < 700 || W < 900) && state === "in" ? 0.8 : 0.92),
           r.width * (W < 900 ? 0.86 : 0.78),
           720,
         );
@@ -1225,8 +1225,11 @@
       s = st.slot,
       q = jump ? 1 : 1 - exp(-dt * 7),
       sc = sec && state !== "ring" ? sec.scrollTop : 0;
-    const ty =
-      mix(s.y, s.top + (s.h - st.gS) * (state === "ring" ? 0.52 : H < 700 ? 1 : 0.6), e) - sc;
+    const spare = s.h - st.gS;
+    let drop = spare * (state === "ring" ? 0.52 : H < 700 ? 1 : 0.6);
+    // a short, tall name stands above the trousers: keep it off "Fix it" when room is tight
+    if (state === "in" && W < 900) drop = max(drop, min(spare, st.gS * 0.25));
+    const ty = mix(s.y, s.top + drop, e) - sc;
     st.cx = mix(st.cx, s.x, q);
     st.cy = mix(st.cy, ty, q);
     st.S = mix(st.S, st.gS, q);
@@ -2362,7 +2365,7 @@
     live
       .send(
         pf.querySelector(".yes"),
-        () => live.bring(pn.value, pe.value),
+        () => live.bring(pn.value, pe.value, $("#pk").value),
         (error) => {
           $("#pe-e").textContent = error.message;
           slot();
@@ -2371,10 +2374,11 @@
       )
       .then((sent) => {
         if (!sent) return;
-        $(".said").textContent = `${plus} gets their own to sign.`;
+        $(".said").textContent = live.brought(sent.name);
         pf.hidden = true;
         $("#in").classList.remove("plus");
-        $("#add").hidden = true;
+        $("#add").hidden = !live.canBring();
+        pf.reset();
         slot();
         st.face = 0;
         if (!RM.matches) st.om += 12;

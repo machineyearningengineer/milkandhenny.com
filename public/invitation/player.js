@@ -1432,7 +1432,7 @@ function makeGL(cv, scr, gly, eng, sig) {
     if (mode === "done") {
       h = (live.standing() === "waiting" ? "Got you down, " : "You're in, ") + first + ".";
       b = guest
-        ? [guest + "'s invite is on its way.", "They sign their own."]
+        ? [`I've emailed ${guest}.`, "They still have to RSVP."]
         : {
             waiting: ["I'll let you know when I", "accept your RSVP."],
             late: ["Your ticket email's late,", "but you're on the list."],
@@ -1700,7 +1700,7 @@ function makeGL(cv, scr, gly, eng, sig) {
     c.textAlign = "left";
     G && G.T.eng();
   }
-  const canBring = () => !guest && live.canBring();
+  const canBring = () => live.canBring();
   const firstOf = (i = "n") => {
     const n = $(i).value.trim().split(/\s+/)[0] || "";
     return n.slice(0, 1).toUpperCase() + n.slice(1, 14);
@@ -1712,7 +1712,7 @@ function makeGL(cv, scr, gly, eng, sig) {
       play: T[tr].h + " " + T[tr].b.join(" "),
       done:
         `${live.title(first, `You're in, ${first}.`)} ${live.ticketLine("Your ticket's in your email. Go and find your shine.")}` +
-        (guest ? ` ${guest}'s invite is on its way.` : ""),
+        (guest ? ` ${live.brought(guest)}` : ""),
       no: "Fair enough. I'll live.",
       form: "Card out. Fill it in, then slot it back in.",
       feed: "Reading your card.",
@@ -1930,7 +1930,7 @@ function makeGL(cv, scr, gly, eng, sig) {
     live
       .send(
         e.target.querySelector(".go"),
-        () => live.bring($("n2").value, $("m2").value),
+        () => live.bring($("n2").value, $("m2").value, $("k2").value),
         (error) => {
           $("em2").textContent = error.message;
           cardSize();
@@ -1943,6 +1943,7 @@ function makeGL(cv, scr, gly, eng, sig) {
         if (!sent) return;
         document.activeElement.blur();
         guest = firstOf("n2");
+        $("card2").reset();
         busy = true;
         Snd.fx("rack", 1);
         slide(0).then(() => {
