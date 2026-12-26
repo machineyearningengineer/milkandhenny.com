@@ -15,6 +15,7 @@ import { renderSignaturePng } from "./signature-image.server";
 import type { SavedReply } from "./store.server";
 import {
   dateNote,
+  savedDesign,
   firstName,
   INVITATION_PATH,
   MANAGE_PATH,
@@ -122,7 +123,8 @@ export async function renderInvitationTicketEmail(input: {
   origin: string;
 }): Promise<{ subject: string; text: string; html: string; attachments: EmailAttachment[] }> {
   const { event, reply, origin } = input;
-  const l = LOOKS[reply.design];
+  const design = savedDesign(reply.design);
+  const l = LOOKS[design];
   const name = firstName(input.holderName);
   const subject = `You're in, ${name}.`;
   const date = invitationDateLine(event);
@@ -146,7 +148,7 @@ export async function renderInvitationTicketEmail(input: {
   ].filter((line): line is string => Boolean(line));
 
   const html = shell(l, subject, `${date}. Wear something shiny.`, [
-    picture(origin, reply.design),
+    picture(origin, design),
     row(heading(l, subject), "30px 28px 0"),
     row(
       `<p style="margin:0;font-size:17px;line-height:1.5">${[date, ...where].map(escapeHtml).join("<br>")}</p>`,
@@ -225,7 +227,8 @@ export function renderStandingEmail(input: {
   standing: "waiting" | "declined" | "removed";
   origin: string;
 }): { subject: string; text: string; html: string } {
-  const l = LOOKS[input.design];
+  const design = savedDesign(input.design);
+  const l = LOOKS[design];
   const name = firstName(input.name);
   const date = invitationDateLine(input.event);
   const { subject, lines, foot } = {
@@ -250,7 +253,7 @@ export function renderStandingEmail(input: {
   }[input.standing];
   const manage = input.standing === "waiting" ? buildAppUrl(input.origin, MANAGE_PATH) : null;
   const html = shell(l, subject, lines[0], [
-    input.standing === "waiting" ? picture(input.origin, input.design) : "",
+    input.standing === "waiting" ? picture(input.origin, design) : "",
     row(heading(l, subject), "30px 28px 0"),
     row(
       `<p style="margin:0;font-size:17px;line-height:1.5">${escapeHtml(date)}</p>`,
@@ -294,7 +297,8 @@ export function renderPlusOneEmail(input: {
   guestName: string;
   origin: string;
 }): { subject: string; text: string; html: string } {
-  const l = LOOKS[input.design];
+  const design = savedDesign(input.design);
+  const l = LOOKS[design];
   const from = firstName(input.inviterName);
   const to = firstName(input.guestName);
   const subject = `${from} wants you there`;
@@ -304,7 +308,7 @@ export function renderPlusOneEmail(input: {
     ? "The room only holds so many, RSVP quick and Abel will let you know if there's still space."
     : "You're only on the list once you've signed for it.";
   const html = shell(l, subject, `${date}. Open it with the sound on.`, [
-    picture(input.origin, input.design),
+    picture(input.origin, design),
     row(heading(l, `${from} wants you there, ${to}.`), "30px 28px 0"),
     row(
       `<p style="margin:0;font-size:17px;line-height:1.5">${escapeHtml(date)}</p>`,
@@ -401,7 +405,8 @@ export function renderGuestEmail(input: {
   origin: string;
 }): { subject: string; text: string; html: string } {
   const { event, origin } = input;
-  const l = LOOKS[input.design];
+  const design = savedDesign(input.design);
+  const l = LOOKS[design];
   const address = mapSearchQuery({ address: event.address });
   const own: Record<string, string> = {
     "{{recipient.first}}": firstName(input.recipientName) || "you",
@@ -426,7 +431,7 @@ export function renderGuestEmail(input: {
     .map((block) => block.trim())
     .filter(Boolean);
   const html = shell(l, subject, plainTextBody(blocks[0] ?? "").replaceAll("\n", ". "), [
-    picture(origin, input.design),
+    picture(origin, design),
     row(heading(l, subject), "30px 28px 6px"),
     ...blocks.map((block) => {
       const [link, another] = extractCommunicationLinks(block);

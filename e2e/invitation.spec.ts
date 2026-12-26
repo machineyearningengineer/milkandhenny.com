@@ -1,6 +1,7 @@
 import { createHash, randomUUID } from "node:crypto";
 import { expect, test, type Page } from "@playwright/test";
 import { Pool } from "pg";
+import { INVITATION_DESIGNS } from "../features/invitation/types";
 
 const SLUG = "shiny-shokoto";
 const pool = new Pool({ connectionString: process.env.TEST_DATABASE_URL });
@@ -35,7 +36,7 @@ test.afterAll(async () => {
   await pool.end();
 });
 
-for (const design of ["letter", "film", "player", "ring", "cloth"]) {
+for (const design of INVITATION_DESIGNS) {
   test(`the ${design} invitation opens without a fault`, async ({ page }) => {
     const faults: string[] = [];
     page.on("pageerror", (error) => faults.push(error.message));
@@ -242,7 +243,7 @@ test("the homepage switch, with no way past it, and the wall", async ({ page, co
     await page.goto("/");
     await expect(page.locator("#invitation")).toBeAttached({ timeout: 500 });
   }).toPass({ timeout: 20_000 });
-  for (const design of ["letter", "film", "player", "ring", "cloth"]) {
+  for (const design of INVITATION_DESIGNS) {
     await page.goto(`/?design=${design}`);
     await expect(page.locator("#invitation")).toBeAttached();
     await expect(page.getByRole("button", { name: /site/i })).toBeHidden();

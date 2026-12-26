@@ -3,7 +3,11 @@ import {
   queueEventBroadcast,
 } from "@/features/communications/event-broadcast.server";
 import { accountRsvps, rsvpRecipients } from "@/features/invitation/active.server";
-import { shinyInvitation } from "@/features/invitation/types";
+import {
+  shinyInvitation,
+  INVITATION_DESIGNS,
+  isInvitationDesign,
+} from "@/features/invitation/types";
 import {
   editInvitation,
   managedInvitation,
@@ -190,6 +194,9 @@ describeWithDatabase("invitation (postgres)", () => {
     });
     expect(await queueEventBroadcast(broadcast)).toMatchObject({ status: "queued", queued: 1 });
     expect(await queueEventBroadcast(broadcast)).toMatchObject({ status: "queued", queued: 0 });
+    expect(await query("select channel from email_outbox where kind='event-broadcast'")).toEqual([
+      { channel: "communications" },
+    ]);
     const otherEvent = { ...shinyInvitation, slug: "other" };
     expect(await managedInvitation(person, null, otherEvent)).toBeNull();
     expect((await redoSignature({ fix, signature }, otherEvent)).status).toBe(409);
@@ -420,11 +427,37 @@ describeWithDatabase("invitation (postgres)", () => {
     expect(await homepageTakeover(page("/"))).toBeNull();
   });
 
-  it("deals one of five and remembers it, unless a design is asked for", async () => {
+  it("stores future design keys but only renders registered styles", async () => {
+    await seed();
+    const ticket = await signIn();
+    await setApproval(SLUG, true);
+    await answer("waiting@example.com");
+    const future = "next-look_2";
+    expect(isInvitationDesign(future)).toBe(false);
+    for (const table of ["invitation_requests", "invitation_replies"]) {
+      const rows = await query(`update ${table} set design=$1 returning design`, [future]);
+      expect(rows).toHaveLength(1);
+      await expect(query(`update ${table} set design=$1`, ["../invalid"])).rejects.toMatchObject({
+        code: "23514",
+      });
+    }
+    const response = await invitationDocument(page(`/shiny-shokoto?ticket=${ticket}`));
+    expect((await configIn(response))?.design).toBe("letter");
+    const preview = await previewEventBroadcast({
+      slug: SLUG,
+      subject: "Hello",
+      body: "Test",
+      rsvpBefore: new Date(Date.now() + 1000).toISOString(),
+    });
+    expect(preview).toMatchObject({ designCounts: { letter: 2 } });
+  });
+
+  it("deals a registered design and remembers it, unless a design is asked for", async () => {
     await seed();
     const dealt = await invitationDocument(page("/shiny-shokoto"));
     const cookie = dealt?.headers.get("set-cookie") ?? "";
-    const design = /^mh-invitation=(letter|film|player|ring|cloth);/.exec(cookie)?.[1];
+    const design = /^mh-invitation=([^;]+);/.exec(cookie)?.[1];
+    expect(INVITATION_DESIGNS).toContain(design);
     expect((await configIn(dealt))?.design).toBe(design);
     const back = await invitationDocument(
       page("/shiny-shokoto", { cookie: `mh-invitation=${design}` }),

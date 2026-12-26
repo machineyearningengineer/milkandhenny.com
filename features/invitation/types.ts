@@ -27,6 +27,11 @@ export function isInvitationDesign(value: unknown): value is InvitationDesign {
   return typeof value === "string" && (INVITATION_DESIGNS as readonly string[]).includes(value);
 }
 
+/** Older app versions may read a design added by a newer deployment. */
+export function savedDesign(value: unknown): InvitationDesign {
+  return isInvitationDesign(value) ? value : "letter";
+}
+
 /** Points run from 0 to 1 across the pad; `aspect` is the pad's width over its height. */
 export type InvitationSignature =
   | { typed: string }

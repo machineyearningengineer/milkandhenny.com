@@ -860,7 +860,7 @@ function MessageComposer({
   const send = async () => {
     const confirmed = await confirmAction({
       title: "Send this email?",
-      description: previewInfo ?? "It goes to the selected attendees from the tickets address.",
+      description: previewInfo ?? "It goes to the selected attendees from the events address.",
       confirmLabel: "send",
       intent: "default",
     });

@@ -107,7 +107,7 @@ export async function queueEventBroadcast(
       source: "admin" as const,
       context: { eventSlug: input.slug },
       message: {
-        channel: "tickets" as const,
+        channel: "communications" as const,
         to: recipient.email,
         subject: recipient.rendered.subject,
         text: recipient.rendered.text,

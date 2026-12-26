@@ -5345,6 +5345,18 @@ const MIGRATIONS: Migration[] = [
        where slot.big_moment and song.title = 'Take All My Money';
     `,
   },
+  {
+    id: "0126_invitation_design_keys",
+    sql: `
+      -- The app registers supported designs. Storage accepts stable, path-safe keys.
+      alter table invitation_requests
+        drop constraint invitation_requests_design_check,
+        add constraint invitation_requests_design_check check (design ~ '^[a-z][a-z0-9_-]{0,63}$');
+      alter table invitation_replies
+        drop constraint invitation_replies_design_check,
+        add constraint invitation_replies_design_check check (design ~ '^[a-z][a-z0-9_-]{0,63}$');
+    `,
+  },
 ];
 
 interface PitchDocumentSchemaRow extends QueryResultRow {

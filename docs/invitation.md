@@ -44,8 +44,13 @@ or correction to guests without Abel’s explicit approval for that send.
    `LOOKS` in `email-frame.server.ts`. Type checking requires both entries.
 3. Save the hero as `public/media/email/shiny-shokoto/<key>.jpg`. The communications
    email tests render every registered design and check that its artwork exists.
-4. Before enabling the design, add a new migration extending the design checks on
-   `invitation_requests` and `invitation_replies`. Keep existing keys for returning guests.
+4. Use a lowercase letter followed by up to 63 lowercase letters, digits, hyphens or
+   underscores. Migration 0126 allows all such keys. The app only accepts registered
+   styles from guests. Unknown stored keys display as Letter without rewriting the RSVP.
+
+Broadcasts, scheduled updates and cancellation notices use the communications sender.
+RSVP decisions, tickets and plus-one invitations use the tickets sender. Verification
+uses the access sender. These channels share the configured reply-to mailbox.
 
 ## Emails before and after the night
 

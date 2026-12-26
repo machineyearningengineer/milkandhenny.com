@@ -22,6 +22,7 @@ import {
   INVITATION_EVENT_SLUG,
   INVITATION_PATH,
   isInvitationDesign,
+  savedDesign,
   MAX_NOTE,
   type InvitationDesign,
   type InvitationSignature,
@@ -130,11 +131,12 @@ export async function invitationDocument(
   if (managed?.entry.ticket && !returning) return null;
   const asked = url.searchParams.get("design");
   const dealt = cookie(request, DESIGN_COOKIE);
+  const stored = managed?.entry.design ?? returning?.design;
   const design =
-    managed?.entry.design ??
-    returning?.design ??
-    [asked, dealt].find(isInvitationDesign) ??
-    INVITATION_DESIGNS[randomInt(INVITATION_DESIGNS.length)];
+    stored !== undefined
+      ? savedDesign(stored)
+      : ([asked, dealt].find(isInvitationDesign) ??
+        INVITATION_DESIGNS[randomInt(INVITATION_DESIGNS.length)]);
 
   const config: InvitationConfig = {
     path: INVITATION_PATH,

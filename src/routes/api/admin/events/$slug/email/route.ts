@@ -88,7 +88,7 @@ async function handlePOST(request: Request, slug: string) {
         designCounts: result.designCounts,
         recipientCount: result.recipients.length,
         recipients: result.recipients.map((entry) => entry.name),
-        emailConfigured: describeEmailCapability().configured,
+        emailConfigured: Boolean(describeEmailCapability().senders.communications),
       });
     }
 
