@@ -132,6 +132,7 @@ export type CentreAction = Partial<MultiplayerAction> &
     | { type: "race.finish"; courseHash: string; route: CentreRoute; claimedElapsedMs: number }
     | { type: "race.progress"; courseHash: string; route: CentreRoute }
     | { type: "race.retire"; courseHash: string; route: CentreRoute }
+    | { type: "race.end"; courseHash: string }
     | { type: "game.replay" }
     | { type: "game.lobby" }
     | { type: "player.leave" }

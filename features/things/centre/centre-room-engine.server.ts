@@ -991,6 +991,17 @@ export async function applyCentreAction(
             advance(room, now);
             return accept(player.id);
           }
+          if (
+            action.type === "race.end" &&
+            (room.phase === "racing" || room.phase === "finishing") &&
+            action.courseHash === room.course?.hash
+          ) {
+            // Like the finish window closing: whoever has no time yet did not finish. They are not
+            // marked as giving up, so their phones still send the route they had for the replay.
+            room.phase = "finished";
+            changed(room, now);
+            return accept(player.id);
+          }
           if (action.type === "game.start" && room.phase === "lobby") {
             const confirmed = new Set(action.removePlayerIds ?? []);
             const unready = multiplayerUnreadyPlayers(activePlayers(room));
