@@ -5,7 +5,9 @@ import { getRequest } from "@tanstack/react-start/server";
 import {
   currentAttendeeAccountStatus,
   currentAttendeeAccountView,
+  currentAttendeeEmailAddress,
   inspectAttendeeAccessLink,
+  maskedEmail,
   removeAttendeeEmail,
   requestAttendeeAccess,
   requestFingerprint,
@@ -55,16 +57,19 @@ export const getMyAccountFn = createServerFn({ method: "GET" }).handler(async ()
   };
 });
 
+/** Without an email, it goes to the signed-in person's own. The page is only ever told the masked one. */
 export const requestAttendeeAccessFn = createServerFn({ method: "POST" })
   .validator(
-    (data: { email: string; returnTo?: string; purpose?: "sign-in" | "add-email" }) => data,
+    (data: { email?: string; returnTo?: string; purpose?: "sign-in" | "add-email" }) => data,
   )
   .handler(async ({ data }) => {
     const request = getRequest();
     const session = await getAttendeeSession();
     const purpose = data.purpose === "add-email" ? "add-email" : "sign-in";
-    return requestAttendeeAccess({
-      email: data.email,
+    const email = data.email ?? (await currentAttendeeEmailAddress());
+    if (email === undefined) return { ok: false as const, status: 401, error: "Sign in first" };
+    const result = await requestAttendeeAccess({
+      email,
       origin: getBaseUrlForRequest(request),
       ipFingerprint: requestFingerprint(request),
       returnTo: data.returnTo,
@@ -72,6 +77,9 @@ export const requestAttendeeAccessFn = createServerFn({ method: "POST" })
       authenticatedPersonId: purpose === "add-email" ? session?.personId : undefined,
       authenticatedAt: purpose === "add-email" ? session?.authenticatedAt : undefined,
     });
+    return result.ok
+      ? { ok: true as const, value: { sentTo: data.email ?? maskedEmail(email) } }
+      : result;
   });
 
 export const verifyAttendeeAccessFn = createServerFn({ method: "POST" })
@@ -85,7 +93,8 @@ export const verifyAttendeeAccessFn = createServerFn({ method: "POST" })
       ipFingerprint: requestFingerprint(getRequest()),
       challengeId: data.challengeId,
       token: data.token,
-      email: data.email,
+      // A code on its own is somebody already signed in, proving it is still them.
+      email: data.email ?? (data.code ? await currentAttendeeEmailAddress() : undefined),
       code: data.code,
     });
     if (!result.ok) return result;

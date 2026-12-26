@@ -749,7 +749,7 @@ export async function managedOrderIdsForPerson(personId: string): Promise<string
   return rows.map((row) => row.order_id);
 }
 
-function maskedEmail(email: string): string {
+export function maskedEmail(email: string): string {
   const [local = "", domain = ""] = email.split("@");
   return `${local.slice(0, 1)}${local.length > 1 ? "•••" : ""}@${domain}`;
 }
