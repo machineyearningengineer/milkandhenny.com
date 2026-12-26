@@ -1,3 +1,5 @@
+import { invitationDesigns } from "@/features/invitation/store.server";
+import { INVITATION_EVENT_SLUG, type InvitationDesign } from "@/features/invitation/types";
 import { getEvent } from "@/features/events/store.server";
 import { renderEventMessage } from "@/features/tickets/email.server";
 import { listTicketsForEvent } from "@/features/tickets/store.server";
@@ -18,7 +20,12 @@ type PreparedEventBroadcast =
   | { status: "not-found" }
   | {
       status: "ready";
-      recipients: Array<{ email: string; name: string }>;
+      recipients: Array<{
+        email: string;
+        name: string;
+        rendered: ReturnType<typeof renderEventMessage>;
+      }>;
+      designCounts: Partial<Record<InvitationDesign, number>>;
       rendered: ReturnType<typeof renderEventMessage>;
     };
 
@@ -34,13 +41,37 @@ async function prepareEventBroadcast(input: EventBroadcastInput): Promise<Prepar
   const event = await getEvent(input.slug);
   if (!event) return { status: "not-found" };
 
-  const rendered = renderEventMessage({ event, subject: input.subject, body: input.body });
-  if (input.rsvpBefore)
-    return {
-      status: "ready",
-      recipients: await rsvpRecipients(input.slug, input.rsvpBefore),
-      rendered,
-    };
+  const audience = input.rsvpBefore
+    ? await rsvpRecipients(input.slug, input.rsvpBefore)
+    : await broadcastTickets(input);
+  const designs = await invitationDesigns(
+    input.slug,
+    audience.map((guest) => guest.email),
+  );
+  const variants = new Map<InvitationDesign | undefined, ReturnType<typeof renderEventMessage>>();
+  const designCounts: Partial<Record<InvitationDesign, number>> = {};
+  const render = (design?: InvitationDesign) => {
+    const cached = variants.get(design);
+    if (cached) return cached;
+    const message = renderEventMessage({ event, subject: input.subject, body: input.body, design });
+    variants.set(design, message);
+    return message;
+  };
+  const recipients = audience.map((guest) => {
+    const design =
+      input.slug === INVITATION_EVENT_SLUG ? (designs.get(guest.email) ?? "letter") : undefined;
+    if (design) designCounts[design] = (designCounts[design] ?? 0) + 1;
+    return { ...guest, rendered: render(design) };
+  });
+  return {
+    status: "ready",
+    recipients,
+    designCounts,
+    rendered: recipients[0]?.rendered ?? render(),
+  };
+}
+
+async function broadcastTickets(input: EventBroadcastInput) {
   const tickets = await listTicketsForEvent(input.slug);
   const selected = input.ticketIds ? new Set(input.ticketIds) : null;
   const byEmail = new Map<string, string>();
@@ -52,11 +83,7 @@ async function prepareEventBroadcast(input: EventBroadcastInput): Promise<Prepar
     if (email && !byEmail.has(email)) byEmail.set(email, ticket.holderName);
   }
 
-  return {
-    status: "ready",
-    recipients: [...byEmail.entries()].map(([email, name]) => ({ email, name })),
-    rendered,
-  };
+  return [...byEmail.entries()].map(([email, name]) => ({ email, name }));
 }
 
 export function previewEventBroadcast(input: EventBroadcastInput) {
@@ -82,9 +109,9 @@ export async function queueEventBroadcast(
       message: {
         channel: "tickets" as const,
         to: recipient.email,
-        subject: prepared.rendered.subject,
-        text: prepared.rendered.text,
-        html: prepared.rendered.html,
+        subject: recipient.rendered.subject,
+        text: recipient.rendered.text,
+        html: recipient.rendered.html,
       },
     })),
   );

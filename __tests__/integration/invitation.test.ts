@@ -662,6 +662,31 @@ describeWithDatabase("invitation (postgres)", () => {
     expect(await eventForNote(noteToken ?? "")).toBeNull();
   });
 
+  it("previews the saved artwork for waiting and admitted guests in the same broadcast", async () => {
+    await seed();
+    await signIn("ada@example.com", "Ada");
+    await setApproval(SLUG, true);
+    await answer("grace@example.com", "Grace");
+    await query("update invitation_requests set design='cloth' where email='grace@example.com'");
+    const preview = await previewEventBroadcast({
+      slug: SLUG,
+      subject: "Your invitation",
+      body: "A note from me.",
+      rsvpBefore: new Date(Date.now() + 1000).toISOString(),
+    });
+    if (preview.status !== "ready") throw new Error("Missing event");
+    expect(preview.designCounts).toEqual({ ring: 1, cloth: 1 });
+    for (const [email, design] of [
+      ["ada@example.com", "ring"],
+      ["grace@example.com", "cloth"],
+    ]) {
+      const message = preview.recipients.find((r) => r.email === email)?.rendered;
+      expect(message?.html).toContain(`/shiny-shokoto/${design}.jpg`);
+      expect(message?.html).toContain(">Abel</p>");
+      expect(message?.text).toContain("\nAbel\n");
+    }
+  });
+
   it("sends the party's own emails, and the thank-you only to people who came", async () => {
     await seed();
     const ada = await signIn("ada@example.com", "Ada Lovelace");

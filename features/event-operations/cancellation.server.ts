@@ -5,7 +5,10 @@ import { refundOrder } from "@/features/tickets/checkout.server";
 import { sendEmail } from "@/lib/platform/email.server";
 import { query, transaction } from "@/lib/platform/postgres.server";
 import { buildAppUrl } from "@/lib/shared/app-url";
-import { escapeEmailHtml, renderBrandedEmail } from "@/lib/shared/email-design";
+import { designsByTicket } from "@/features/invitation/store.server";
+import { INVITATION_EVENT_SLUG } from "@/features/invitation/types";
+import { renderEventFrame } from "@/features/invitation/email-frame.server";
+import { escapeEmailHtml } from "@/lib/shared/email-design";
 
 export type EventCancellationResult = {
   orders: number;
@@ -164,20 +167,27 @@ export async function runEventCancellation(input: {
   let holderEmailsQueued = 0;
   if (appOrigin) {
     const eventUrl = buildAppUrl(appOrigin, `/events/${encodeURIComponent(input.eventSlug)}`);
-    for (const email of new Set(holders.map((holder) => holder.email))) {
+    const designs =
+      input.eventSlug === INVITATION_EVENT_SLUG ? await designsByTicket(input.eventSlug) : null;
+    for (const [email, ticketId] of new Map(
+      holders.map((holder) => [holder.email, holder.ticket_id]),
+    )) {
       const delivery = await sendEmail(
         {
           channel: "communications",
           to: email,
           subject: `${event.title} has been cancelled`,
           text: `${event.title} has been cancelled.\n\n${input.reason.trim()}\n\nPaid tickets are returned only to the purchaser's original payment method. See the event page for the latest information: ${eventUrl}\n\n— milk & henny`,
-          html: renderBrandedEmail({
-            origin: appOrigin,
-            label: "event update",
-            title: `${event.title} has been cancelled`,
-            contentHtml: `<p style="margin:0">${escapeEmailHtml(input.reason.trim())}</p><p style="margin:18px 0 0">Paid tickets are returned only to the purchaser’s original payment method.</p>`,
-            action: { label: "view event update", url: eventUrl },
-          }),
+          html: renderEventFrame(
+            {
+              origin: appOrigin,
+              label: "event update",
+              title: `${event.title} has been cancelled`,
+              contentHtml: `<p style="margin:0">${escapeEmailHtml(input.reason.trim())}</p><p style="margin:18px 0 0">Paid tickets are returned only to the purchaser’s original payment method.</p>`,
+              action: { label: "view event update", url: eventUrl },
+            },
+            designs?.get(ticketId),
+          ),
         },
         {
           idempotencyKey: `event-cancelled:${input.eventSlug}:holder:${createHash("sha256").update(email).digest("hex")}`,

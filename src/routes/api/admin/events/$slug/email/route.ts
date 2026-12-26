@@ -85,6 +85,7 @@ async function handlePOST(request: Request, slug: string) {
       return Response.json({
         preview: true,
         rendered: result.rendered,
+        designCounts: result.designCounts,
         recipientCount: result.recipients.length,
         recipients: result.recipients.map((entry) => entry.name),
         emailConfigured: describeEmailCapability().configured,

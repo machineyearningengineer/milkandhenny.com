@@ -1,3 +1,4 @@
+import { invitationDesigns } from "@/features/invitation/store.server";
 import { randomUUID } from "node:crypto";
 
 import { enqueueEmails, hashEmailRecipient } from "@/lib/platform/email-outbox.server";
@@ -455,6 +456,10 @@ export async function saveCommunication(input: {
   if (!isDraft) {
     const origin = getBaseUrlForRequest(input.request);
     const event = input.eventSlug ? ((await getEvent(input.eventSlug)) ?? undefined) : undefined;
+    const designs = await invitationDesigns(
+      event?.slug,
+      recipients.map((r) => r.email),
+    );
     const queuedMessages = await Promise.all(
       recipients.map(async (recipient) => {
         const unsubscribeUrl = isMarketingKind(input.kind)
@@ -489,6 +494,7 @@ export async function saveCommunication(input: {
           source: { sourceType: "message", sourceId: id, recipientHash: recipient.emailHash },
         });
         const rendered = renderCommunicationMessage({
+          design: designs.get(recipient.email.trim().toLowerCase()),
           kind: input.kind,
           subject,
           body,

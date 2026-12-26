@@ -838,11 +838,17 @@ function MessageComposer({
       const rendered = data.rendered as { html: string } | undefined;
       const names = Array.isArray(data.recipients) ? (data.recipients as string[]) : [];
       const count = typeof data.recipientCount === "number" ? data.recipientCount : names.length;
+      const looks =
+        data.designCounts && typeof data.designCounts === "object"
+          ? Object.entries(data.designCounts)
+              .map(([style, n]) => `${n} ${style}`)
+              .join(", ")
+          : "";
       setPreviewHtml(rendered?.html ?? null);
       setPreviewInfo(
         `${count} recipient${count === 1 ? "" : "s"}${
           count > 0 ? `: ${names.slice(0, 6).join(", ")}${count > 6 ? "…" : ""}` : ""
-        }${data.emailConfigured === false ? " · email is NOT configured — sending will fail" : ""}`,
+        }${looks ? ` · Showing one example. Saved designs · ${looks}` : ""}${data.emailConfigured === false ? " · email is NOT configured — sending will fail" : ""}`,
       );
     } catch (error) {
       onError(error instanceof Error ? error.message : "Preview failed");

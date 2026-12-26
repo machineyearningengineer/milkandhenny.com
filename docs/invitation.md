@@ -25,6 +25,18 @@ search for "might change" in `features/invitation/pages/` and `public/invitation
 together. "I'll tell you where once it's confirmed" leaves the emails when the event has a venue or
 an address.
 
+## Email design and sign-off
+
+Use the design saved when the guest replied. An issued invitation follows the current ticket
+address. A waiting request follows its saved address. Reopening a different design does not
+change that choice. Shiny Shokoto event broadcasts and messages use the same artwork, type,
+colours and buttons as the invitation. Letter is the fallback for event updates with no match.
+RSVP access links use the matched design and retain the security instructions. Other sign-ins
+keep the standard layout. The broadcast preview shows one example and the count for each look.
+
+The templates sign off as Abel. Check previews locally. Do not send a campaign, test message
+or correction to guests without Abel’s explicit approval for that send.
+
 ## Emails before and after the night
 
 **admin → events → messages → prepare event plan** makes three for this event, drawn like the invitation

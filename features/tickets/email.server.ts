@@ -546,6 +546,7 @@ export async function sendTicketExchangePaymentEmail(input: {
  * previews exactly this output before anything sends.
  */
 export function renderEventMessage(input: {
+  design?: import("@/features/invitation/types").InvitationDesign;
   event: EventRecord;
   subject: string;
   body: string;
@@ -554,6 +555,7 @@ export function renderEventMessage(input: {
   const { event, subject, body, origin = BASE_URL } = input;
   return renderCommunicationMessage({
     kind: "event_update",
+    design: input.design,
     subject,
     body,
     origin,
