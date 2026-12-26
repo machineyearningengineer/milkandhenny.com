@@ -2,7 +2,7 @@ import { randomBytes } from "node:crypto";
 
 import { expect, test, type Page } from "@playwright/test";
 import { Pool } from "pg";
-import { waitForAppHydration } from "./support/multiplayer";
+import { waitForAppHydration } from "./support/hydration";
 
 /** The scanner ignores the same code for 2.5 seconds, because a camera reads it many times. */
 const REPEAT_SCAN_MS = 2_600;
