@@ -1064,6 +1064,8 @@
       app.classList.toggle("signing", S.state == "sign");
       return;
     }
+    // Keep audio in sync, but leave the GPU free for drawing a new signature.
+    if (live.editing && frame > 0 && !reframing) return;
     // full rate while the camera moves, film rate while it rests
     acc += raw;
     const busy =

@@ -167,8 +167,10 @@ const live = (() => {
       </form>`,
     );
     if (!open) return;
+    live.editing = true;
     manageLink.style.visibility = "hidden";
     open.dialog.addEventListener("close", () => {
+      live.editing = false;
       manageLink.style.visibility = "";
     });
     const one = (selector) => open.find(selector)[0];

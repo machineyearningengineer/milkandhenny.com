@@ -163,6 +163,14 @@ test("a guest who has to be let in is told so, with no ticket", async ({ page })
 
 test("a returning guest verifies their inbox and edits an existing RSVP", async ({ page }) => {
   test.setTimeout(90_000);
+  await page.setViewportSize({ width: 390, height: 844 });
+  // Keep the same flat film as answer() across the verification redirect and save reload.
+  await page.addInitScript(() => {
+    const url = new URL(location.href);
+    if (url.pathname !== "/shiny-shokoto") return;
+    url.searchParams.set("nogl", "");
+    history.replaceState(history.state, "", url);
+  });
   const email = "returning@example.com",
     challenge = randomUUID(),
     token = randomUUID();
