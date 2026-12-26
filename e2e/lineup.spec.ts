@@ -42,7 +42,7 @@ async function openBoard(browser: Browser, options = {}, path = PATH) {
 async function claim(page: Page, slot: RegExp, name: string) {
   await page.getByRole("button", { name: slot }).click();
   await page.getByLabel("Your DJ name").fill(name);
-  await page.getByRole("button", { name: "claim this slot" }).click();
+  await page.getByRole("button", { name: "claim this slot", exact: true }).click();
   const link = await page.getByLabel("Private edit link").inputValue();
   await page.getByRole("button", { name: "done" }).click();
   return link;
@@ -173,7 +173,7 @@ test("a late claimer is told who has the slot, and a visitor cannot edit it", as
   await late.getByRole("button", { name: /Claim 12:00am/ }).click();
   await claim(early, /Claim 12:00am/, "DJ Early");
   await late.getByLabel("Your DJ name").fill("DJ Late");
-  await late.getByRole("button", { name: "claim this slot" }).click();
+  await late.getByRole("button", { name: "claim this slot", exact: true }).click();
   await expect(late.getByText("DJ Early got there first. Pick another open slot.")).toBeVisible();
   await expect(late.getByRole("button", { name: /Claim 12:00am/ })).toHaveCount(0);
   await expect(late.getByRole("button", { name: /^(Move|Add|Edit|Remove) / })).toHaveCount(0);
@@ -246,4 +246,111 @@ test("the short link sends people to the board, and DJs are given it", async ({
   expect(new URL(page.url()).pathname).toBe(PATH);
   const link = await claim(page, /Claim 11:00pm/, "DJ Short");
   expect(new URL(link).pathname).toBe("/lineup");
+});
+
+test("a DJ claims inline, updates the time note, undoes it and edits their name", async ({
+  browser,
+}) => {
+  const phone = await openBoard(browser, PHONE);
+  const mix = phone.getByRole("button", { name: /Show .* at 10:00pm/ });
+  await expect(mix).toContainText("Show");
+  await mix.click();
+  await expect(phone.getByRole("list", { name: "Songs at 10:00pm" })).toBeVisible();
+  const moment = phone.locator(".lineup-slot[data-big]");
+  const edges = await moment.evaluate((row) => {
+    const bounds = (selector: string) => {
+      const { left, right } = row.querySelector(selector)!.getBoundingClientRect();
+      return [left, right];
+    };
+    return [
+      bounds(".lineup-slot-time")[0],
+      bounds(".lineup-slot-body")[1],
+      ...bounds(".lineup-disclosure"),
+    ];
+  });
+  expect(edges.slice(0, 2)).toEqual(edges.slice(2));
+  await phone.getByRole("button", { name: /Claim 1:00am/ }).click();
+  await expect(phone.getByRole("dialog")).toHaveCount(0);
+  await phone.getByLabel("Your DJ name").fill("DJ Inline");
+  await phone.getByRole("button", { name: "claim this slot", exact: true }).click();
+  await phone.getByRole("button", { name: "done" }).click();
+  for (const [label, value] of [
+    ["Note", "Sax starts on the drop"],
+    ["DJ name", "Renamed"],
+    ["Set title", "After hours"],
+  ] as const) {
+    const button = phone.getByRole("button", { name: "Edit " + label + " at 1:00am" });
+    const old = await button.textContent();
+    await button.click();
+    await phone.getByRole("textbox", { name: label + " at 1:00am" }).fill(value);
+    await phone.getByRole("button", { name: "Save " + label + " at 1:00am" }).click();
+    await expect(button).toContainText(value);
+    await phone.getByRole("button", { name: "Undo", exact: true }).click();
+    await expect(button).toHaveText(old!);
+  }
+  await phone.close();
+});
+test("an organiser drags a DJ and can move them back by tap", async ({ page }) => {
+  await database.query("update lineup_slots set dj_name='Guest DJ' where starts_at=1380");
+  await page.goto("/admin?view=events&eventWorkspace=events");
+  await waitForAppHydration(page);
+  const password = page.getByLabel("admin password", { exact: true });
+  if (await password.isVisible()) {
+    await password.fill("playwright-admin-password");
+    await page.getByRole("button", { name: "unlock", exact: true }).click();
+    await expect(password).toBeHidden();
+  }
+  await page.goto(PATH);
+  await waitForAppHydration(page);
+  await page.getByRole("button", { name: "timed cues", exact: true }).click();
+  await expect(page.getByRole("dialog", { name: "Timed cues" })).toBeVisible();
+  await page.keyboard.press("Escape");
+  const move = page.getByRole("button", { name: "Edit DJ name at 11:00pm", exact: true });
+  const dest = page.getByRole("button", { name: "Edit DJ name at 11:30pm" });
+  await move.dragTo(dest);
+  await expect(dest).toContainText("Guest DJ");
+  await page.getByRole("button", { name: "Options at 11:30pm" }).click();
+  await page.getByRole("button", { name: "Move Guest DJ", exact: true }).click();
+  const original = page
+    .locator(".lineup-slot")
+    .filter({ has: page.getByRole("button", { name: "Edit DJ name at 11:00pm" }) });
+  await original.getByRole("button", { name: /Move here/ }).click();
+  await expect(original.getByRole("button", { name: "Edit DJ name at 11:00pm" })).toContainText(
+    "Guest DJ",
+  );
+  await page.getByRole("button", { name: "Add songs at 11:00pm" }).click();
+  await expect(page.getByRole("button", { name: "Finish adding at 11:00pm" })).toBeVisible();
+  // A quick swipe scrolls. A held finger drags from the body of the set.
+  await page.setViewportSize(PHONE.viewport);
+  await move.evaluate((el) => el.scrollIntoView({ block: "center", behavior: "instant" }));
+  const touch = await page.context().newCDPSession(page);
+  await touch.send("Emulation.setTouchEmulationEnabled", { enabled: true });
+  const gesture = async (held: boolean) => {
+    const start = (await move.boundingBox())!;
+    const end = (await dest.boundingBox())!;
+    const send = (type: "touchStart" | "touchMove" | "touchEnd", y: number) =>
+      touch.send("Input.dispatchTouchEvent", {
+        type,
+        touchPoints: type === "touchEnd" ? [] : [{ x: start.x + 12, y }],
+      });
+    await send("touchStart", start.y + 12);
+    if (held) await page.waitForTimeout(400);
+    for (const part of [0.15, 0.45, 0.85, 1])
+      await send("touchMove", start.y + 12 + (held ? end.y - start.y : -100) * part);
+    if (held) await expect(page.locator(".lineup-ghost")).toBeVisible({ timeout: 1000 });
+    else await page.waitForTimeout(150);
+    await send("touchEnd", 0);
+  };
+  const scroll = await page.evaluate(() => scrollY);
+  await gesture(false);
+  await expect.poll(() => page.evaluate(() => scrollY)).toBeGreaterThan(scroll);
+  await expect(move).toContainText("Guest DJ");
+  await page.waitForTimeout(400);
+  await move.evaluate((el) => el.scrollIntoView({ block: "center", behavior: "instant" }));
+  await expect(move).toBeInViewport();
+  await expect(dest).toBeInViewport();
+  await gesture(true);
+  await expect(dest).toContainText("Guest DJ", { timeout: 4000 });
+  await page.getByRole("button", { name: /^Sax 1:00/ }).click();
+  await expect(page.getByRole("dialog")).toBeVisible();
 });

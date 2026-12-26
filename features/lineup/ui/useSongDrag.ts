@@ -66,6 +66,8 @@ export function useSongDrag(
     songId: string;
     from: string | null;
     pointerId: number;
+    holdUntil?: number;
+    detach?: () => void;
     x: number;
     y: number;
   } | null>(null);
@@ -83,12 +85,30 @@ export function useSongDrag(
       const element = event.target instanceof Element ? event.target : null;
       const handle = element?.closest("[data-drag-handle]");
       if (
+        !songId.startsWith("dj:") &&
         !handle &&
         (event.pointerType !== "mouse" ||
           element?.closest("a, button:not(.lineup-pick), input, details"))
       )
         return;
+      // A vertical swipe scrolls normally. After a deliberate hold, only this
+      // gesture belongs to the set, leaving the rest of the page scrollable.
+      const touchSet = songId.startsWith("dj:") && event.pointerType === "touch";
+      const holdUntil = touchSet ? performance.now() + 320 : undefined;
+      const row = event.currentTarget;
+      const keepDrag = (touch: TouchEvent) => {
+        if (
+          holdUntil &&
+          performance.now() >= holdUntil &&
+          touch.touches.length === 1 &&
+          touch.cancelable
+        )
+          touch.preventDefault();
+      };
+      if (touchSet) row.addEventListener("touchmove", keepDrag, { passive: false });
       start.current = {
+        holdUntil,
+        detach: touchSet ? () => row.removeEventListener("touchmove", keepDrag) : undefined,
         songId,
         from,
         pointerId: event.pointerId,
@@ -103,6 +123,7 @@ export function useSongDrag(
     let frame = 0;
     let atEdgeSince: number | null = null;
     const finish = () => {
+      start.current?.detach?.();
       start.current = null;
       cancelAnimationFrame(frame);
       frame = 0;
@@ -140,6 +161,10 @@ export function useSongDrag(
       const { clientX: x, clientY: y } = event;
       if (!live.current) {
         if (Math.hypot(x - from.x, y - from.y) < START_DISTANCE) return;
+        if (from.holdUntil && performance.now() < from.holdUntil) {
+          finish();
+          return;
+        }
         document.documentElement.classList.add("lineup-dragging");
         window.getSelection()?.removeAllRanges();
         frame = requestAnimationFrame(autoScroll);

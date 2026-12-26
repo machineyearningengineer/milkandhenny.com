@@ -422,7 +422,12 @@ async function moveClaim(client: PoolClient, from: SlotRow, to: SlotRow) {
   );
 }
 
-async function saveSlot(client: PoolClient, slotId: string | null, input: SlotInput) {
+async function saveSlot(
+  client: PoolClient,
+  slotId: string | null,
+  input: SlotInput,
+  initial?: Extract<LineupAction, { type: "save-slot" }>["initial"],
+) {
   const { startsAt, endsAt } = times(input?.startsAt, input?.endsAt);
   const vibe = text(input.vibe, LINEUP_LIMITS.vibe, "a vibe");
   const sound = text(input.sound, LINEUP_LIMITS.sound, "the sound", false);
@@ -442,6 +447,13 @@ async function saveSlot(client: PoolClient, slotId: string | null, input: SlotIn
     return;
   }
   const slot = await findSlot(client, slotId);
+  if (
+    initial &&
+    (initial.djName !== slot.dj_name ||
+      initial.sound !== slot.sound ||
+      initial.vibe !== (slot.vibe ?? slot.default_vibe))
+  )
+    throw new LineupError("This slot changed. Reopen settings to see the latest details.");
   if (slot.dj_name && !djName) {
     throw new LineupError("Use “undo claim” to empty this slot.");
   }
@@ -578,6 +590,40 @@ async function applyAction(client: PoolClient, viewer: LineupViewer, action: Lin
       if (order.length > LINEUP_LIMITS.songsPerSlot) throw new LineupError(FULL_SET);
       return saveSet(client, slot.id, order);
     }
+    case "edit-detail": {
+      const slot = await findEditableSlot(client, viewer, action.slotId);
+      const { field, before, value } = action;
+      const changed = new LineupError(
+        "That changed on another device. Check the latest version and try again.",
+      );
+      if (field === "djName" && slot.claimable) {
+        if ((slot.dj_name ?? "") !== before) throw changed;
+        await client.query("update lineup_slots set dj_name=$2, updated_at=now() where id=$1", [
+          slot.id,
+          text(value, LINEUP_LIMITS.name, "a DJ name"),
+        ]);
+      } else if (field === "sound" && typeof value === "string") {
+        if (slot.sound !== before) throw changed;
+        await client.query("update lineup_slots set sound=$2, updated_at=now() where id=$1", [
+          slot.id,
+          text(value, LINEUP_LIMITS.sound, "a note", false),
+        ]);
+      } else if (field === "vibe") {
+        if ((slot.vibe ?? slot.default_vibe) !== before) throw changed;
+        const title = text(value, LINEUP_LIMITS.vibe, "a set title");
+        if (slot.dj_name)
+          await client.query(
+            "update lineup_slots set vibe=nullif($2, default_vibe), updated_at=now() where id=$1",
+            [slot.id, title],
+          );
+        else
+          await client.query(
+            "update lineup_slots set default_vibe=$2, updated_at=now() where id=$1",
+            [slot.id, title],
+          );
+      } else throw new LineupError("Choose a set detail.");
+      return;
+    }
     case "save-set": {
       const slot = await findEditableSlot(client, viewer, action.slotId);
       if (!slot.dj_name) throw new LineupError("Nobody has that slot yet.");
@@ -599,7 +645,7 @@ async function applyAction(client: PoolClient, viewer: LineupViewer, action: Lin
   if (!viewer.owner) throw new LineupError("Only Abel can change that.");
   switch (action.type) {
     case "save-slot":
-      return saveSlot(client, action.slotId, action.slot);
+      return saveSlot(client, action.slotId, action.slot, action.initial);
     case "delete-slot": {
       const slot = await findSlot(client, action.slotId);
       if (slot.dj_name) throw new LineupError("Undo the claim before you delete this slot.");
@@ -607,12 +653,16 @@ async function applyAction(client: PoolClient, viewer: LineupViewer, action: Lin
       await client.query("delete from lineup_slots where id = $1", [slot.id]);
       return;
     }
-    case "move-claim":
-      return moveClaim(
-        client,
-        await findSlot(client, action.fromSlotId),
-        await findSlot(client, action.toSlotId),
-      );
+    case "move-claim": {
+      const from = await findSlot(client, action.fromSlotId);
+      const to = await findSlot(client, action.toSlotId);
+      if (
+        action.expectedNames &&
+        (from.dj_name !== action.expectedNames[0] || to.dj_name !== action.expectedNames[1])
+      )
+        throw new LineupError("The line-up changed. Check the DJs and try again.");
+      return moveClaim(client, from, to);
+    }
     case "save-bar":
       return saveBar(client, action.barId, action.bar);
     case "delete-bar":

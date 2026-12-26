@@ -94,6 +94,9 @@ export function SlotSheet({
   const lastEnd = Math.max(22 * 60, ...board.slots.map((other) => other.endsAt));
   const [start, setStart] = useState(toTimeInput(slot?.startsAt ?? lastEnd));
   const [end, setEnd] = useState(toTimeInput(slot?.endsAt ?? lastEnd + 30));
+  const [initial] = useState(() =>
+    slot ? { djName: slot.djName, vibe: slot.vibe, sound: slot.sound } : undefined,
+  );
   const [vibe, setVibe] = useState(slot?.vibe ?? "");
   const [sound, setSound] = useState(slot?.sound ?? "");
   const [djName, setDjName] = useState(slot?.djName ?? "");
@@ -120,6 +123,7 @@ export function SlotSheet({
           void run(
             {
               type: "save-slot",
+              initial,
               slotId: slot?.id ?? null,
               slot: {
                 startsAt: startsAt ?? 0,
@@ -141,7 +145,7 @@ export function SlotSheet({
             This overlaps {clash.vibe}, {formatRange(clash.startsAt, clash.endsAt)}.
           </p>
         )}
-        <SheetField label="Vibe">
+        <SheetField label="Set title">
           <input
             required
             value={vibe}
@@ -149,7 +153,7 @@ export function SlotSheet({
             onChange={(event) => setVibe(event.target.value)}
           />
         </SheetField>
-        <SheetField label="Note, if it needs one">
+        <SheetField label="Time slot note (optional)">
           <input
             value={sound}
             maxLength={LINEUP_LIMITS.sound}
@@ -200,7 +204,18 @@ export function SlotSheet({
                       })),
                   ]}
                   onValueChange={(toSlotId) =>
-                    void run({ type: "move-claim", fromSlotId: slot.id, toSlotId }, "Moved.")
+                    void run(
+                      {
+                        type: "move-claim",
+                        fromSlotId: slot.id,
+                        toSlotId,
+                        expectedNames: [
+                          slot.djName,
+                          board.slots.find((other) => other.id === toSlotId)?.djName ?? null,
+                        ],
+                      },
+                      "Moved.",
+                    )
                   }
                 />
               </SheetField>
@@ -236,8 +251,14 @@ export function SlotSheet({
 }
 
 /** Lists the MC, sax and dance bars, and edits one at a time. */
-export function BarsSheet({ board, saving, edit, onClose }: SheetProps) {
-  const [editing, setEditing] = useState<LineupBar | "new" | null>(null);
+export function BarsSheet({
+  board,
+  saving,
+  edit,
+  onClose,
+  initial,
+}: SheetProps & { initial?: LineupBar }) {
+  const [editing, setEditing] = useState<LineupBar | "new" | null>(initial ?? null);
   if (editing) {
     return (
       <BarForm
@@ -245,12 +266,12 @@ export function BarsSheet({ board, saving, edit, onClose }: SheetProps) {
         bar={editing === "new" ? null : editing}
         saving={saving}
         edit={edit}
-        onClose={() => setEditing(null)}
+        onClose={initial ? onClose : () => setEditing(null)}
       />
     );
   }
   return (
-    <LineupSheet title="MC, sax and dance" onClose={onClose}>
+    <LineupSheet title="Timed cues" onClose={onClose}>
       <ul className="mt-3 border-t border-[var(--stone-300)]">
         {board.bars.map((bar) => (
           <li key={bar.id} className="border-b border-[var(--stone-300)]">
@@ -273,7 +294,7 @@ export function BarsSheet({ board, saving, edit, onClose }: SheetProps) {
         onClick={() => setEditing("new")}
         className="mh-action mh-action--secondary mt-4 w-full"
       >
-        add another
+        add cue
       </button>
     </LineupSheet>
   );
@@ -295,7 +316,7 @@ function BarForm({
     if (await edit(action, done)) onClose();
   };
   return (
-    <LineupSheet title={bar ? `Edit ${bar.label}` : "Add to the timeline"} onClose={onClose}>
+    <LineupSheet title={bar ? `Edit ${bar.label}` : "Add a cue"} onClose={onClose}>
       <form
         className="mt-4 space-y-4"
         onSubmit={(event) => {

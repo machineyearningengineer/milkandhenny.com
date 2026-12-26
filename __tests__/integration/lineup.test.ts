@@ -594,4 +594,34 @@ describeWithDatabase("line-up board (postgres)", () => {
     await expect(requestSong(people[31]!.id, { id: track.id })).rejects.toThrow("closed");
     await query("delete from event_people where id=any($1::uuid[])", [people.map((p) => p.id)]);
   });
+  it("keeps notes with their time, rejects stale edits and limits a DJ to their own set", async () => {
+    const one = await claim(1380, "First");
+    const two = await claim(1410, "Second");
+    const old = at(one.board, 1380);
+    const note = {
+      type: "edit-detail",
+      slotId: one.slotId,
+      field: "sound",
+      before: old.sound,
+      value: "Wait for the sax",
+    } as const;
+    await expect(editLineup(two.viewer, note)).rejects.toThrow("Only that slot");
+    await editLineup(one.viewer, note);
+    await expect(editLineup(abel, note)).rejects.toThrow("changed");
+    await editLineup(abel, {
+      type: "edit-detail",
+      slotId: one.slotId,
+      field: "djName",
+      before: "First",
+      value: "New name",
+    });
+    const move = { type: "move-claim", fromSlotId: one.slotId, toSlotId: two.slotId } as const;
+    await expect(editLineup(abel, { ...move, expectedNames: ["First", "Second"] })).rejects.toThrow(
+      "changed",
+    );
+    const next = await editLineup(abel, { ...move, expectedNames: ["New name", "Second"] });
+    expect(at(next, 1380)).toMatchObject({ djName: "Second", sound: note.value });
+    expect(at(next, 1410).djName).toBe("New name");
+    await editLineup(abel, { ...note, before: note.value, value: old.sound });
+  });
 });
