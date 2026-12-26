@@ -2929,7 +2929,7 @@ void main(){float cd=1.;if(cutM>.5)cd=sd(C);if(cutM>1.5&&cd<0.)discard;
           const tgt = Math.round(b.yaw / 6.2832) * 6.2832 + 0.24 * Math.sin(b.ph * 0.25) * b.E;
           b.yaw += (tgt - b.yaw) * dt * 1.4;
         }
-        const ns = clamp(Math.round(dt * 120), 1, caught ? 2 : 5);
+        const ns = clamp(Math.round(dt * 120), 1, caught || spy ? 2 : 5);
         for (let i = 1; i <= ns; i++) {
           b.beat = mix(b0, T, i / ns);
           b.ph = b.beat * Math.PI * (RM ? 0.5 : 1);
