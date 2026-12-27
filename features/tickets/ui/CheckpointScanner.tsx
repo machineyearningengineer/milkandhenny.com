@@ -3,12 +3,14 @@
 import { useCallback, useMemo, useRef, useState } from "react";
 
 import { CameraFeed } from "./CameraFeed";
+import { ScannerPractice, usePractice } from "./ScannerPractice";
 import {
   ScannerHeader,
   ScannerMatches,
   ScannerResult,
   ScannerSearch,
   ScannerSlot,
+  ScannerUndo,
 } from "./ScannerChrome";
 import { checkpointScanFn, checkpointUndoFn } from "../scanner.functions";
 import type { CheckpointDirectoryTicket } from "../scanner.functions";
@@ -238,6 +240,9 @@ export function CheckpointScanner({
       : null;
   const remaining = activeTicket ? Math.max(0, activeTicket.allowance - activeTicket.used) : 0;
 
+  const practice = usePractice("checkpoint");
+  if (practice.open) return <ScannerPractice station="checkpoint" onClose={practice.close} />;
+
   return (
     <div className="min-h-dvh bg-background">
       <main id="main" className="mx-auto max-w-lg px-5 pb-16 pt-6 sm:px-6 sm:pt-10">
@@ -245,6 +250,7 @@ export function CheckpointScanner({
           title={checkpoint.name}
           eventTitle={eventTitle}
           status={`${summary.unitsUsed} given out`}
+          action={practice.button}
         />
 
         <div className="mt-4">
@@ -291,14 +297,10 @@ export function CheckpointScanner({
                   title={verdict.ticket.holderName}
                   action={
                     verdict.ticket.used > 0 ? (
-                      <button
-                        type="button"
+                      <ScannerUndo
                         disabled={busy}
-                        onClick={() => void undo(verdict.ticket.ticketId)}
-                        className="-my-3 min-h-11 px-1 font-mono text-xs text-foreground underline underline-offset-4 disabled:opacity-50"
-                      >
-                        undo
-                      </button>
+                        onUndo={() => void undo(verdict.ticket.ticketId)}
+                      />
                     ) : null
                   }
                   detail={detail}

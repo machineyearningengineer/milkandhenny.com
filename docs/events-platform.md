@@ -132,6 +132,10 @@ A check-in with nobody left outside clears after 8 seconds. One with a +1 still 
 refusal stays until the next scan. The guest list sits under the search
 and is filtered by it. **+** in the search box adds a new name, or asks for it on a helper's link.
 
+The first time a phone opens a scanner it practises: the same screens with made-up guests, one thing at a
+time, and never talking to the server. **?** opens it again and **exit** leaves at any point. A change to what
+the scanner shows belongs in `ScannerPractice.tsx` too.
+
 A code counts once however long it is held up, and counts again after 1.5 seconds out of the picture. The
 camera looks ten times a second, keeps the screen awake while it runs, rests after a minute without a
 code or when the page is hidden, and comes back with one tap. A check-in and a refusal sound different.
