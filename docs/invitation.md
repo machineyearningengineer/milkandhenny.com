@@ -135,6 +135,9 @@ again after a design changes). It shows first, and stays for reduced motion, dat
 - The email about a new passkey or address carries **This wasn't me** (`/access/secure`). The link is
   signed, lasts 30 days, and asks for one tap before it removes that passkey or address and signs
   every device out. It needs no sign-in, because whoever added it may be the one holding the account.
+- Adding a first passkey, an authenticator app or changing an email needs a sign-in from the last ten
+  minutes. An older one gets **Quick check it's you** in place: a code to their own email, then on with
+  it. Somebody with a passkey already uses that instead.
 - For 30 minutes the browser that just submitted can redo the signature without opening email.
   Changing a signature updates the invitation and wall. Emails already sent stay unchanged.
   Withdrawal releases the spot and voids any issued ticket. A new RSVP needs fresh approval

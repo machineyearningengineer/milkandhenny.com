@@ -17,6 +17,7 @@ import {
   updateAttendeeNameFn,
 } from "../access.functions";
 import type { AttendeeAccount } from "../types";
+import { QuickCheck } from "./QuickCheck";
 import { SecuritySettingsPanel } from "./SecuritySettingsPanel";
 import { AchievementList } from "@/features/achievements/ui/AchievementCollection";
 import { myAccountQuery } from "../account.queries";
@@ -104,6 +105,7 @@ export function MyAccountPage({
   const [newEmail, setNewEmail] = useState("");
   const [stepUpRequiredFromCommand, setEmailStepUpRequired] = useState(false);
   const emailStepUpRequired = accountView.emailStepUpRequired || stepUpRequiredFromCommand;
+  const [checking, setChecking] = useState(false);
   const [message, setMessage] = useState("");
   const [busy, setBusy] = useState(false);
   const [signingOut, setSigningOut] = useState(false);
@@ -118,6 +120,7 @@ export function MyAccountPage({
     if (shown.current === show) return;
     shown.current = show;
     setMessage("");
+    setChecking(false);
     heading.current?.focus({ preventScroll: true });
   }, [show]);
 
@@ -161,6 +164,13 @@ export function MyAccountPage({
     }
   }
 
+  /** Changing an email needs a recent sign-in, done here so they can carry straight on. */
+  function checkFirst() {
+    setMessage("");
+    setEmailStepUpRequired(true);
+    setChecking(true);
+  }
+
   async function addEmail(event: FormEvent) {
     event.preventDefault();
     setBusy(true);
@@ -169,7 +179,7 @@ export function MyAccountPage({
       const result = await requestAttendeeAccessFn({
         data: { email: newEmail, purpose: "add-email", returnTo: "/my" },
       });
-      if (!result.ok && result.status === 403) setEmailStepUpRequired(true);
+      if (!result.ok && result.status === 403) return checkFirst();
       setMessage(
         result.ok ? "Check the new address and verify it within 15 minutes." : result.error,
       );
@@ -196,10 +206,7 @@ export function MyAccountPage({
   }
 
   async function removeEmail(email: AttendeeAccount["emails"][number]) {
-    if (emailStepUpRequired) {
-      setMessage("Sign in again with an existing email before removing one.");
-      return;
-    }
+    if (emailStepUpRequired) return checkFirst();
     if (
       !(await confirmAction({
         eyebrow: "sign-in security",
@@ -216,10 +223,11 @@ export function MyAccountPage({
     setMessage("");
     try {
       const result = await removeAttendeeEmailFn({ data: { identifierId: email.id } });
-      if (!result.ok) {
-        if (result.status === 403) setEmailStepUpRequired(true);
-        throw new Error(result.error);
+      if (!result.ok && result.status === 403) {
+        setBusy(false);
+        return checkFirst();
       }
+      if (!result.ok) throw new Error(result.error);
       await navigate({ to: "/access", search: { returnTo: "/my" }, replace: true });
       await resetAuthenticatedData(router);
     } catch (error) {
@@ -374,7 +382,17 @@ export function MyAccountPage({
     pitches: <Pitches pitches={account.pitches} />,
     files: <FileTransfers transfers={account.fileTransfers} />,
     staff: <StaffAccess access={account.access} />,
-    you: (
+    you: checking ? (
+      <QuickCheck
+        returnTo="/my?show=you"
+        onCancel={() => setChecking(false)}
+        onDone={() => {
+          setChecking(false);
+          setEmailStepUpRequired(false);
+          setMessage("That's you. Carry on.");
+        }}
+      />
+    ) : (
       <>
         <form onSubmit={saveName} className="mt-6">
           <label htmlFor="account-name" className="block font-mono text-xs">
@@ -420,18 +438,14 @@ export function MyAccountPage({
           ))}
         </ul>
         {emailStepUpRequired ? (
-          <>
-            <p className="mt-5 font-mono text-xs theme-muted">
-              Sign in again to add or remove an email.
-            </p>
-            <Link
-              to="/access"
-              search={{ returnTo: "/my?show=you" }}
-              className="mh-action mh-action--secondary mt-4 w-full"
-            >
-              sign in again
-            </Link>
-          </>
+          <button
+            type="button"
+            disabled={busy}
+            onClick={checkFirst}
+            className="mh-action mh-action--secondary mt-4 w-full"
+          >
+            add another email
+          </button>
         ) : (
           <form onSubmit={addEmail} className="mt-5">
             <label htmlFor="new-email" className="block font-mono text-xs">
