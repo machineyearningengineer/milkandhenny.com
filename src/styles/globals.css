@@ -835,6 +835,119 @@
     padding: 1.125rem 1.25rem;
   }
 
+  .scanner-slot {
+    display: grid;
+    grid-template-rows: 0fr;
+    opacity: 0;
+    transition:
+      grid-template-rows 0.22s ease-out,
+      opacity 0.18s ease-out;
+  }
+
+  .scanner-slot[data-open="true"] {
+    grid-template-rows: 1fr;
+    opacity: 1;
+  }
+
+  .scanner-slot > div {
+    min-height: 0;
+    overflow: hidden;
+  }
+
+  .scanner-result {
+    animation: scanner-arrive 0.2s ease-out;
+    transition: background-color 0.15s;
+  }
+
+  @keyframes scanner-arrive {
+    from {
+      opacity: 0.3;
+      transform: translateY(-0.5rem);
+    }
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    .scanner-slot,
+    .scanner-result,
+    .scanner-search label {
+      animation: none;
+      transition: none;
+    }
+  }
+
+  /* The name of the box sits in it, and moves up out of the way of what is typed, as on /songs. */
+  .scanner-search {
+    position: relative;
+  }
+
+  .scanner-search input {
+    appearance: none;
+    width: 100%;
+    min-height: 3.5rem;
+    border: 1px solid var(--stone-300);
+    border-radius: 1rem;
+    background: transparent;
+    color: var(--foreground);
+    font-family: var(--font-geist-mono);
+    font-size: 1rem;
+    padding: 1.375rem 1rem 0.375rem;
+  }
+
+  .scanner-search input:not(:last-child):has(~ button) {
+    padding-inline-end: 4.5rem;
+  }
+
+  .scanner-search button {
+    position: absolute;
+    inset: 0.375rem 0.375rem 0.375rem auto;
+    min-width: 2.75rem;
+    border-radius: 0.6875rem;
+    padding-inline: 0.75rem;
+    color: var(--foreground);
+    font-family: var(--font-geist-mono);
+    font-size: 0.875rem;
+  }
+
+  .scanner-search input::-webkit-search-cancel-button {
+    appearance: none;
+  }
+
+  .scanner-search input:focus-visible {
+    outline: 2px solid var(--prose-hashtag);
+    outline-offset: 0;
+  }
+
+  .scanner-search label {
+    position: absolute;
+    inset: 0.5rem auto auto 1.0625rem;
+    color: var(--stone-500);
+    font-family: var(--font-geist-mono);
+    font-size: 0.6875rem;
+    line-height: 1rem;
+    pointer-events: none;
+    transform-origin: left top;
+    transition: transform 0.18s ease;
+  }
+
+  .scanner-search input:placeholder-shown:not(:focus) + label {
+    transform: translateY(0.625rem) scale(1.4);
+  }
+
+  /* A block of solid colour, so the answer reads from the corner of an eye in the dark. */
+  .scanner-result--positive,
+  .scanner-result--attention,
+  .scanner-result--danger {
+    --foreground: var(--background);
+    color: var(--foreground);
+    border-color: transparent;
+    background: var(--scanner-result-colour);
+  }
+
+  :is(.scanner-result--positive, .scanner-result--attention, .scanner-result--danger)
+    .scanner-result__label {
+    color: inherit;
+  }
+
   .scanner-result--positive {
     --scanner-result-colour: var(--status-positive);
   }

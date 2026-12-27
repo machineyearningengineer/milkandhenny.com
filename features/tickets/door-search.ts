@@ -54,8 +54,10 @@ function matchRank(ticket: SearchableTicket, rawQuery: string): number | null {
   if (!query) return null;
   const name = normalise(ticket.holderName);
   const reference = ticket.id.toLowerCase();
-  if (reference === query || name === query) return 0;
-  if (reference.startsWith(query) || name.startsWith(query)) return 1;
+  // Codes get read out and typed in groups.
+  const code = query.replaceAll(" ", "");
+  if (reference === code || name === query) return 0;
+  if (reference.startsWith(code) || name.startsWith(query)) return 1;
   if (name.includes(query)) return 2;
 
   const queryWords = query.split(" ");
