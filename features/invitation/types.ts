@@ -191,6 +191,10 @@ export const WALL_WORDS = [
   "My therapist said open up. I said we just met, I'm shy.",
   "This is the scenario of the best case.",
   "“I wanna be more than friends.” Okay, we can be cousins.",
+  "They wan spoil my innocence.",
+  "Where is my husBANK?",
+  "Life is short. Tell your crush how you feel and get rejected early!",
+  "If Frank Ocean can make a comeback, so can you!",
 ];
 export const MAX_WALL_WORDS = 40;
 export const MAX_WALL_LINE = 90;
