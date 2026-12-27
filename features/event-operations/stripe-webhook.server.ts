@@ -87,12 +87,30 @@ export async function handleStripeWebhookEvent(
         metadata?: Record<string, string>;
       };
       if (!charge.payment_intent) break;
-      // Our own refunds name their ticket or exchange and are settled by their
-      // `refund.*` events. This event only applies what those do not explain.
+      // The charge can arrive without refund.* or after a lost API reply.
       const refunds = await readUnattributedRefunds(
         charge.payment_intent,
         charge.amount_refunded ?? 0,
       );
+      for (const refund of refunds.ticketRefunds) {
+        await updateAllocatedTicketRefund(refund.id, refund.status, refund.allocationId);
+      }
+      if (refunds.needsReview) {
+        await emitDomainEvent({
+          kind: "refund.failed",
+          deduplicationKey: `refund:unmatched:${charge.payment_intent}:${charge.amount_refunded}`,
+          actorType: "system",
+          entityRefs: { paymentIntentId: charge.payment_intent },
+          severity: "critical",
+          admin: {
+            title: "Refund needs matching",
+            body: `Check the refunds for ${charge.payment_intent} before changing any tickets.`,
+            deepLink: "/admin?view=operations",
+            category: "refund-failed",
+            createCase: true,
+          },
+        });
+      }
       if (
         refunds.unattributedMinor > 0 &&
         (await voidExchangePaymentRefund(

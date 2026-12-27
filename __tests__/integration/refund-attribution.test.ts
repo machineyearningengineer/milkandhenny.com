@@ -273,6 +273,58 @@ describeWithDatabase("refund attribution (postgres)", () => {
   });
 
   describe("a provider result that disagrees with ours", () => {
+    for (const quantity of [1, 2]) {
+      it(`settles only the last of ${quantity} tickets from the charge after a lost reply`, async () => {
+        const ids = await seedOrder(quantity);
+        const ticketId = ids.at(-1)!;
+        stripeLedger.next("timed-out");
+        expect((await refundTicket({ ticketId, reason: "admin" })).ok).toBe(false);
+        await chargeRefunded(PURCHASE);
+        await chargeRefunded(PURCHASE);
+        expect(await statuses(ids)).toEqual(quantity === 1 ? ["refunded"] : ["valid", "refunded"]);
+        expect(await allocationStates(ticketId)).toEqual(["succeeded"]);
+        expect(await participantStatus(ticketId)).toBe("refunded");
+        expect(stripeLedger.refunds(PURCHASE)).toHaveLength(1);
+      });
+    }
+
+    it("uses the saved refund id and current status even on a repeated charge", async () => {
+      const ids = await seedOrder(2);
+      stripeLedger.next("pending");
+      await refundTicket({ ticketId: ids[1]!, reason: "admin" });
+      const refund = stripeLedger.refunds(PURCHASE)[0]!;
+      refund.metadata = {};
+      refund.status = "succeeded";
+      await chargeRefunded(PURCHASE);
+      expect(await statuses(ids)).toEqual(["valid", "refunded"]);
+      refund.status = "failed";
+      await chargeRefunded(PURCHASE);
+      await refundEvent("refund.updated", PURCHASE, refund, "succeeded");
+      expect(await statuses(ids)).toEqual(["valid", "void"]);
+      expect(await refundCases()).toBe(1);
+    });
+
+    it("leaves an unmatched partial refund for staff even after repeated delivery", async () => {
+      const ids = await seedOrder(2);
+      stripeLedger.next("pending");
+      await refundTicket({ ticketId: ids[1]!, reason: "admin" });
+      const refund = stripeLedger.refunds(PURCHASE)[0]!;
+      refund.amountMinor = 500;
+      refund.status = "succeeded";
+      await chargeRefunded(PURCHASE);
+      await chargeRefunded(PURCHASE);
+      expect(await statuses(ids)).toEqual(["valid", "void"]);
+      expect(await allocationStates(ids[1]!)).toEqual(["pending"]);
+      expect(await refundCases()).toBe(1);
+    });
+
+    it("never assigns a charge total without a refund record to the first ticket", async () => {
+      const ids = await seedOrder(2);
+      await deliver("charge.refunded", { payment_intent: PURCHASE, amount_refunded: 2000 });
+      expect(await statuses(ids)).toEqual(["valid", "valid"]);
+      expect(await refundCases()).toBe(1);
+    });
+
     it("settles the refund when the provider succeeded but the response was lost", async () => {
       const ids = await seedOrder();
       stripeLedger.next("timed-out");

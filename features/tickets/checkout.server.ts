@@ -656,6 +656,8 @@ export async function reopenWonDisputeCheckout(
 }
 
 type UnattributedRefunds = {
+  ticketRefunds: Array<{ id: string; status: string | null; allocationId: string }>;
+  needsReview: boolean;
   amountRefundedMinor: number;
   /** What our own ticket and exchange refunds do not account for. */
   unattributedMinor: number;
@@ -669,9 +671,8 @@ type UnattributedRefunds = {
  * Split what Stripe refunded into refunds we asked for, each of which names
  * its own ticket or exchange, and the remainder that still needs matching.
  *
- * `authoritativeAmountMinor` is a charge total. Only the part Stripe's refund
- * list does not show at all is added, so a total that also counts our own
- * pending or failed refunds cannot be mistaken for somebody else's refund.
+ * A charge total alone cannot identify a ticket. Match each provider record
+ * against allocations for this payment, even when the original reply was lost.
  */
 export async function readUnattributedRefunds(
   paymentIntentId: string,
@@ -679,16 +680,37 @@ export async function readUnattributedRefunds(
 ): Promise<UnattributedRefunds> {
   const [refunds, recorded] = await Promise.all([
     listPaymentRefunds(paymentIntentId),
-    query<{ refund_ref: string }>(
-      `select refund_ref from ticket_refund_allocations
-        where payment_ref = $1 and refund_ref is not null
-       union
-       select refund_ref from ticket_exchange_refunds
+    query<{ refund_ref: string | null; allocation_id: string | null; amount_minor: number }>(
+      `select refund_ref,id as allocation_id,amount_minor from ticket_refund_allocations
+        where payment_ref = $1
+       union all
+       select refund_ref,null,amount_minor from ticket_exchange_refunds
         where payment_ref = $1 and refund_ref is not null`,
       [paymentIntentId],
     ),
   ]);
   const ours = new Set(recorded.map((row) => row.refund_ref));
+  const ticketRefunds: UnattributedRefunds["ticketRefunds"] = [];
+  let needsReview = false;
+  for (const refund of refunds) {
+    const allocation =
+      recorded.find((row) => row.refund_ref === refund.id) ??
+      recorded.find((row) => !row.refund_ref && row.allocation_id === refund.metadata.allocationId);
+    if (allocation?.allocation_id && allocation.amount_minor === refund.amountMinor) {
+      ticketRefunds.push({
+        id: refund.id,
+        status: refund.status,
+        allocationId: allocation.allocation_id,
+      });
+    } else if (
+      allocation?.allocation_id ||
+      refund.metadata.allocationId ||
+      refund.metadata.refundPurpose === "ticket_refund"
+    ) {
+      ours.add(refund.id);
+      needsReview = true;
+    }
+  }
   const succeeded = refunds.filter((refund) => refund.status === "succeeded");
   const isOrderRefund = (refund: (typeof refunds)[number]) =>
     refund.metadata.refundPurpose === "order_refund" && Boolean(refund.metadata.orderId);
@@ -703,7 +725,9 @@ export async function readUnattributedRefunds(
   const total = (list: typeof refunds) => list.reduce((sum, refund) => sum + refund.amountMinor, 0);
   return {
     amountRefundedMinor: Math.max(authoritativeAmountMinor, total(succeeded)),
-    unattributedMinor: total(unattributed) + Math.max(0, authoritativeAmountMinor - total(refunds)),
+    ticketRefunds,
+    needsReview: needsReview || authoritativeAmountMinor > total(refunds),
+    unattributedMinor: total(unattributed),
     refundRef: unattributed.at(-1)?.id ?? null,
     orderRefund: orderRefund
       ? { orderId: orderRefund.metadata.orderId!, refundId: orderRefund.id }
