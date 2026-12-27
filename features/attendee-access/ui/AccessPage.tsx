@@ -1,12 +1,13 @@
 import { SONG_RETURN } from "@/features/attendee-access/types";
 import { firstName, managedEvent } from "@/features/invitation/types";
 import { Disclosure, DisclosureSummary } from "@/components/Disclosure";
-import { type FormEvent, type RefObject, useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { Link, useNavigate, useRouter } from "@tanstack/react-router";
 import { EmailAddressNotice } from "@/components/EmailAddressNotice";
 import { useBrowserProfileForm } from "@/lib/client/browser-profile";
 import { resetAuthenticatedData } from "@/lib/client/reset-authenticated-data";
 import { requestAttendeeAccessFn, verifyAttendeeAccessFn } from "../access.functions";
+import { EmailCodeForm } from "./EmailCodeForm";
 import { PasskeyOffer } from "./PasskeyOffer";
 import { PasskeySignIn } from "./PasskeySignIn";
 import {
@@ -109,7 +110,7 @@ export function AccessPage({ returnTo, initialMessage = "" }: AccessPageProps) {
   const words = sentTo
     ? `I sent a code to ${sentTo}. It works for 15 minutes.`
     : requestingSong
-      ? "Sign in to finish your request. Only the organiser can see who asked."
+      ? "Sign in and your song goes up."
       : welcoming
         ? ""
         : managing
@@ -189,12 +190,12 @@ export function AccessPage({ returnTo, initialMessage = "" }: AccessPageProps) {
         I already have a code
       </DisclosureSummary>
       <EmailCodeForm
-        email={email}
+        ready={!!email.trim()}
         code={code}
         busy={busy}
         inputRef={codeInputRef}
         onCodeChange={setCode}
-        onSubmit={verify}
+        onSubmit={(entered) => verify({ email, code: entered })}
       />
     </Disclosure>
   );
@@ -223,13 +224,12 @@ export function AccessPage({ returnTo, initialMessage = "" }: AccessPageProps) {
         {sentTo ? (
           <>
             <EmailCodeForm
-              email={sentTo}
               code={code}
               busy={busy}
               inputRef={codeInputRef}
               autoFocus
               onCodeChange={setCode}
-              onSubmit={verify}
+              onSubmit={(entered) => verify({ email: sentTo, code: entered })}
             />
             <div className="mt-5 flex flex-wrap gap-x-5">
               <button
@@ -278,69 +278,5 @@ export function AccessPage({ returnTo, initialMessage = "" }: AccessPageProps) {
         ) : null}
       </div>
     </main>
-  );
-}
-
-function EmailCodeForm({
-  email,
-  code,
-  busy,
-  inputRef,
-  autoFocus = false,
-  onCodeChange,
-  onSubmit,
-}: {
-  email: string;
-  code: string;
-  busy: boolean;
-  inputRef: RefObject<HTMLInputElement | null>;
-  autoFocus?: boolean;
-  onCodeChange: (code: string) => void;
-  onSubmit: (payload: Record<string, string>) => Promise<void>;
-}) {
-  return (
-    <form
-      className="pt-5"
-      onSubmit={(event: FormEvent) => {
-        event.preventDefault();
-        void onSubmit({ email, code });
-      }}
-    >
-      <label htmlFor="access-code" className="block font-mono text-xs">
-        Code from the email
-      </label>
-      <input
-        ref={inputRef}
-        id="access-code"
-        name="code"
-        inputMode="text"
-        autoCapitalize="characters"
-        autoComplete="one-time-code"
-        spellCheck={false}
-        required
-        minLength={8}
-        autoFocus={autoFocus}
-        value={code}
-        onChange={(event) => {
-          const next = event.target.value
-            .toUpperCase()
-            .replace(/[^A-Z0-9]/g, "")
-            .slice(0, 8);
-          onCodeChange(next);
-          // The last character is the whole of what they came to do.
-          if (next.length === 8 && next !== code && email.trim() && !busy)
-            void onSubmit({ email, code: next });
-        }}
-        className="mt-2 min-h-12 w-full border-b theme-border-strong bg-transparent px-1 font-mono text-lg tracking-widest outline-none focus:border-foreground"
-      />
-      <button
-        type="submit"
-        disabled={busy || code.length !== 8 || !email.trim()}
-        aria-busy={busy}
-        className="mh-action mh-action--primary mt-5 w-full disabled:opacity-45"
-      >
-        {busy ? "Signing in…" : "Sign in"}
-      </button>
-    </form>
   );
 }

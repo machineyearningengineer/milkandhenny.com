@@ -98,7 +98,6 @@ function ScanRoute() {
       token={data.token}
       eventSlug={data.eventSlug}
       eventTitle={data.eventTitle}
-      label={data.label}
       checkpoint={data.checkpoint}
       initialSummary={data.summary}
       initialTickets={data.tickets}

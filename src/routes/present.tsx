@@ -2,14 +2,23 @@ import { useState } from "react";
 import { createFileRoute } from "@tanstack/react-router";
 
 import { getPresentPageFn } from "@/features/event-operations/present.functions";
-import { MANAGE_PATH } from "@/features/invitation/types";
+import {
+  type InvitationDesign,
+  isInvitationDesign,
+  MANAGE_PATH,
+} from "@/features/invitation/types";
 import { SITE_BRAND } from "@/lib/shared/config";
 import { buildSeoHead } from "@/lib/shared/seo";
 
 export const Route = createFileRoute("/present")({
-  validateSearch: (search: Record<string, unknown>): { thanks?: boolean } =>
-    search.thanks ? { thanks: true } : {},
-  loader: () => getPresentPageFn(),
+  validateSearch: (
+    search: Record<string, unknown>,
+  ): { thanks?: boolean; design?: InvitationDesign } => ({
+    ...(search.thanks ? { thanks: true } : {}),
+    ...(isInvitationDesign(search.design) ? { design: search.design } : {}),
+  }),
+  loaderDeps: ({ search }) => ({ design: search.design }),
+  loader: ({ deps }) => getPresentPageFn({ data: deps }),
   head: () =>
     buildSeoHead({
       title: `Get me a present — ${SITE_BRAND}`,
@@ -24,8 +33,8 @@ const AMOUNT =
   "min-h-14 rounded bg-foreground px-4 font-mono text-lg font-bold text-background hover:opacity-90 disabled:opacity-50";
 
 function PresentPage() {
-  const { open } = Route.useLoaderData();
-  const { thanks } = Route.useSearch();
+  const { open, look } = Route.useLoaderData();
+  const { thanks, design } = Route.useSearch();
   const [choosing, setChoosing] = useState(false);
   const [amount, setAmount] = useState("10");
   const [message, setMessage] = useState("");
@@ -42,7 +51,7 @@ function PresentPage() {
       const response = await fetch("/api/invitation/present", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ amountMinor: Math.round(pounds * 100) }),
+        body: JSON.stringify({ amountMinor: Math.round(pounds * 100), design }),
       });
       const data = (await response.json().catch(() => ({}))) as { url?: string; error?: string };
       if (!response.ok || !data.url) throw new Error(data.error);
@@ -57,6 +66,10 @@ function PresentPage() {
 
   return (
     <div className="flex min-h-dvh flex-col bg-background text-foreground">
+      {/* Their page and this one share the invitation's colours, so opening it doesn't flash. */}
+      {look ? (
+        <style>{`:root:root{--background:${look.page};--foreground:${look.text};--stone-400:${look.quiet}}`}</style>
+      ) : null}
       <main id="main" className="mx-auto flex w-full max-w-md flex-1 flex-col px-6 py-12">
         {/* Only guests are sent here, from their own page or their email. That page isn't part of the app. */}
         <a

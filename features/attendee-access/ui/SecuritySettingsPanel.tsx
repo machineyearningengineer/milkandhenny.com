@@ -1,5 +1,5 @@
 import { type FormEvent, useEffect, useState } from "react";
-import { Link, useNavigate, useRouter } from "@tanstack/react-router";
+import { useNavigate, useRouter } from "@tanstack/react-router";
 import { useQueryClient } from "@tanstack/react-query";
 
 import { useActionDialog } from "@/hooks/useActionDialog";
@@ -17,6 +17,7 @@ import {
   finishTotpEnrollmentFn,
   regenerateRecoveryCodesFn,
 } from "../totp.functions";
+import { QuickCheck } from "./QuickCheck";
 import { deviceName, passkeyProblem, registerPasskey, testPasskey } from "./passkey-device";
 
 type Passkey = {
@@ -69,13 +70,13 @@ export function SecuritySettingsPanel({
   const [recoveryCodes, setRecoveryCodes] = useState<string[]>([]);
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState("");
-  // The server wants a recent sign-in first. Saying so is no use without the way to do it.
-  const [stale, setStale] = useState(false);
+  // The server wants a recent sign-in before this. They do it here and carry on.
+  const [checking, setChecking] = useState(false);
   const [tested, setTested] = useState<{ id: string; words: string } | null>(null);
   // What was said about one step means nothing on the next.
   useEffect(() => {
     setMessage("");
-    setStale(false);
+    setChecking(false);
     setTested(null);
   }, [step]);
 
@@ -104,7 +105,7 @@ export function SecuritySettingsPanel({
     try {
       const begun = await beginPasskeyRegistrationFn();
       if (!begun.ok) {
-        setStale(begun.code === "FRESH_SIGN_IN_REQUIRED");
+        if (begun.code === "FRESH_SIGN_IN_REQUIRED") return setChecking(true);
         throw new Error(begun.error);
       }
       const passkey = await registerPasskey(begun.value, deviceName(navigator.userAgent));
@@ -197,10 +198,8 @@ export function SecuritySettingsPanel({
     try {
       const result = await beginTotpEnrollmentFn();
       if (result.ok) setEnrollment(result.value);
-      else {
-        setStale(result.code === "FRESH_SIGN_IN_REQUIRED");
-        setMessage(result.error);
-      }
+      else if (result.code === "FRESH_SIGN_IN_REQUIRED") setChecking(true);
+      else setMessage(result.error);
     } catch {
       setMessage("Authenticator setup could not start. Check your connection and try again.");
     } finally {
@@ -319,6 +318,20 @@ export function SecuritySettingsPanel({
     );
   }
 
+  if (checking)
+    return (
+      <QuickCheck
+        returnTo={`/my?show=${step}`}
+        onCancel={() => setChecking(false)}
+        onDone={() => {
+          setChecking(false);
+          // A phone only asks for a face straight after a tap, so a passkey waits for one more.
+          if (step === "authenticator") void beginTotp();
+          else setMessage("That's you. Now tap to set this one up.");
+        }}
+      />
+    );
+
   return (
     <div key={step} className="account-step mt-6">
       {recoveryCodes.length ? (
@@ -377,16 +390,14 @@ export function SecuritySettingsPanel({
               </button>
             </li>
           </ul>
-          {stale ? null : (
-            <button
-              type="button"
-              disabled={busy}
-              onClick={() => void addPasskey()}
-              className="mh-action mh-action--primary mt-6 w-full"
-            >
-              set up this device
-            </button>
-          )}
+          <button
+            type="button"
+            disabled={busy}
+            onClick={() => void addPasskey()}
+            className="mh-action mh-action--primary mt-6 w-full"
+          >
+            set up this device
+          </button>
         </>
       ) : step === "passkey" && chosen ? (
         <PasskeyForm
@@ -484,7 +495,7 @@ export function SecuritySettingsPanel({
                 </button>
               </div>
             </form>
-          ) : stale ? null : (
+          ) : (
             <button
               type="button"
               disabled={busy}
@@ -500,15 +511,6 @@ export function SecuritySettingsPanel({
         <p role="status" aria-live="polite" className="mt-5 font-mono text-xs">
           {message}
         </p>
-      ) : null}
-      {stale ? (
-        <Link
-          to="/access"
-          search={{ returnTo: `/my?show=${step}` }}
-          className="mh-action mh-action--primary mt-5 w-full"
-        >
-          sign in again
-        </Link>
       ) : null}
       {dialog}
     </div>

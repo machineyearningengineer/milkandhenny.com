@@ -26,10 +26,11 @@ That gives us three clear levels:
 
 A way back is written `← place` at the top left, naming where it goes. Inside a
 step it takes the logo's place, so there is one thing up there to press. The two
-hanging cords, light and account, belong to the pages people browse. Tickets have
-neither, account and sign-in keep only the light, and games have their own menu.
+hanging cords, light and account, belong to the pages people browse. Pulling the
+account cord opens the account and it stays down; pulling it again puts them back
+where they were. Tickets and the door scanner have neither, and games have their own menu.
 
-One page fades into the next in 160ms, inside the app (`src/router.tsx`) and between whole documents alike. Games,
+One page fades into the next in 140ms, inside the app (`src/router.tsx`) and between whole documents alike. Games,
 admin, scanning and anyone with reduced motion get a plain cut.
 
 The brand link remains a quiet way home. It is not combined with a second

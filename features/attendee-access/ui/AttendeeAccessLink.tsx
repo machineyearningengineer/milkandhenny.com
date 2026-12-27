@@ -1,12 +1,25 @@
 import { Link, useNavigate, useRouterState } from "@tanstack/react-router";
 import { useEffect, useRef, useState } from "react";
 
-/** Nowhere near it already, playing something, or holding up a ticket: nobody there is looking for their account. */
-const HIDDEN = /^\/(admin|my|access|ticket|present)(\/|$)|^\/things\//;
+/** Playing something, working the door, or holding up a ticket: nobody there is looking for their account. */
+const HIDDEN = /^\/(admin|ticket|present|scan)(\/|$)|^\/things\//;
+const ACCOUNT = /^\/(my|access)(\/|$)/;
 
-/** The second cord: a way into their account from the pages people browse. The logo is the way back out. */
+/** A page they opened the account from as a whole document, such as their invitation, which the router never saw. */
+function cameFrom(): string | null {
+  const from = URL.canParse(document.referrer) ? new URL(document.referrer) : null;
+  return from?.origin === window.location.origin && !ACCOUNT.test(from.pathname) ? from.href : null;
+}
+
+/** The second cord. One pull opens their account and it stays down. The next puts them back where they were. */
 export function AttendeeAccessLink() {
   const pathname = useRouterState({ select: (state) => state.location.pathname });
+  const href = useRouterState({ select: (state) => state.location.href });
+  const open = ACCOUNT.test(pathname);
+  const before = useRef<string | null>(null);
+  useEffect(() => {
+    if (!open) before.current = href;
+  }, [open, href]);
   const navigate = useNavigate();
   const [pulled, setPulled] = useState(false);
   const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -19,12 +32,13 @@ export function AttendeeAccessLink() {
   }, [pathname]);
   if (HIDDEN.test(pathname)) return null;
   const photo = pathname.split("/").filter(Boolean).length === 3 && pathname.startsWith("/pics/");
-  const cord = (pathname === "/" ? 40 : 44) + 20;
+  const cord = (pathname === "/" ? 40 : 44) + (open ? 40 : 20);
   return (
     <Link
-      to="/my"
-      aria-label="account"
-      title="Account"
+      to={open ? "/" : "/my"}
+      aria-label={open ? "back to where you were" : "account"}
+      title={open ? "Back to where you were" : "Account"}
+      data-open={open || undefined}
       data-pulled={pulled || undefined}
       className={`lamp-toggle account-pull ${photo ? "account-pull--photo" : ""}`}
       onClick={(event) => {
@@ -38,8 +52,12 @@ export function AttendeeAccessLink() {
           () => {
             timer.current = null;
             setPulled(false);
+            const document = open && !before.current ? cameFrom() : null;
+            if (document) return window.location.assign(document);
             void navigate({
-              to: "/my",
+              to: open ? "/" : "/my",
+              // With everything after the path, so a filter or an open photo is still there.
+              href: open ? (before.current ?? undefined) : undefined,
               viewTransition: reduced ? false : { types: ["account-pull"] },
             });
           },

@@ -1,37 +1,34 @@
-import type { ReactNode } from "react";
+"use client";
 
+import { useState, type ReactNode } from "react";
+
+/** The one heading is the thing being scanned for. Everything else on the page says what it does itself. */
 export function ScannerHeader({
-  mode,
   title,
   eventTitle,
-  helperLabel,
   status,
   action,
 }: {
-  mode: "entry" | "checkpoint";
   title: string;
-  eventTitle: string;
-  helperLabel?: string;
+  /** Only where the heading is not already the event. */
+  eventTitle?: string;
   status: ReactNode;
   action?: ReactNode;
 }) {
   return (
-    <header className="border-b theme-border pb-5">
-      <div className="flex items-center justify-between gap-4">
-        <p className="font-mono text-micro uppercase tracking-[0.16em] theme-muted">
-          {mode === "entry" ? "door · entry" : "checkpoint"}
-        </p>
-        {action}
-      </div>
-      <div className="mt-4 flex items-end justify-between gap-4">
+    <header>
+      <p className="truncate font-mono text-xs font-bold tracking-tighter text-foreground">
+        milk &amp; henny
+        {eventTitle ? <span className="font-normal theme-muted"> · {eventTitle}</span> : null}
+      </p>
+      <div className="mt-4 flex items-center justify-between gap-4">
         <div className="min-w-0">
-          <h1 className="truncate font-serif text-3xl leading-none text-foreground">{title}</h1>
-          <p className="mt-2 truncate font-mono text-micro theme-muted">
-            {eventTitle}
-            {helperLabel ? ` · ${helperLabel}` : ""}
-          </p>
+          <h1 className="truncate pb-1 font-serif text-3xl leading-none text-foreground">
+            {title}
+          </h1>
+          <p className="mt-1 font-mono text-xs theme-muted">{status}</p>
         </div>
-        <div className="shrink-0 text-right font-mono text-xs text-foreground">{status}</div>
+        {action}
       </div>
     </header>
   );
@@ -41,45 +38,51 @@ export function ScannerSearch({
   id,
   value,
   onChange,
-  onCameraToggle,
-  cameraOpen,
-  children,
+  label = "Guest name or ticket code",
+  action,
 }: {
   id: string;
   value: string;
   onChange: (value: string) => void;
-  onCameraToggle: () => void;
-  cameraOpen: boolean;
-  children?: ReactNode;
+  label?: string;
+  /** Sits inside the box, at its end. */
+  action?: ReactNode;
 }) {
   return (
-    <div>
-      <label htmlFor={id} className="font-mono text-micro uppercase tracking-[0.12em] theme-muted">
-        find a guest
-      </label>
-      <div className="relative mt-2">
-        <input
-          id={id}
-          type="search"
-          value={value}
-          onChange={(event) => onChange(event.target.value)}
-          autoComplete="off"
-          spellCheck={false}
-          enterKeyHint="search"
-          placeholder="name or ticket reference"
-          className="min-h-16 w-full appearance-none rounded-2xl border theme-border-strong bg-transparent py-3 pl-4 pr-28 font-mono text-base text-foreground shadow-sm [&::-webkit-search-cancel-button]:appearance-none focus:outline-none focus-visible:ring-2 focus-visible:ring-[var(--prose-hashtag)]"
-        />
-        <button
-          type="button"
-          onClick={onCameraToggle}
-          aria-expanded={cameraOpen}
-          aria-controls={`${id}-camera`}
-          className="absolute inset-y-2 right-2 min-w-24 rounded-xl bg-foreground px-3 font-mono text-xs font-medium text-background transition-opacity hover:opacity-80 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--prose-hashtag)]"
-        >
-          {cameraOpen ? "close QR" : "scan QR"}
-        </button>
-      </div>
-      {children}
+    <div className="scanner-search">
+      <input
+        id={id}
+        type="search"
+        value={value}
+        onChange={(event) => onChange(event.target.value)}
+        autoComplete="off"
+        spellCheck={false}
+        enterKeyHint="search"
+        placeholder=" "
+      />
+      <label htmlFor={id}>{label}</label>
+      {action}
+    </div>
+  );
+}
+
+/** Opens and closes around a result, so the search below it slides instead of jumping. */
+export function ScannerSlot({ children }: { children: ReactNode }) {
+  const open = Boolean(children);
+  // The last answer stays drawn while the space it was in closes.
+  const [kept, setKept] = useState(children);
+  if (open && kept !== children) setKept(children);
+  return (
+    <div
+      className="scanner-slot"
+      data-open={open}
+      inert={!open}
+      aria-live="assertive"
+      onTransitionEnd={(event) => {
+        if (!open && event.target === event.currentTarget) setKept(null);
+      }}
+    >
+      <div>{open ? children : kept}</div>
     </div>
   );
 }
@@ -89,27 +92,33 @@ export function ScannerResult({
   label,
   title,
   detail,
+  action,
   children,
 }: {
-  tone: "positive" | "attention" | "danger";
+  tone: "positive" | "attention" | "danger" | "waiting";
   label: string;
   title: string;
-  detail: string;
+  detail?: string;
+  /** Beside the label, away from anything pressed to move on. */
+  action?: ReactNode;
   children?: ReactNode;
 }) {
   return (
-    <section
-      aria-live={tone === "danger" ? "assertive" : "polite"}
-      className={`scanner-result scanner-result--${tone}`}
-    >
-      <p className="scanner-result__label">{label}</p>
+    // Keyed so the next person visibly arrives, while one person going from waiting to in only changes colour.
+    <section key={title} className={`scanner-result scanner-result--${tone}`}>
+      <div className="flex items-center justify-between gap-4">
+        <p className="scanner-result__label">{label}</p>
+        {action}
+      </div>
       <p className="mt-2 font-serif text-3xl font-bold leading-none text-foreground">{title}</p>
-      <p className="mt-2 font-mono text-xs leading-relaxed text-foreground">{detail}</p>
+      {detail ? (
+        <p className="mt-2 font-mono text-xs leading-relaxed text-foreground">{detail}</p>
+      ) : null}
       {children}
     </section>
   );
 }
 
 export function ScannerMatches({ children }: { children: ReactNode }) {
-  return <ul className="mt-2 overflow-hidden rounded-2xl border theme-border">{children}</ul>;
+  return <ul className="mt-3 overflow-hidden rounded-2xl border theme-border">{children}</ul>;
 }

@@ -121,6 +121,21 @@ The scanner is QR-first with manual search or entry as a recovery path. Offline 
 signed, privacy-bounded manifest and queue, but the server redemption transaction remains the only
 authoritative way to detect a duplicate across devices.
 
+One scan lets in one person. The guest's name comes from the list already on the phone, so it shows before
+the server answers; if the server takes over 3.5 seconds, the phone decides from that list and sends the
+check-in later. Under the name is everyone who came with them, joined through the invitation's +1s, with
+**let in too** for a +1 whose own phone is dead. Tickets bought in one order still ask who has arrived.
+Several +1s also get **let them all in**. A +1's own ticket shows them, with
+whoever invited them first underneath. The card stays on the first guest while their +1s come in. Tapping a
+name in the search does exactly what scanning them does. **undo**, in the corner of the card, takes a check-in back for ten minutes.
+A check-in with nobody left outside clears after 8 seconds. One with a +1 still to come, a repeat or a
+refusal stays until the next scan. The guest list sits under the search
+and is filtered by it. **+** in the search box adds a new name, or asks for it on a helper's link.
+
+A code counts once however long it is held up, and counts again after 1.5 seconds out of the picture. The
+camera looks ten times a second, keeps the screen awake while it runs, rests after a minute without a
+code or when the page is hidden, and comes back with one tap. A check-in and a refusal sound different.
+
 Software tests cannot prove camera focus, battery life, venue Wi-Fi behavior, printer output, or a
 human escalation runbook. Re-run the software and physical checks in
 [event-night-readiness.md](./archive/event-night-readiness.md) for each material event; its recorded evidence
