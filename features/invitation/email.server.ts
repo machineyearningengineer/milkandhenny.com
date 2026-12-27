@@ -133,7 +133,9 @@ export async function renderInvitationTicketEmail(input: {
   const again = buildAppUrl(origin, INVITATION_PATH, { search: { ticket: input.ticketId } });
   const bring = `${again}&bring=1`;
   const clip = `${again}&clip=1`;
-  const present = isPaymentsConfigured() ? buildAppUrl(origin, PRESENT_PATH) : null;
+  const present = isPaymentsConfigured()
+    ? buildAppUrl(origin, PRESENT_PATH, { search: { design } })
+    : null;
   const whatsapp = whatsappGroupUrl();
   const signature = await signatureRow(l, reply, name);
   const link = (label: string, url: string) =>
@@ -449,7 +451,7 @@ export function renderGuestEmail(input: {
     "{{links.ticket}}": input.ticketUrl,
     "{{links.manage}}": buildAppUrl(origin, MANAGE_PATH),
     "{{links.songs}}": buildAppUrl(origin, "/songs"),
-    "{{links.present}}": buildAppUrl(origin, PRESENT_PATH),
+    "{{links.present}}": buildAppUrl(origin, PRESENT_PATH, { search: { design } }),
     "{{event.when}}": invitationDateLine(event),
     "{{event.place}}": [
       event.venueName ? `**${event.venueName}**` : "",

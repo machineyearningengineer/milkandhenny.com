@@ -8,7 +8,7 @@ async function handlePOST(request: Request) {
   const limited = await tooMany(request, "present", 20);
   if (limited) return limited;
   const body = await readRecord(request);
-  const result = await startPresent(body?.amountMinor, getBaseUrlForRequest(request));
+  const result = await startPresent(body?.amountMinor, getBaseUrlForRequest(request), body?.design);
   return result.ok
     ? Response.json({ url: result.url }, { headers: { "Cache-Control": "private, no-store" } })
     : failed(result.status, result.error);

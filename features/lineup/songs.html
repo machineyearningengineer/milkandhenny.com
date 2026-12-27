@@ -20,6 +20,16 @@
       font-family: Mono;
       src: url(/fonts/geist-mono-latin-v6.woff2);
     }
+    @media (prefers-reduced-motion: no-preference) {
+      @view-transition {
+        navigation: auto;
+      }
+      ::view-transition-group(root),
+      ::view-transition-old(root),
+      ::view-transition-new(root) {
+        animation-duration: 0.14s;
+      }
+    }
     * {
       box-sizing: border-box;
     }
@@ -1026,7 +1036,9 @@
             </div>
           </div>
           <p role="status" id="status">
-            <span id="hint">{{prompt}}Only the organiser sees who asked.</span>
+            <span id="hint"
+              >{{prompt}}I'm open to anything. If it's already here, tap it to vote.</span
+            >
           </p>
         </form>
       </section>

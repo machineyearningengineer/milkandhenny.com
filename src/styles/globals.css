@@ -4945,7 +4945,8 @@ html:not(.makes-passes) .wallet-tip {
   display: none;
 }
 @media (prefers-reduced-motion: no-preference) {
-  .account-step {
+  /* The page fades in as a whole. Only a step opened from inside it slides. */
+  main:not([data-arriving]) .account-step {
     animation: account-step 0.24s cubic-bezier(0.2, 0.8, 0.2, 1);
   }
 }
@@ -4960,6 +4961,16 @@ html:not(.makes-passes) .wallet-tip {
   @view-transition {
     navigation: auto;
   }
+  /* Quick, because two pages of words on top of each other read as a flicker. */
+  ::view-transition-group(root),
+  ::view-transition-old(root),
+  ::view-transition-new(root) {
+    animation-duration: 140ms;
+  }
+}
+/* Whatever shows between two pages is the colour of the one arriving, never black. */
+::view-transition {
+  background: var(--background);
 }
 html:active-view-transition-type(page)::view-transition-group(root),
 html:active-view-transition-type(page)::view-transition-old(root),

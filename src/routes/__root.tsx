@@ -51,6 +51,14 @@ export const Route = createRootRouteWithContext<{ queryClient: QueryClient }>()(
         ...seo.meta,
       ],
       links: [
+        // Found only once the stylesheet has loaded, they arrive after the words and shove them about.
+        ...["geist-latin-v5", "geist-mono-latin-v6", "lora-latin-v37"].map((font) => ({
+          rel: "preload",
+          href: `/fonts/${font}.woff2`,
+          as: "font",
+          type: "font/woff2",
+          crossOrigin: "anonymous" as const,
+        })),
         { rel: "icon", href: "/favicon.ico", type: "image/x-icon" },
         { rel: "icon", href: "/icon.svg", type: "image/svg+xml" },
         { rel: "apple-touch-icon", href: "/apple-icon.png" },

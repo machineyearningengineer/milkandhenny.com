@@ -2,8 +2,16 @@ import { useEffect, useState, useCallback, useRef } from "react";
 import { useLocation } from "@tanstack/react-router";
 import { getStored, setStored } from "@/lib/client/storage";
 
-/** Routes where the lamp should be fully hidden (own dark styling, or a ticket held up at a door) */
-const HIDDEN_ROUTES = ["/party", "/icebreaker", "/best-dressed", "/t", "/scan", "/ticket"] as const;
+/** Routes where the lamp should be fully hidden (own dark styling, an invitation's colours, or a ticket held up at a door) */
+const HIDDEN_ROUTES = [
+  "/party",
+  "/icebreaker",
+  "/best-dressed",
+  "/t",
+  "/scan",
+  "/ticket",
+  "/present",
+] as const;
 
 /** Check if we're on a single photo page: /pics/{album}/{photo} */
 function isSinglePhotoPage(path: string): boolean {

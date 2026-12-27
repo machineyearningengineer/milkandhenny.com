@@ -116,6 +116,9 @@ export function MyAccountPage({
   // One that has since been removed lands on the list of them.
   const show = asked === "passkey" && !passkey ? "signing-in" : asked;
   const shown = useRef(show);
+  const [firstShown] = useState(show);
+  const [arriving, setArriving] = useState(true);
+  if (arriving && show !== firstShown) setArriving(false);
   useEffect(() => {
     if (shown.current === show) return;
     shown.current = show;
@@ -475,7 +478,11 @@ export function MyAccountPage({
   };
 
   return (
-    <main id="main" className="mx-auto min-h-screen w-full max-w-md px-6 pb-14 pt-6">
+    <main
+      id="main"
+      data-arriving={arriving || undefined}
+      className="mx-auto min-h-screen w-full max-w-md px-6 pb-14 pt-6"
+    >
       {/* The way back takes the logo's place, so there is only ever one thing up here to press. */}
       {show ? (
         <button
