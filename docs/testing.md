@@ -28,7 +28,7 @@ evidence. Do not repeatedly run the full suite while iterating.
   imports with `vitest --changed`. A change to the lockfile, the migrations or the test helpers runs
   them all. `main` runs them all after each merge, without holding up the deploy, so look there if a
   test reads a file rather than importing it.
-- `browser` runs the Chromium journeys in two parts, each with its own database.
+- `browser` runs the Chromium journeys in three parts, each with its own database.
 
 `verify` is the required check: it passes only when all three do. Browser failures keep screenshots
 and traces for seven days. Changed Hot & Cold assets also run the judging-version guard.

@@ -66,8 +66,8 @@ export type AttendeeTicketOperation = {
 
 export type AttendeeTicketIdentity = {
   account: { name: string | null } | null;
-  personallyClaimed: boolean;
-  anotherClaimedTicketName?: string;
+  /** Theirs; bought with their email and nobody's yet; on someone else's account; or nobody's. */
+  standing: "yours" | "bought" | "taken" | "open";
 };
 
 export function safeReturnTo(value: unknown): string {

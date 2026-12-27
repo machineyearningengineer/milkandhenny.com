@@ -1,7 +1,7 @@
 import { createFileRoute } from "@tanstack/react-router";
 import { Effect } from "effect";
 
-import { openedTicketForReference } from "@/features/attendee-access/session.server";
+import { ticketAccessForReference } from "@/features/attendee-access/session.server";
 import { EventsRealtimeService } from "@/features/events/events-resources.server";
 import { runEventsEffect } from "@/features/events/events-runtime.server";
 import { apiErrorFromRequest } from "@/lib/platform/api-error";
@@ -10,7 +10,7 @@ const KEEPALIVE_MS = 25_000;
 
 async function handleGET(request: Request, reference: string) {
   try {
-    const access = await openedTicketForReference(reference);
+    const access = await ticketAccessForReference(reference);
     if (!access) return Response.json({ error: "Open this ticket first" }, { status: 404 });
     const encoder = new TextEncoder();
     let unsubscribe: (() => void) | null = null;

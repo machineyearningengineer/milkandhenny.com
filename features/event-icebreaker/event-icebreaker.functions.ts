@@ -2,10 +2,10 @@ import { createServerFn } from "@tanstack/react-start";
 import { getRequest } from "@tanstack/react-start/server";
 import { Effect } from "effect";
 
+import { accountTicketForEvent } from "@/features/attendee-access/access.server";
 import {
-  activeParticipantForEvent,
-  openedTicketForReference,
-  openedTicketsForEvent,
+  getAttendeeSession,
+  ticketAccessForReference,
 } from "@/features/attendee-access/session.server";
 import { getTicket } from "@/features/tickets/store.server";
 import { ticketPublicId } from "@/features/tickets/types";
@@ -22,16 +22,11 @@ function text(value: unknown, label: string, max = 160): string {
 
 async function resolveAccess(eventSlug: string, ticketReference?: string) {
   if (ticketReference) {
-    const access = await openedTicketForReference(ticketReference);
-    if (access?.eventSlug === eventSlug) return access;
-    return null;
+    const access = await ticketAccessForReference(ticketReference);
+    return access?.eventSlug === eventSlug ? access : null;
   }
-  const activeParticipantId = await activeParticipantForEvent(eventSlug);
-  const opened = await openedTicketsForEvent(eventSlug);
-  if (activeParticipantId) {
-    return opened.find((entry) => entry.participantId === activeParticipantId) ?? null;
-  }
-  return opened.length === 1 ? opened[0] : null;
+  const personId = (await getAttendeeSession())?.personId;
+  return personId ? accountTicketForEvent(personId, eventSlug) : null;
 }
 
 export const getEventIcebreakerFn = createServerFn({ method: "GET" })
@@ -49,7 +44,11 @@ export const getEventIcebreakerFn = createServerFn({ method: "GET" })
     const request = getRequest();
     const access = await resolveAccess(data.eventSlug, data.ticketReference);
     if (!access) {
-      return { ok: false as const, status: 404, error: "Open your event ticket on this device" };
+      return {
+        ok: false as const,
+        status: 404,
+        error: "Open this from your ticket, or sign in first",
+      };
     }
     const [result, ticket] = await Promise.all([
       runEventsEffect(
@@ -93,7 +92,11 @@ export const addEventIcebreakerEncounterFn = createServerFn({ method: "POST" })
     const request = getRequest();
     const access = await resolveAccess(data.eventSlug, data.ticketReference);
     if (!access) {
-      return { ok: false as const, status: 404, error: "Open your event ticket on this device" };
+      return {
+        ok: false as const,
+        status: 404,
+        error: "Open this from your ticket, or sign in first",
+      };
     }
     return runEventsEffect(
       Effect.gen(function* () {

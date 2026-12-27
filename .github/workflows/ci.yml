@@ -69,7 +69,7 @@ jobs:
     # Journeys share one database, so they run one at a time. Each part has its own.
     strategy:
       matrix:
-        part: [1, 2]
+        part: [1, 2, 3]
     timeout-minutes: 10
     steps:
       - uses: actions/checkout@v7
@@ -88,7 +88,7 @@ jobs:
       - run: node scripts/copy-excalidraw-fonts.mjs
       - name: Browser journeys
         id: browser
-        run: pnpm test:e2e --max-failures=1 --shard=${{ matrix.part }}/2
+        run: pnpm test:e2e --max-failures=1 --shard=${{ matrix.part }}/3
       - name: Save browser failure evidence
         if: failure() && steps.browser.outcome == 'failure'
         uses: actions/upload-artifact@v7

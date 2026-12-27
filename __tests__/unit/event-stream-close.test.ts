@@ -9,7 +9,7 @@ const mocks = vi.hoisted(() => ({
 }));
 
 vi.mock("@/features/attendee-access/session.server", () => ({
-  openedTicketForReference: async () => ({ eventSlug: "event", ticketId: "ticket" }),
+  ticketAccessForReference: async () => ({ eventSlug: "event", ticketId: "ticket" }),
 }));
 vi.mock("@/features/events/events-resources.server", async () => {
   const { Context } = await import("effect");
