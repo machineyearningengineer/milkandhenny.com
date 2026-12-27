@@ -190,6 +190,7 @@ export const WALL_WORDS = [
   "Put your phone down. Unless you're filming me.",
   "My therapist said open up. I said we just met, I'm shy.",
   "This is the scenario of the best case.",
+  "“I wanna be more than friends.” Okay, we can be cousins.",
 ];
 export const MAX_WALL_WORDS = 40;
 export const MAX_WALL_LINE = 90;
