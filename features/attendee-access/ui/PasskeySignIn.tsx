@@ -24,7 +24,8 @@ export function PasskeySignIn({
   className?: string;
   secondary?: boolean;
 }) {
-  const [supported, setSupported] = useState(false);
+  // Unknown until the page is running. It keeps its place till then, so nothing below it jumps.
+  const [supported, setSupported] = useState<boolean>();
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState("");
   const pressed = useRef(false);
@@ -67,10 +68,13 @@ export function PasskeySignIn({
     };
   }, [authenticate, conditional]);
 
-  if (!supported) return null;
+  if (supported === false) return null;
 
   return (
-    <section aria-labelledby="passkey-sign-in-heading">
+    <section
+      aria-labelledby="passkey-sign-in-heading"
+      className={supported ? undefined : "invisible"}
+    >
       <h2 id="passkey-sign-in-heading" className="sr-only">
         Passkey sign-in
       </h2>

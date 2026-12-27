@@ -212,6 +212,9 @@ the DJ to set the tempo.
 `metadata.kind = birthday-present` and ignores them; refund one from Stripe. Without Stripe keys the
 buttons and the line in the email are left out.
 
+`/present?design=…` wears the colours of the invitation the guest came from, so nothing changes colour on
+the way in. The links on their page and in their emails carry it. Without one it is in the site's colours.
+
 ### Reusing RSVP management
 
 Register each invitation in `rsvpEvents` with its slug, path and title. Bind that same

@@ -1,8 +1,8 @@
 import { Link, useNavigate, useRouterState } from "@tanstack/react-router";
 import { useEffect, useRef, useState } from "react";
 
-/** Playing something, or holding up a ticket: nobody there is looking for their account. */
-const HIDDEN = /^\/(admin|ticket|present)(\/|$)|^\/things\//;
+/** Playing something, working the door, or holding up a ticket: nobody there is looking for their account. */
+const HIDDEN = /^\/(admin|ticket|present|scan)(\/|$)|^\/things\//;
 const ACCOUNT = /^\/(my|access)(\/|$)/;
 
 /** A page they opened the account from as a whole document, such as their invitation, which the router never saw. */

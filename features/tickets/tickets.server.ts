@@ -54,6 +54,7 @@ import {
   participantForTicket,
 } from "@/features/event-scoring/store.server";
 import { publishTicketEvent } from "./ticket-events.server";
+import { query } from "@/lib/platform/postgres.server";
 
 /**
  * Ticket workflows.
@@ -348,6 +349,17 @@ export async function unredeemTicket(ticketId: string): Promise<TicketOpResult<v
   return { ok: true, value: undefined };
 }
 
+/** A wrong tap is noticed at once. Later than this, undoing a check-in is for the admin page. */
+const DOOR_UNDO_MS = 10 * 60_000;
+
+/** Take back a check-in from the door: only for this event, and only while it is fresh. */
+export async function undoDoorCheckIn(ticketId: string, eventSlug: string): Promise<boolean> {
+  const ticket = await getTicket(ticketId);
+  if (!ticket || ticket.eventSlug !== eventSlug || !ticket.redeemedAt) return false;
+  if (Date.now() - Date.parse(ticket.redeemedAt) > DOOR_UNDO_MS) return false;
+  return (await unredeemTicket(ticket.id)).ok;
+}
+
 export async function voidTicket(
   ticketId: string,
   status: "void" | "refunded" = "void",
@@ -507,6 +519,21 @@ export async function getEventTickets(eventSlug: string): Promise<EventTicketSum
       activeExchange: activeExchangeByTicket.get(ticket.id),
     })),
   };
+}
+
+/** Who brought whom, by ticket. A +1 from the invitation has an order of their own, so nothing else joins them. */
+export async function getDoorParties(eventSlug: string): Promise<Map<string, string>> {
+  const rows = await query<{ guest: string; host: string }>(
+    `select distinct on (theirs.id) theirs.id as guest, mine.id as host
+       from invitation_plus_ones p
+       join tickets mine on mine.id = p.ticket_id
+       join tickets theirs on theirs.event_slug = mine.event_slug
+        and lower(theirs.email) = p.guest_email and theirs.id <> mine.id
+      where mine.event_slug = $1 and mine.status = 'valid' and theirs.status = 'valid'
+      order by theirs.id, p.created_at`,
+    [eventSlug],
+  );
+  return new Map(rows.map((row) => [row.guest, row.host]));
 }
 
 /** Names of everyone holding a valid ticket. Used by best-dressed voting. */

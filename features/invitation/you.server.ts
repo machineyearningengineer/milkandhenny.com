@@ -350,7 +350,9 @@ async function page(
         left > 0 ? line(plus.length ? "Another +1" : "Your +1", "Add them", "#plus-one") : "",
         group,
         line("Songs", "Request one", "/songs"),
-        isPaymentsConfigured() ? line("Get me a present", "Go on then", PRESENT_PATH) : "",
+        isPaymentsConfigured()
+          ? line("Get me a present", "Go on then", `${PRESENT_PATH}?design=${design}`)
+          : "",
         replay,
       ];
     }
