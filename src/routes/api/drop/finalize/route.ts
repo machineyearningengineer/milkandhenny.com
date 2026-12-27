@@ -28,6 +28,7 @@ async function handlePOST(request: Request) {
     maxFiles: GUEST_MAX_FILES,
     maxFileBytes: GUEST_MAX_FILE_BYTES,
     maxTotalBytes: MAX_TRANSFER_TOTAL_BYTES,
+    hideOwnerLink: true,
   });
 }
 

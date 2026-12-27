@@ -845,7 +845,7 @@ export function EventGuests({
                           >
                             see their ticket
                           </a>
-                          {permissions.managePeople ? (
+                          {permissions.managePeople && ticket.email ? (
                             <Link
                               to="/admin"
                               search={{

@@ -32,6 +32,7 @@ import {
   applyManifest,
   clearSynced,
   mergeRefreshedTickets,
+  lateProblem,
   pendingCount,
   recordOfflineScan,
   undoOfflineScan,
@@ -65,7 +66,10 @@ const doorShiftStorageKey = (eventSlug: string) => `mah:door-shift:v1:${eventSlu
 
 function readStoredDoorShift(eventSlug: string): unknown {
   try {
-    const stored = sessionStorage.getItem(doorShiftStorageKey(eventSlug));
+    // On the phone rather than the tab: someone who closes it by mistake still has check-ins to send.
+    const stored =
+      localStorage.getItem(doorShiftStorageKey(eventSlug)) ??
+      sessionStorage.getItem(doorShiftStorageKey(eventSlug));
     return stored ? JSON.parse(stored) : null;
   } catch {
     return null;
@@ -329,6 +333,9 @@ export function DoorScanner({
   const [showEveryone, setShowEveryone] = useState(false);
   const [adding, setAdding] = useState(false);
   const [addNotice, setAddNotice] = useState("");
+  /** Let in without signal, and refused by the server once it heard. */
+  const [lateProblems, setLateProblems] = useState<string[]>([]);
+  const [linkOff, setLinkOff] = useState(false);
   const [guestRequests, setGuestRequests] = useState<GuestRequestRecord[]>(initialRequests);
 
   /** Let in from the card on screen, so a wrong tap can be taken back right there. */
@@ -364,7 +371,7 @@ export function DoorScanner({
 
   useEffect(() => {
     try {
-      sessionStorage.setItem(
+      localStorage.setItem(
         doorShiftStorageKey(eventSlug),
         JSON.stringify({ admitted: offline.admitted, queue: offline.queue }),
       );
@@ -401,11 +408,21 @@ export function DoorScanner({
         changeOffline((state) => applyManifest(state, data.manifestHashes));
         setTickets(mergeRefreshedTickets(data.tickets, confirmedRef.current, now));
         setSummary(data.summary);
+        if (scannerToken && (permissions.requestGuests || permissions.approveRequests)) {
+          const asked = await guestRequestsFn({ data: { token: scannerToken } });
+          if (isCurrent() && asked.authorised) setGuestRequests(asked.requests);
+        }
       } catch {
         // A failed refresh is survivable: the cached manifest still works.
       }
     },
-    [changeOffline, eventSlug, scannerToken],
+    [
+      changeOffline,
+      eventSlug,
+      permissions.approveRequests,
+      permissions.requestGuests,
+      scannerToken,
+    ],
   );
 
   useVisibilityReconciler({
@@ -439,7 +456,10 @@ export function DoorScanner({
             scannerToken,
           },
         });
-        if (!result.authorised) break;
+        if (!result.authorised) {
+          setLinkOff(true);
+          break;
+        }
         if ("unavailable" in result) {
           setOnline(false);
           break;
@@ -447,6 +467,8 @@ export function DoorScanner({
         // One at a time, so a guest already sent does not wait on the rest of the queue.
         changeOffline((state) => clearSynced(state, [entry.ticketId]));
         synced = true;
+        const problem = lateProblem(entry, result.outcome);
+        if (problem) setLateProblems((current) => [...current, problem]);
       } catch {
         // Leave it queued; it is tried again shortly.
         setOnline(false);
@@ -883,10 +905,33 @@ export function DoorScanner({
 
         {(!online || pending > 0) && (
           <p className="mt-3 rounded-lg border theme-border-strong px-3 py-2 font-mono text-micro text-foreground">
-            {online
-              ? `Sending ${pending} check-in${pending === 1 ? "" : "s"}…`
-              : `No signal. Keep going${pending > 0 ? `, ${pending} will send later` : ""}.`}
+            {linkOff
+              ? `This link has been turned off. ${pending} check-in${pending === 1 ? " hasn't" : "s haven't"} been sent. Keep this phone and ask for a new link.`
+              : online
+                ? `Sending ${pending} check-in${pending === 1 ? "" : "s"}…`
+                : `No signal. Keep going${pending > 0 ? `, ${pending} will send later` : ""}.`}
           </p>
+        )}
+
+        {lateProblems.length > 0 && (
+          <div
+            role="alert"
+            className="mt-3 rounded-lg border theme-border-strong px-3 py-2 font-mono text-xs text-foreground"
+          >
+            <p>Let in without signal, but:</p>
+            <ul className="mt-1">
+              {lateProblems.map((problem) => (
+                <li key={problem}>{problem}</li>
+              ))}
+            </ul>
+            <button
+              type="button"
+              onClick={() => setLateProblems([])}
+              className="min-h-11 underline underline-offset-4"
+            >
+              ok
+            </button>
+          </div>
         )}
 
         {pendingGroup && (

@@ -383,6 +383,7 @@ export function AdminDashboard({
           permissions={permissions}
           waiting={
             (inboxQuery.data?.unresolved ?? 0) +
+            attention.length +
             (permissions.manageEvents
               ? Number(Boolean(todayQuery.data?.askedFor)) +
                 Number(Boolean(todayQuery.data?.waiting))

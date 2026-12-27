@@ -35,11 +35,12 @@ async function handlePOST(request: Request) {
     return Response.json({ error: "Private owner access is required" }, { status: 403 });
   }
 
+  // A personal limit is checked before anything is sent. Files already here are kept.
   return appendFinalize(
     request,
     transferId,
     body.files,
-    isAdmin ? {} : await transferUploadLimits(transfer?.ownerPersonId),
+    isAdmin ? {} : await transferUploadLimits(undefined),
   );
 }
 

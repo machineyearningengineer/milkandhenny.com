@@ -43,7 +43,7 @@ const MAX_OFFLINE_ADMISSIONS = 5_000;
 
 /**
  * Restore the reload-safe part of a door shift. The manifest always comes from the current server
- * response; only admissions and unsynced work are trusted from session storage.
+ * response; only admissions and unsynced work are trusted from this phone's storage.
  */
 export function restoreDoorOfflineState(
   manifest: readonly string[],
@@ -194,4 +194,23 @@ export function mergeRefreshedTickets<T extends { id: string; redeemedAt?: strin
 
 export function pendingCount(state: DoorOfflineState): number {
   return state.queue.length;
+}
+
+/**
+ * What to tell the door when a check-in made without signal is refused later. The same check-in may
+ * be sent twice, so "already in" only counts when it happened well before this phone let them in.
+ */
+export function lateProblem(
+  entry: QueuedRedemption,
+  answer: { result: string; redeemedAt?: string; ticket?: { holderName: string } },
+): string | null {
+  const who = answer.ticket?.holderName ?? `Ticket ending ${entry.ticketId.slice(-4)}`;
+  if (answer.result === "already-redeemed") {
+    const earlier = Date.parse(entry.scannedAt) - Date.parse(answer.redeemedAt ?? "");
+    return earlier > 60_000 ? `${who} was already in` : null;
+  }
+  if (answer.result === "void") return `${who}'s ticket had been cancelled`;
+  if (answer.result === "invalid" || answer.result === "not-found")
+    return `${who}'s ticket isn't valid`;
+  return null;
 }

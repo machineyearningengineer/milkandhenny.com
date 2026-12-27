@@ -40,6 +40,7 @@ const system: System = {
     pending: 0,
     processing: 0,
     accepted: 2,
+    recentlyFailed: 0,
     failed: 0,
     cancelled: 0,
     delivered: 2,

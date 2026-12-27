@@ -617,7 +617,7 @@ export async function assignEventStaffRole(input: {
       admin: {
         title: "Staff invitation email failed",
         body: "The invitation remains pending. Review delivery before replacing it.",
-        deepLink: `/admin?view=events&event=${encodeURIComponent(input.eventSlug)}`,
+        deepLink: `/admin?view=events&event=${encodeURIComponent(input.eventSlug)}&tab=door`,
         category: "access-email-failed",
         createCase: true,
       },

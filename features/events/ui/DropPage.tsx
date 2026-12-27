@@ -21,7 +21,7 @@ import { mapWithConcurrency } from "@/lib/shared/map-with-concurrency";
  * doesn't work on my iPhone" never happens at a party.
  */
 
-type ItemStatus = "preparing" | "queued" | "uploading" | "retrying" | "done" | "failed";
+type ItemStatus = "preparing" | "uploading" | "retrying" | "done" | "failed";
 
 type UploadItem = {
   id: number;
@@ -82,6 +82,89 @@ async function putFile(url: string, file: File, contentType: string): Promise<vo
   if (!response.ok) throw new Error(`Storage rejected ${file.name} (${response.status})`);
 }
 
+/** Something worth telling the guest in its own words. */
+class UploadProblem extends Error {}
+
+async function postDrop<T>(path: string, body: unknown): Promise<T> {
+  const response = await fetchWithRetry(path, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(body),
+  });
+  const data = (await response.json().catch(() => ({}))) as T & { error?: string };
+  if (!response.ok) throw new UploadProblem(data.error ?? "didn't send");
+  return data;
+}
+
+/** Prepare, send and save one photo. It is only "up" once the album has it. */
+async function sendOne(
+  token: string,
+  id: number,
+  file: File,
+  show: (patch: Partial<UploadItem>) => void,
+  onAlbumCount: (count: number) => void,
+): Promise<void> {
+  const image = await prepareBrowserImage(file, {
+    archiveOriginal: true,
+    derivePreview: true,
+    requireBrowserDecode: true,
+  }).catch(() => {
+    throw new UploadProblem("couldn't read this file");
+  });
+  const payload: FilePayload = {
+    name: tagFilename(image.uploadName, id),
+    size: image.uploadFile.size,
+    type: image.uploadFile.type || undefined,
+    originalName: image.originalFile ? tagFilename(image.originalFile.name, id) : undefined,
+    originalSize: image.originalFile?.size,
+    originalType: image.originalFile?.type || undefined,
+    convertedFrom: image.convertedFrom,
+  };
+  show({ status: "uploading", progress: 0, error: undefined });
+  const { urls } = await postDrop<{
+    urls?: {
+      name: string;
+      contentType: string;
+      primaryUrl?: string;
+      multipart?: PresignedMultipartUpload;
+      archivedOriginalUrl?: string;
+    }[];
+  }>("/api/drop/presign", { token, files: [payload] });
+  const target = urls?.[0];
+  if (!target) throw new Error("No upload slot");
+  const completion = await uploadPresignedTarget(
+    {
+      url: target.primaryUrl,
+      multipart: target.multipart,
+      body: image.uploadFile,
+      contentType: target.contentType,
+    },
+    {
+      retries: UPLOAD_ATTEMPTS - 1,
+      concurrency: 4,
+      onAttempt: (attempt) => {
+        if (attempt > 1) show({ status: "retrying" });
+      },
+      onProgress: (loaded, total) =>
+        show({ progress: total > 0 ? Math.round((loaded / total) * 100) : 0 }),
+    },
+  );
+  if (completion) payload.multipart = completion;
+  if (image.originalFile) {
+    if (!target.archivedOriginalUrl) throw new Error("No slot for the original");
+    await putFile(
+      target.archivedOriginalUrl,
+      image.originalFile,
+      image.originalFile.type || "application/octet-stream",
+    );
+  }
+  const saved = await postDrop<{ transfer?: { fileCount: number } }>("/api/drop/finalize", {
+    token,
+    files: [payload],
+  });
+  if (saved.transfer) onAlbumCount(saved.transfer.fileCount);
+}
+
 /**
  * Every phone calls its photos IMG_xxxx; a per-file tag keeps two guests'
  * IMG_0001.jpg from colliding in the shared album.
@@ -119,7 +202,7 @@ export function DropPage({
       setBusy(true);
       setNotice(null);
 
-      const batch = picked.slice(0, 100).map((file) => {
+      const batch = picked.map((file) => {
         const id = nextIdRef.current++;
         return { id, file };
       });
@@ -134,132 +217,29 @@ export function DropPage({
       ]);
 
       try {
-        // Normalize HEIF and oversized stills off-thread before anything moves.
-        const prepared: {
-          id: number;
-          payload: FilePayload;
-          uploadFile: File;
-          originalFile?: File;
-        }[] = [];
-        const preparedResults = await mapWithConcurrency(batch, 2, async ({ id, file }) => {
+        // Each one goes up and is saved by itself, so one bad photo never costs the others.
+        const results = await mapWithConcurrency(batch, 2, async ({ id, file }) => {
           try {
-            const result = await prepareBrowserImage(file, {
-              archiveOriginal: true,
-              derivePreview: true,
-              requireBrowserDecode: true,
+            await sendOne(token, id, file, (patch) => setItem(id, patch), setAlbumCount);
+            setItem(id, { status: "done", progress: 100 });
+            return true;
+          } catch (error) {
+            setItem(id, {
+              status: "failed",
+              error: error instanceof UploadProblem ? error.message : "didn't send",
             });
-            const name = tagFilename(result.uploadName, id);
-            setItem(id, { status: "queued", progress: 0 });
-            return {
-              id,
-              uploadFile: result.uploadFile,
-              originalFile: result.originalFile,
-              payload: {
-                name,
-                size: result.uploadFile.size,
-                type: result.uploadFile.type || undefined,
-                originalName: result.originalFile
-                  ? tagFilename(result.originalFile.name, id)
-                  : undefined,
-                originalSize: result.originalFile?.size,
-                originalType: result.originalFile?.type || undefined,
-                convertedFrom: result.convertedFrom,
-              },
-            };
-          } catch {
-            setItem(id, { status: "failed", error: "couldn't read this file" });
-            return null;
+            return false;
           }
         });
-        prepared.push(...preparedResults.filter((entry) => entry !== null));
-        if (prepared.length === 0) return;
-
-        const presignResponse = await fetchWithRetry("/api/drop/presign", {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ token, files: prepared.map((entry) => entry.payload) }),
-        });
-        const presignData = (await presignResponse.json().catch(() => ({}))) as {
-          urls?: {
-            name: string;
-            contentType: string;
-            primaryUrl?: string;
-            multipart?: PresignedMultipartUpload;
-            archivedOriginalUrl?: string;
-          }[];
-          error?: string;
-        };
-        if (!presignResponse.ok || !presignData.urls) {
-          throw new Error(presignData.error ?? "Couldn't start the upload");
-        }
-        const urlByName = new Map(presignData.urls.map((entry) => [entry.name, entry]));
-
-        const uploadedResults = await mapWithConcurrency(prepared, 2, async (entry) => {
-          const target = urlByName.get(entry.payload.name);
-          if (!target) {
-            setItem(entry.id, { status: "failed", error: "no upload slot" });
-            return null;
-          }
-          setItem(entry.id, { status: "uploading", progress: 0, error: undefined });
-          try {
-            const completion = await uploadPresignedTarget(
-              {
-                url: target.primaryUrl,
-                multipart: target.multipart,
-                body: entry.uploadFile,
-                contentType: target.contentType,
-              },
-              {
-                retries: UPLOAD_ATTEMPTS - 1,
-                concurrency: 4,
-                onAttempt: (attempt) => {
-                  if (attempt > 1) setItem(entry.id, { status: "retrying" });
-                },
-                onProgress: (loaded, total) => {
-                  setItem(entry.id, {
-                    progress: total > 0 ? Math.round((loaded / total) * 100) : 0,
-                  });
-                },
-              },
-            );
-            if (completion) entry.payload.multipart = completion;
-            if (entry.originalFile) {
-              const archivedOriginalUrl = target.archivedOriginalUrl;
-              if (!archivedOriginalUrl) {
-                throw new Error("Storage did not provide an original-file upload slot");
-              }
-              await putFile(
-                archivedOriginalUrl,
-                entry.originalFile,
-                entry.originalFile.type || "application/octet-stream",
-              );
-            }
-            setItem(entry.id, { status: "done", progress: 100 });
-            return entry.payload;
-          } catch {
-            setItem(entry.id, { status: "failed", error: "upload failed · ready to retry" });
-            return null;
-          }
-        });
-        const uploaded = uploadedResults.filter((entry) => entry !== null);
-        if (uploaded.length === 0) throw new Error("Nothing made it up — try again");
-
-        const finalizeResponse = await fetchWithRetry("/api/drop/finalize", {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ token, files: uploaded }),
-        });
-        const finalizeData = (await finalizeResponse.json().catch(() => ({}))) as {
-          shareUrl?: string;
-          transfer?: { fileCount: number };
-          error?: string;
-        };
-        if (!finalizeResponse.ok) {
-          throw new Error(finalizeData.error ?? "Upload finished but saving failed — try again");
-        }
-
-        if (finalizeData.transfer) setAlbumCount(finalizeData.transfer.fileCount);
-        setNotice(`${uploaded.length} added — thank you!`);
+        const added = results.filter(Boolean).length;
+        const missed = results.length - added;
+        setNotice(
+          missed === 0
+            ? `${added} added. Thank you!`
+            : added === 0
+              ? "Nothing sent. Try again."
+              : `${added} added, ${missed} didn't send.`,
+        );
       } catch (error) {
         setNotice(error instanceof Error ? error.message : "Something went wrong — try again");
       } finally {
@@ -384,7 +364,6 @@ export function DropPage({
                         : `uploading${item.progress ? ` · ${item.progress}%` : "…"}`}
                     </span>
                   )}
-                  {item.status === "queued" && <span className="theme-muted">ready</span>}
                   {item.status === "retrying" && (
                     <span className="theme-muted">
                       retrying{item.progress ? ` · ${item.progress}%` : "…"}

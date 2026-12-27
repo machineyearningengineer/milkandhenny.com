@@ -195,7 +195,8 @@ export function AdminAccessSettings({
                 {grant.emailHint ? `, ${grant.emailHint}` : ""}
               </p>
             </div>
-            {grant.status !== "revoked" && grant.rolePreset !== "owner" ? (
+            {grant.status !== "revoked" &&
+            (grant.rolePreset !== "owner" || grant.status === "pending") ? (
               <button
                 type="button"
                 disabled={busy}

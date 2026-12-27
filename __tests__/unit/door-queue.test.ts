@@ -12,6 +12,7 @@ import {
   EMPTY_DOOR_STATE,
   applyManifest,
   clearSynced,
+  lateProblem,
   mergeRefreshedTickets,
   pendingCount,
   recordOfflineScan,
@@ -264,5 +265,30 @@ describe("manifest refresh", () => {
       scannedAt: NOW,
     });
     expect(outcome.result).toBe("admitted-offline");
+  });
+});
+
+describe("a check-in refused after signal came back", () => {
+  const entry = { ticketId: "TICKET0000000001", ticketHash: HASH_A, scannedAt: NOW };
+  const ticket = { holderName: "Ada" };
+  const minutesBefore = (minutes: number) =>
+    new Date(Date.parse(NOW) - minutes * 60_000).toISOString();
+
+  it("names somebody who was already in", () => {
+    const answer = { result: "already-redeemed", ticket, redeemedAt: minutesBefore(5) };
+    expect(lateProblem(entry, answer)).toBe("Ada was already in");
+  });
+
+  it("stays quiet when the same check-in was only sent twice", () => {
+    const answer = { result: "already-redeemed", ticket, redeemedAt: NOW };
+    expect(lateProblem(entry, answer)).toBeNull();
+    expect(lateProblem(entry, { result: "admitted", ticket })).toBeNull();
+  });
+
+  it("says when the ticket was cancelled or unknown", () => {
+    expect(lateProblem(entry, { result: "void", ticket })).toBe("Ada's ticket had been cancelled");
+    expect(lateProblem(entry, { result: "not-found" })).toBe(
+      "Ticket ending 0001's ticket isn't valid",
+    );
   });
 });

@@ -51,6 +51,7 @@ import { normaliseEventInput } from "@/features/events/events.server";
 import { putEvent } from "@/features/events/store.server";
 import { sendOperationsDigests } from "@/features/attendee-operations/notifications.server";
 import { hashEmailRecipient } from "@/lib/platform/email-outbox.server";
+import { updateTicketHolder } from "@/features/tickets/store.server";
 import { homepageTakeover, invitationDocument } from "@/features/invitation/document.server";
 import {
   closeWall,
@@ -351,6 +352,17 @@ describeWithDatabase("invitation (postgres)", () => {
     const { plusOnes, replies } = await readAdminView(SLUG);
     expect(plusOnes).toMatchObject([
       { name: "Kemi Ade", inviter: "Ada Lovelace", inviterId: replies[0].id },
+    ]);
+  });
+
+  it("keeps a +1 with whoever brought them when their email is corrected", async () => {
+    await seed();
+    const ticketId = await signIn();
+    await invitePlusOne({ ticketId, name: "Kemi Ade", email: "kemi@example.com" }, context);
+    const kemi = await signIn("kemi@example.com", "Kemi Ade");
+    await updateTicketHolder(kemi, { email: "kemi.a@example.com" });
+    expect(await query("select guest_email from invitation_plus_ones")).toEqual([
+      { guest_email: "kemi.a@example.com" },
     ]);
   });
 

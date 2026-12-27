@@ -10,7 +10,7 @@ import type { AdminInboxItem } from "@/features/attendee-operations/notification
 import type { GlobalAdminPermissionSet } from "@/features/attendee-operations/types";
 import { formatEventDateTime } from "@/features/events/types";
 import type { AttentionItem } from "../admin-attention";
-import type { AdminDestination } from "../admin-places";
+import { adminPlaceFor, type AdminDestination } from "../admin-places";
 import { ReportsPanel } from "./ReportsPanel";
 
 type AuthFetch = (url: string, options?: RequestInit) => Promise<Response>;
@@ -37,7 +37,8 @@ type Need = {
   title: string;
   detail?: string;
   urgent?: boolean;
-  action: string;
+  /** Missing when this person's role can't open where it leads. */
+  action?: string;
   open: () => void;
   done?: () => void;
 };
@@ -96,7 +97,23 @@ export function TodayPanel({
 
   const open = async (item: AdminInboxItem) => {
     if (item.unread) await change(item, { read: true }).catch(() => undefined);
-    window.location.assign(item.deepLink);
+    window.location.assign(linkFor(item) ?? item.deepLink);
+  };
+
+  /** The alert's own page, or the guests of its event for someone who can't open that page. */
+  const linkFor = (item: AdminInboxItem): string | undefined => {
+    const search = new URL(item.deepLink, "https://admin.invalid").searchParams;
+    const place = adminPlaceFor({
+      section: (search.get("view") ?? "overview") as AdminDestination["section"],
+      operationsTab: (search.get("operationsTab") ??
+        undefined) as AdminDestination["operationsTab"],
+      communicationTab: (search.get("communicationTab") ??
+        undefined) as AdminDestination["communicationTab"],
+    });
+    if (!item.deepLink.startsWith("/admin") || permissions[place.needs]) return item.deepLink;
+    return item.eventSlug && permissions.viewOperations
+      ? `/admin?view=events&event=${encodeURIComponent(item.eventSlug)}&tab=guests`
+      : undefined;
   };
 
   const needs: Need[] = [
@@ -126,7 +143,7 @@ export function TodayPanel({
       title: item.title,
       detail: item.body,
       urgent: item.severity === "critical",
-      action: "open",
+      action: linkFor(item) ? "open" : undefined,
       open: () => void open(item),
       done: () => void finish(item),
     })),
@@ -184,14 +201,16 @@ export function TodayPanel({
                     done
                   </button>
                 ) : null}
-                <button
-                  type="button"
-                  onClick={need.open}
-                  aria-label={`${need.action}: ${need.title}`}
-                  className={`${button} shrink-0`}
-                >
-                  {need.action}
-                </button>
+                {need.action ? (
+                  <button
+                    type="button"
+                    onClick={need.open}
+                    aria-label={`${need.action}: ${need.title}`}
+                    className={`${button} shrink-0`}
+                  >
+                    {need.action}
+                  </button>
+                ) : null}
               </li>
             ))}
           </ul>

@@ -66,7 +66,7 @@ export function resolveAdminNotificationDeepLink(input: NotificationDestinationI
     });
   }
   if (input.kind.startsWith("staff.")) {
-    return adminLink({ view: "events", event: eventSlug });
+    return adminLink({ view: "events", event: eventSlug, tab: eventSlug && "door" });
   }
   if (input.kind.startsWith("system.") || input.category === "system") {
     return adminLink({ view: "system" });

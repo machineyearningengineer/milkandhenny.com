@@ -27,6 +27,7 @@ import { EventStaffAccessPanel } from "./EventStaffAccessPanel";
 import type { AdminStaffAssignment, AdminStaffRole, StaffAccessAction } from "./staff-access-types";
 import { DOOR, ScannerLinks } from "./ScannerLinks";
 import { StationSettings } from "./StationSettings";
+import { formatLondonDateTime } from "../format";
 import { AddRow } from "./AddRow";
 import { AdminStatus } from "./AdminStatus";
 
@@ -263,8 +264,16 @@ function GuestUploadsSection({
             open at event start
           </button>
           {schedule && !schedule.openedAt && !schedule.cancelledAt ? (
-            <p className="w-full font-mono text-micro theme-muted" role="status">
-              scheduled for {new Date(schedule.opensAt).toLocaleString("en-GB")}
+            <p className="flex w-full items-center gap-4 font-mono text-micro theme-muted">
+              <span role="status">opens {formatLondonDateTime(schedule.opensAt)}</span>
+              <button
+                type="button"
+                disabled={busy}
+                onClick={() => void disable()}
+                className="min-h-11 underline underline-offset-4 disabled:opacity-50"
+              >
+                don&apos;t open
+              </button>
             </p>
           ) : null}
         </div>

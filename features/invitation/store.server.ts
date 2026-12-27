@@ -1,3 +1,4 @@
+import { movePlusOneEmail } from "./plus-one-link.server";
 import { randomBytes } from "node:crypto";
 
 import { query, queryOne, transaction } from "@/lib/platform/postgres.server";
@@ -147,15 +148,27 @@ export async function setRequestStatus(
 }
 
 /** Puts right the address of someone who holds no ticket yet. Null when somebody else has answered with it. */
-export function setRequestEmail(id: string, email: string): Promise<InvitationRequest | null> {
-  return queryOne<InvitationRequest>(
-    `update invitation_requests q set email = $2
-      where id = $1 and status <> 'in'
-        and not exists (select 1 from invitation_requests o
-                         where o.event_slug = q.event_slug and o.email = $2)
-      returning ${REQUEST_COLUMNS}`,
-    [id, email],
-  );
+export async function setRequestEmail(
+  id: string,
+  email: string,
+): Promise<InvitationRequest | null> {
+  return transaction(async (client) => {
+    const before = await client.query<{ email: string; event_slug: string }>(
+      "select email,event_slug from invitation_requests where id = $1 for update",
+      [id],
+    );
+    const saved = await client.query<InvitationRequest>(
+      `update invitation_requests q set email = $2
+        where id = $1 and status <> 'in'
+          and not exists (select 1 from invitation_requests o
+                           where o.event_slug = q.event_slug and o.email = $2)
+        returning ${REQUEST_COLUMNS}`,
+      [id, email],
+    );
+    const old = before.rows[0];
+    if (saved.rows[0] && old) await movePlusOneEmail(client, old.event_slug, old.email, email);
+    return saved.rows[0] ?? null;
+  });
 }
 
 export type ReplyTicket = { ticketId: string; name: string; email: string | null };

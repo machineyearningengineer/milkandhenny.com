@@ -61,7 +61,8 @@ async function handlePOST(request: Request) {
   const { error: authErr, access } = await requireTransferUploadAccess(request);
   if (authErr) return authErr;
   const isAdmin = access.isAdmin;
-  const limits = await transferUploadLimits(access.ownerPersonId);
+  // A personal limit is checked before anything is sent. Files already here are kept.
+  const limits = await transferUploadLimits(undefined);
 
   let body: {
     transferId?: string;

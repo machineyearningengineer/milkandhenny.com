@@ -2,6 +2,7 @@ import { log } from "@/lib/platform/logger.server";
 import {
   EventEditConflictError,
   deleteEvent,
+  eventHasTickets,
   getEvent,
   listEvents,
   putEvent,
@@ -456,6 +457,12 @@ export async function updateEvent(
 export async function removeEvent(slug: string): Promise<EventOpResult<void>> {
   const existing = await getEvent(slug);
   if (!existing) return { ok: false, status: 404, error: "Event not found" };
+  if (await eventHasTickets(slug))
+    return {
+      ok: false,
+      status: 409,
+      error: "It has tickets, so it can't be deleted. Cancel it instead.",
+    };
   await deleteEvent(slug);
   return { ok: true, value: undefined };
 }

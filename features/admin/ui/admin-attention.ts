@@ -25,6 +25,7 @@ export type OperationsSnapshot = SystemCapabilities & {
     processing: number;
     accepted: number;
     failed: number;
+    recentlyFailed: number;
     cancelled: number;
     delivered: number;
     awaitingProviderFeedback: number;
@@ -93,6 +94,21 @@ export function getAdminAttentionItems(
         communicationTab: "delivery",
       },
       actionLabel: "review delivery issue",
+    });
+  }
+
+  const gaveUp = system?.emailOutbox.recentlyFailed ?? 0;
+  if (gaveUp > 0) {
+    items.push({
+      id: "email:gave-up",
+      title: `${gaveUp} ${gaveUp === 1 ? "email" : "emails"} didn't send`,
+      detail: "In the last two days. They won't be tried again by themselves.",
+      destination: {
+        section: "communications",
+        communicationTab: "delivery",
+        emailStatus: "failed",
+      },
+      actionLabel: "see which",
     });
   }
 

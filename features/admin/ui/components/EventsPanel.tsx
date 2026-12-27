@@ -21,7 +21,7 @@ import { FooterPartyLinkSettings } from "./FooterPartyLinkSettings";
 import { pickDefaultAdminEvent } from "./event-admin-selection";
 import { EMPTY_DRAFT, draftToPayload, toDraft, type Draft } from "./event-editor-state";
 import { eventTabs, openEventTab } from "./event-tabs";
-import type { AuthFetch, EventTicketSummary } from "./event-tools";
+import { readErrorMessage, type AuthFetch, type EventTicketSummary } from "./event-tools";
 import { whenIsIt } from "./TodayPanel";
 
 const EMPTY_EVENTS: EventRecord[] = [];
@@ -305,7 +305,7 @@ export function EventsPanel({
   const remove = async (event: EventRecord) => {
     const confirmed = await confirm({
       title: `Delete “${event.title}”?`,
-      description: "Tickets already issued for this event will be orphaned. This cannot be undone.",
+      description: "It goes for good.",
       confirmLabel: "delete event",
       intent: "danger",
     });
@@ -322,7 +322,7 @@ export function EventsPanel({
         method: "DELETE",
         headers: withStepUpHeaders(stepUp.token),
       });
-      if (!response.ok) throw new Error("Failed to delete event");
+      if (!response.ok) throw new Error(await readErrorMessage(response, "Failed to delete event"));
       onStatus("Event deleted");
       setEditor(NO_EDIT);
       go(undefined, "all");

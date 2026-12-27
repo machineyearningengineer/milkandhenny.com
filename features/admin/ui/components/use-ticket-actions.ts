@@ -56,7 +56,7 @@ export function useTicketActions({
     if (action === "void") {
       const confirmed = await confirmAction({
         title: `Cancel ${ticket.holderName}'s ticket?`,
-        description: "It stops working at the door. No money moves.",
+        description: "It stops working at the door. They aren't emailed, so let them know.",
         confirmLabel: "cancel ticket",
         intent: "danger",
       });
