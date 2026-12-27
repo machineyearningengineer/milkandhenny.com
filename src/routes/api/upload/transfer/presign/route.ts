@@ -1,7 +1,10 @@
 import { createFileRoute } from "@tanstack/react-router";
 import { Effect } from "effect";
 import { formatBytes } from "@/lib/shared/format";
-import { requireTransferUploadAccess } from "@/features/transfers/upload-access.server";
+import {
+  requireTransferUploadAccess,
+  transferUploadLimits,
+} from "@/features/transfers/upload-access.server";
 import { isTransferStorageConfigured } from "@/lib/platform/r2.server";
 import {
   generateTransferId,
@@ -9,9 +12,7 @@ import {
   parseExpiry,
   DEFAULT_EXPIRY_SECONDS,
   MAX_EXPIRY_SECONDS,
-  MAX_TRANSFER_FILE_BYTES,
   MAX_TRANSFER_FILES,
-  MAX_TRANSFER_TOTAL_BYTES,
 } from "@/features/transfers/store.server";
 import {
   HEIF_TRANSFER_UPLOAD_ERROR,
@@ -46,6 +47,7 @@ async function handlePOST(request: Request) {
   const { error: authErr, access } = await requireTransferUploadAccess(request);
   if (authErr) return authErr;
   const isAdmin = access.isAdmin;
+  const limits = await transferUploadLimits(access.ownerPersonId);
 
   if (!isTransferStorageConfigured()) {
     return Response.json(
@@ -120,9 +122,9 @@ async function handlePOST(request: Request) {
         { status: 400 },
       );
     }
-    if (!isAdmin && file.size > MAX_TRANSFER_FILE_BYTES) {
+    if (!isAdmin && file.size > limits.maxFileBytes) {
       return Response.json(
-        { error: `File too large. Max ${formatBytes(MAX_TRANSFER_FILE_BYTES)} per file.` },
+        { error: `File too large. Max ${formatBytes(limits.maxFileBytes)} per file.` },
         { status: 400 },
       );
     }
@@ -150,9 +152,9 @@ async function handlePOST(request: Request) {
     }
 
     totalBytes += file.size + (file.originalSize ?? 0);
-    if (!isAdmin && totalBytes > MAX_TRANSFER_TOTAL_BYTES) {
+    if (!isAdmin && totalBytes > limits.maxTotalBytes) {
       return Response.json(
-        { error: `Transfer too large. Max ${formatBytes(MAX_TRANSFER_TOTAL_BYTES)} total.` },
+        { error: `Transfer too large. Max ${formatBytes(limits.maxTotalBytes)} total.` },
         { status: 400 },
       );
     }

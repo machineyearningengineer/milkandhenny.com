@@ -158,14 +158,9 @@ export function AttendeePreviewMatrix() {
   return (
     <section aria-labelledby="attendee-preview-heading">
       <div className="border-b theme-border pb-5">
-        <p className="font-mono text-micro uppercase tracking-widest theme-muted">production UI</p>
-        <h3 id="attendee-preview-heading" className="mt-2 font-serif text-3xl">
-          Attendee experience
-        </h3>
-        <p className="mt-2 max-w-2xl font-mono text-xs leading-relaxed theme-muted">
-          This renders the same ticket and identity components attendees use. Only the data and
-          actions are synthetic, so production UI changes appear here automatically.
-        </p>
+        <h2 id="attendee-preview-heading" className="sr-only">
+          Guest view
+        </h2>
       </div>
       <div className="mt-5 flex flex-wrap items-end gap-3">
         <button type="button" onClick={() => move(-1)} className="mh-action mh-action--quiet">
@@ -201,20 +196,14 @@ export function AttendeePreviewMatrix() {
           dark theme
         </label>
       </div>
-      <p className="mt-3 font-mono text-micro theme-muted">
-        {index + 1} of {VARIANTS.length} · synthetic records · no network mutations
-      </p>
       <div
         className={`mt-5 overflow-auto border theme-border p-3 sm:p-5 ${dark ? "dark bg-background text-foreground" : "bg-background text-foreground"}`}
       >
         <div className={`${mobile ? "max-w-[26rem]" : "max-w-2xl"} mx-auto bg-background`}>
           {OPERATION_VARIANTS.has(variant) ? (
             <main className="min-h-[32rem] px-6 py-10">
-              <p className="font-mono text-micro uppercase tracking-widest theme-muted">
-                you · ticket actions
-              </p>
-              <h4 className="mt-2 font-serif text-3xl">Your ticket activity</h4>
-              <ul className="mt-6 divide-y border-y theme-border">
+              <h4 className="font-serif text-3xl">Your ticket activity</h4>
+              <ul className="mt-6 divide-y theme-divide border-y theme-border">
                 {(() => {
                   const operation = operationFor(variant, operationStatus);
                   return (

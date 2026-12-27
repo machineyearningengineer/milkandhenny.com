@@ -17,6 +17,13 @@ export type PurchaserContactDirectoryEntry = {
     status: string;
     orderId: string;
     issuedAt: string;
+    startsAt: string;
+    /** Money was taken for it, so it is refunded rather than cancelled. */
+    paid: boolean;
+    /** Sent by an organiser and not accepted yet. */
+    invited: boolean;
+    checkedInAt?: string;
+    broughtBy?: string;
     deliveryStatus?: string;
     deliveryNeedsAttention: boolean;
   }>;
@@ -51,6 +58,12 @@ export type PersonDirectoryEntry = {
     status: string;
     orderId: string;
     participantId?: string;
+    startsAt: string;
+    /** Money was taken for it, so it is refunded rather than cancelled. */
+    paid: boolean;
+    /** Sent by an organiser and not accepted yet. */
+    invited: boolean;
+    broughtBy?: string;
     checkedInAt?: string;
     amountPaidMinor?: number;
     currency?: string;
@@ -74,6 +87,18 @@ export type PersonDirectoryEntry = {
   staffDevices: number;
   auditTimeline: Array<{ action: string; actorType: string; reason?: string; createdAt: string }>;
 };
+
+const TICKET_FACTS = `event.starts_at,coalesce(ticket.amount_paid_minor,0) > 0 as paid,
+       (select host.holder_name
+          from invitation_plus_ones guest
+          join tickets host on host.id = guest.ticket_id
+         where host.event_slug = ticket.event_slug and host.id <> ticket.id
+           and guest.guest_email = lower(ticket.email)
+         order by guest.created_at limit 1) as brought_by,
+       exists (select 1 from ticket_assignments assignment
+                where assignment.ticket_id = ticket.id
+                  and assignment.issued_by_type in ('admin','root-owner')
+                  and assignment.status in ('pending','expired')) as invited`;
 
 export async function searchPeople(queryText: string, limit = 30): Promise<PersonDirectoryEntry[]> {
   const search = queryText.trim().toLocaleLowerCase("en-GB");
@@ -146,6 +171,10 @@ export async function searchPeople(queryText: string, limit = 30): Promise<Perso
         currency: string | null;
         notes: string | null;
         other_order_tickets: string;
+        starts_at: Date;
+        paid: boolean;
+        brought_by: string | null;
+        invited: boolean;
       }>(
         `with ownership as (
            select participant.person_id,participant.ticket_id
@@ -160,7 +189,8 @@ export async function searchPeople(queryText: string, limit = 30): Promise<Perso
          select ownership.person_id,ticket.id,ticket.event_slug,event.title as event_title,
               ticket.holder_name,ticket.status,ticket.order_id,participant.id as participant_id,
               participant.checked_in_at,ticket.amount_paid_minor,ticket.currency,ticket.notes,
-              (select count(*) - 1 from tickets sibling where sibling.order_id = ticket.order_id)::text as other_order_tickets
+              (select count(*) - 1 from tickets sibling where sibling.order_id = ticket.order_id)::text as other_order_tickets,
+              ${TICKET_FACTS}
          from ownership
          join tickets ticket on ticket.id = ownership.ticket_id
          join event_participants participant on participant.ticket_id = ticket.id
@@ -298,6 +328,10 @@ export async function searchPeople(queryText: string, limit = 30): Promise<Perso
         status: ticket.status,
         orderId: ticket.order_id,
         participantId: ticket.participant_id,
+        startsAt: ticket.starts_at.toISOString(),
+        paid: ticket.paid,
+        invited: ticket.invited,
+        broughtBy: ticket.brought_by ?? undefined,
         checkedInAt: ticket.checked_in_at?.toISOString(),
         amountPaidMinor: ticket.amount_paid_minor ?? undefined,
         currency: ticket.currency ?? undefined,
@@ -386,6 +420,11 @@ export async function searchPurchaserContacts(
     order_id: string;
     parent_ticket_id: string | null;
     issued_at: Date;
+    redeemed_at: Date | null;
+    starts_at: Date;
+    paid: boolean;
+    brought_by: string | null;
+    invited: boolean;
     delivery_status: string | null;
     delivery_needs_attention: boolean;
   }>(
@@ -399,6 +438,7 @@ export async function searchPurchaserContacts(
                and identifier.verified_at is not null and identifier.historical_until is null
           )
           and ($1 = ''
+            or 'purchaser:' || ticket.email_hash = $1
             or lower(ticket.email) like '%' || $1 || '%'
             or lower(ticket.holder_name) like '%' || $1 || '%'
             or lower(ticket.id) like '%' || $1 || '%'
@@ -410,6 +450,7 @@ export async function searchPurchaserContacts(
      )
      select ticket.email_hash,ticket.email,ticket.id,ticket.event_slug,event.title as event_title,
             ticket.holder_name,ticket.status,ticket.order_id,ticket.parent_ticket_id,ticket.issued_at,
+            ticket.redeemed_at,${TICKET_FACTS},
             coalesce(delivery.provider_delivery_status,delivery.status) as delivery_status,
             coalesce(
               delivery.provider_delivery_status in ('bounced','failed','rejected','complained')
@@ -431,19 +472,25 @@ export async function searchPurchaserContacts(
   );
   const contacts = new Map<string, PurchaserContactDirectoryEntry>();
   for (const row of rows) {
+    const ticket = {
+      id: row.id,
+      eventSlug: row.event_slug,
+      eventTitle: row.event_title,
+      holderName: row.holder_name,
+      status: row.status,
+      orderId: row.order_id,
+      issuedAt: row.issued_at.toISOString(),
+      startsAt: row.starts_at.toISOString(),
+      paid: row.paid,
+      invited: row.invited,
+      checkedInAt: row.redeemed_at?.toISOString(),
+      broughtBy: row.brought_by ?? undefined,
+      deliveryStatus: row.delivery_status ?? undefined,
+      deliveryNeedsAttention: row.delivery_needs_attention,
+    };
     const current = contacts.get(row.email_hash);
     if (current) {
-      current.tickets.push({
-        id: row.id,
-        eventSlug: row.event_slug,
-        eventTitle: row.event_title,
-        holderName: row.holder_name,
-        status: row.status,
-        orderId: row.order_id,
-        issuedAt: row.issued_at.toISOString(),
-        deliveryStatus: row.delivery_status ?? undefined,
-        deliveryNeedsAttention: row.delivery_needs_attention,
-      });
+      current.tickets.push(ticket);
       if (!current.name && !row.parent_ticket_id) current.name = row.holder_name;
       continue;
     }
@@ -452,19 +499,7 @@ export async function searchPurchaserContacts(
       name: row.parent_ticket_id ? undefined : row.holder_name,
       emailHint: maskActionEmail(row.email),
       lastPurchasedAt: row.issued_at.toISOString(),
-      tickets: [
-        {
-          id: row.id,
-          eventSlug: row.event_slug,
-          eventTitle: row.event_title,
-          holderName: row.holder_name,
-          status: row.status,
-          orderId: row.order_id,
-          issuedAt: row.issued_at.toISOString(),
-          deliveryStatus: row.delivery_status ?? undefined,
-          deliveryNeedsAttention: row.delivery_needs_attention,
-        },
-      ],
+      tickets: [ticket],
     });
   }
   return [...contacts.values()];

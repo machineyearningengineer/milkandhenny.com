@@ -2,6 +2,7 @@ import { Effect, Layer } from "effect";
 import { afterAll, afterEach, beforeAll, beforeEach, expect, it, vi } from "vitest";
 
 import { TransferOperationsService } from "@/features/transfers/transfer-operations-service.server";
+import { appendFinalize } from "@/features/transfers/append.server";
 import { getPostgresTransfer } from "@/features/transfers/catalogue-postgres.server";
 import {
   createTransfer,
@@ -169,6 +170,37 @@ describeWithDatabase("Postgres transfer upload workflow", () => {
         [initial.transferId],
       ),
     ).toEqual([{ count: "2" }]);
+  });
+
+  it("accepts the same guest photo twice and never hands out the delete link", async () => {
+    const initial = {
+      transferId: "postgres-guest-album",
+      deleteToken: "private-token",
+      actorJti: "upload-session",
+      expiresSeconds: 3600,
+      files: [{ mediaId: "photo", name: "photo.jpg", size: 123 }],
+    };
+    await run(
+      TransferOperationsService.use((service) =>
+        service.presignUpload({ ...initial, uploadUrlTtlSeconds: 3600 }),
+      ),
+    );
+    await run(TransferOperationsService.use((service) => service.finalizeUpload(initial)));
+    const send = async () => {
+      const response = await appendFinalize(
+        new Request("http://localhost/api/drop/finalize", { method: "POST" }),
+        initial.transferId,
+        [{ name: "photo.jpg", size: 123 }],
+        { hideOwnerLink: true },
+      );
+      return { status: response.status, body: await response.text() };
+    };
+    const again = await send();
+    expect(again.status).toBe(200);
+    expect(JSON.parse(again.body)).toMatchObject({ addedCount: 0, deduplicated: true });
+    expect(again.body).not.toContain("private-token");
+    expect(again.body).not.toContain("adminUrl");
+    expect((await getPostgresTransfer(initial.transferId))?.files).toHaveLength(1);
   });
 
   it("tombstones on owner takedown and stages private-object deletion", async () => {

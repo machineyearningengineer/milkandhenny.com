@@ -1,7 +1,6 @@
 import { createServerFn } from "@tanstack/react-start";
 import { getRequest } from "@tanstack/react-start/server";
 import { Effect } from "effect";
-import { requireAdminStepUp, authenticateRequest } from "@/features/auth/auth.server";
 import { runMultiplayerEffect } from "@/features/things/shared/multiplayer-runtime.server";
 import { BestDressedService } from "./best-dressed-service.server";
 import type { VoteInput } from "./best-dressed.server";
@@ -40,23 +39,4 @@ export const searchBestDressedGuestsFn = createServerFn({ method: "POST" })
 export const getBestDressedLeaderboardFn = createServerFn({ method: "GET" }).handler(() => {
   const request = getRequest();
   return runBestDressed(request, (service) => service.leaderboard);
-});
-
-export const clearBestDressedVotesFn = createServerFn({ method: "POST" }).handler(async () => {
-  const request = getRequest();
-  const auth = await authenticateRequest(request, "admin");
-  if (!auth.ok) return { ok: false as const, status: auth.status, error: auth.error };
-
-  const stepUpError = await requireAdminStepUp(request);
-  if (stepUpError) {
-    const result: unknown = await stepUpError.json().catch(() => null);
-    const error =
-      result && typeof result === "object" && "error" in result && typeof result.error === "string"
-        ? result.error
-        : "Unauthorized";
-    return { ok: false as const, status: stepUpError.status, error };
-  }
-
-  const result = await runBestDressed(request, (service) => service.clear);
-  return { ok: true as const, session: result.session };
 });

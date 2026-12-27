@@ -27,8 +27,16 @@ import {
   type InvitationDesign,
   type InvitationSignature,
 } from "./types";
-import { messageHostUrl, whatsappGroupUrl } from "./whatsapp.server";
-import { detailsStages, doorCode, line, plusOneStage, ticketStage } from "./you-stages.server";
+import { hostChatUrl, messageHostUrl, whatsappGroupUrl } from "./whatsapp.server";
+import {
+  changePlusOneStage,
+  detailsStages,
+  doorCode,
+  line,
+  plusOneStage,
+  ticketStage,
+  type InvitedPlusOne,
+} from "./you-stages.server";
 
 /** The phone somebody answered on. See createReturnToken for how little it unlocks. */
 const PHONE_COOKIE = "mh-rsvp";
@@ -119,11 +127,22 @@ async function guestOnThisPhone(request: Request): Promise<You | null> {
   return answered ? ((await guestsByEmail([answered.email]))[0] ?? null) : null;
 }
 
-type PlusOne = { name: string; standing: string };
+type PlusOne = {
+  name: string;
+  standing: string;
+  /** Set until they answer, which is as long as they can be changed. */
+  invited?: InvitedPlusOne;
+};
 
 async function plusOnes(ticketId: string): Promise<PlusOne[]> {
-  const rows = await query<{ guest_name: string; is_in: boolean; status: string | null }>(
-    `select p.guest_name,
+  const rows = await query<{
+    guest_name: string;
+    guest_email: string;
+    relation: string | null;
+    is_in: boolean;
+    status: string | null;
+  }>(
+    `select p.guest_name, p.guest_email, p.relation,
             exists (select 1 from tickets t where t.event_slug = mine.event_slug
                        and t.status = 'valid' and lower(t.email) = p.guest_email) as is_in,
             (select q.status from invitation_requests q
@@ -141,6 +160,10 @@ async function plusOnes(ticketId: string): Promise<PlusOne[]> {
         : row.status === "out"
           ? "not this time"
           : "hasn't RSVP'd yet",
+    invited:
+      row.is_in || row.status
+        ? undefined
+        : { name: row.guest_name, email: row.guest_email, relation: row.relation ?? "" },
   }));
 }
 
@@ -243,12 +266,57 @@ function draw(design: InvitationDesign, parts: Parts): string {
   });
 }
 
-/** Signed in, but with an email that hasn't RSVP'd. Nearly always they used another one. */
-export async function noRsvpDocument(request: Request, personId: string): Promise<Response> {
-  const [mine] = await verifiedEmails(personId);
+const dealtDesign = (request: Request): InvitationDesign => {
   const dealt = cookie(request, DESIGN_COOKIE);
+  return isInvitationDesign(dealt) ? dealt : "cloth";
+};
+
+/** What every link to the invitation says once the party is off. Null while it's on. */
+export async function cancelledDocument(request: Request): Promise<Response | null> {
+  const event = await getEvent(INVITATION_EVENT_SLUG);
+  if (event?.status !== "cancelled") return null;
   return html(
-    draw(isInvitationDesign(dealt) ? dealt : "cloth", {
+    draw(dealtDesign(request), {
+      title: "The party's off.",
+      words: `${event.title} isn't happening. Sorry.`,
+      action: "",
+      lines: [],
+      picture: false,
+      foot: `<a href="/">milk &amp; henny</a>`,
+    }),
+  );
+}
+
+/** Somebody I said no to, once they've proved the email is theirs. */
+async function turnedDown(emails: string[]) {
+  return queryOne<{ name: string; design: InvitationDesign }>(
+    `select name, design from invitation_requests
+      where event_slug = $1 and status = 'out' and email = any($2::text[]) limit 1`,
+    [INVITATION_EVENT_SLUG, emails],
+  );
+}
+
+/** Signed in, but not on the list: I said no, or nearly always they used another email. */
+export async function noRsvpDocument(request: Request, personId: string): Promise<Response> {
+  const emails = await verifiedEmails(personId);
+  const [mine] = emails;
+  const no = await turnedDown(emails);
+  if (no) {
+    const chat = hostChatUrl(`Hi, it's ${no.name}. About your birthday: `);
+    return html(
+      draw(savedDesign(no.design), {
+        title: `I can't fit you in, ${firstName(no.name)}.`,
+        words: "The room only holds so many, and I've run out of it.",
+        action: "",
+        lines: [chat ? line("Think I've got this wrong?", "Message me", chat) : ""],
+        picture: false,
+        foot: `<a href="/my">My account</a>`,
+      }),
+      { "Referrer-Policy": "no-referrer" },
+    );
+  }
+  return html(
+    draw(dealtDesign(request), {
       title: "I can't find your RSVP.",
       words: mine
         ? `There's no RSVP under ${maskEmailRecipient(mine)}. Did you use another email?`
@@ -304,7 +372,14 @@ async function page(
   } else {
     // Who they're bringing is their business, so it waits for the sign-in.
     const bringing = signedIn && guest.ticket_id ? await plusOnes(guest.ticket_id) : [];
-    const plus = bringing.map((one) => line(`Your +1: ${one.name}`, one.standing));
+    const change = (index: number) => `change-plus-one-${index + 1}`;
+    const plus = bringing.map((one, index) =>
+      line(
+        `Your +1: ${one.name}`,
+        one.invited && stage === "before" ? "Not answered. Change" : one.standing,
+        one.invited && stage === "before" ? `#${change(index)}` : undefined,
+      ),
+    );
     const group = whatsapp ? line("WhatsApp", "Join", whatsapp) : "";
     if (stage === "tonight") {
       title = guest.arrived ? `You're here, ${name}.` : `It's tonight, ${name}.`;
@@ -345,6 +420,9 @@ async function page(
       const { left } =
         signedIn && guest.ticket_id ? await plusOnesLeft(guest.ticket_id) : { left: 0 };
       if (left > 0) stages.push(plusOneStage(guest.ticket));
+      bringing.forEach((one, index) => {
+        if (one.invited) stages.push(changePlusOneStage(change(index), guest.id, one.invited));
+      });
       lines = [
         ...plus,
         left > 0 ? line(plus.length ? "Another +1" : "Your +1", "Add them", "#plus-one") : "",

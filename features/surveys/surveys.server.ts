@@ -127,6 +127,7 @@ export async function listSurveys(): Promise<SurveyRecord[]> {
       from surveys s
      where s.status <> 'archived'
      order by s.updated_at desc
+     limit 100
   `);
   return rows.map(fromRow);
 }

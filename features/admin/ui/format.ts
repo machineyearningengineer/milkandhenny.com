@@ -1,3 +1,4 @@
+import { SITE_TIME_ZONE } from "@/lib/shared/config";
 export function formatDate(date: string | null): string {
   if (!date) return "—";
   const parsed = new Date(date);
@@ -6,7 +7,7 @@ export function formatDate(date: string | null): string {
     year: "numeric",
     month: "short",
     day: "numeric",
-    timeZone: "Europe/London",
+    timeZone: SITE_TIME_ZONE,
   });
 }
 
@@ -26,4 +27,32 @@ export function formatBytes(bytes: number): string {
   const index = Math.min(units.length - 1, Math.floor(Math.log(bytes) / Math.log(1024)));
   const size = bytes / 1024 ** index;
   return `${size.toFixed(size >= 10 || index === 0 ? 0 : 1)} ${units[index]}`;
+}
+
+/** The same words on the server and in every browser, whatever their language or time zone. */
+export function formatLondonDateTime(value: string): string {
+  const date = new Date(value);
+  return Number.isNaN(date.getTime())
+    ? "date unavailable"
+    : date.toLocaleString("en-GB", {
+        day: "numeric",
+        month: "short",
+        year: "numeric",
+        hour: "2-digit",
+        minute: "2-digit",
+        timeZone: SITE_TIME_ZONE,
+      });
+}
+
+/** "12 files, 340 mb, 5d 3h left" */
+export function transferFacts(transfer: {
+  fileCount: number;
+  totalBytes?: number;
+  remainingSeconds: number;
+}): string {
+  return [
+    `${transfer.fileCount} ${transfer.fileCount === 1 ? "file" : "files"}`,
+    ...(transfer.totalBytes ? [formatBytes(transfer.totalBytes)] : []),
+    `${formatRemaining(transfer.remainingSeconds)} left`,
+  ].join(", ");
 }

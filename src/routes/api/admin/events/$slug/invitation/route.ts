@@ -10,6 +10,7 @@ import {
 import {
   closeWall,
   readAdminView,
+  removeUnansweredPlusOne,
   rotateWallToken,
   setApproval,
   setNoteHidden,
@@ -90,6 +91,12 @@ async function handlePOST(request: Request, slug: string) {
         if (!outcome.ok) return Response.json({ error: outcome.error }, { status: outcome.status });
         return Response.json({ ...(await readAdminView(slug)), emailed: outcome.emailed });
       }
+      case "free-plus-one":
+        if (typeof body.email !== "string") break;
+        if (!(await removeUnansweredPlusOne(slug, body.email))) {
+          return Response.json({ error: "They've already answered" }, { status: 409 });
+        }
+        return Response.json(await readAdminView(slug));
       case "plus-ones": {
         const { id, count } = body;
         if (typeof id !== "string" || !Number.isInteger(count)) break;

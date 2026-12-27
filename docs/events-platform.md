@@ -117,6 +117,17 @@ for current verification.
 
 ## Door and event-night verification
 
+Anyone can be put on the door by pointing their phone at the QR on the event's door page. That QR is a
+scanner link: it needs no app or account, works on any number of phones, shows names but never emails
+or payments, stops when the event ends, and can be turned off at once. "Door team" is the shared one;
+adding a name makes another, so one person can be stopped without stopping the rest. People who need
+to do more, or whose actions should carry their own name, are invited by email instead. That email's
+link lasts 72 hours; the access it gives has no end unless one was chosen.
+
+Guest album photos are sent and saved one at a time, so a dropped connection loses only the photo in
+hand and sending it again is safe. Guests never receive the shared album's private delete link.
+It holds 3,000 files, and Today says so once when it's 80% full.
+
 The scanner is QR-first with manual search or entry as a recovery path. Offline admission may use a
 signed, privacy-bounded manifest and queue, but the server redemption transaction remains the only
 authoritative way to detect a duplicate across devices.

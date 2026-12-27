@@ -3,7 +3,7 @@ import { attendeeSignInHref } from "@/features/attendee-access/types";
 import { managePath, type RsvpEvent } from "./types";
 import { managedInvitation } from "@/features/event-operations/manage-invitation.server";
 import { invitationIsOpen } from "./takeover.server";
-import { noRsvpDocument, youDocument } from "./you.server";
+import { cancelledDocument, noRsvpDocument, youDocument } from "./you.server";
 
 /** `?manage=1` is You, `&edit=1` opens it at their details, and `&play=1` plays their invitation. */
 export async function invitationPage(
@@ -14,6 +14,8 @@ export async function invitationPage(
     managed?: NonNullable<Awaited<ReturnType<typeof managedInvitation>>>,
   ) => Promise<Response | null>,
 ) {
+  const cancelled = await cancelledDocument(request);
+  if (cancelled) return cancelled;
   const params = new URL(request.url).searchParams;
   if (params.get("manage") === "1") {
     const session = await getAttendeeSessionForRequest(request);

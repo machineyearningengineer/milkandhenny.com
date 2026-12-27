@@ -25,7 +25,7 @@ function runPitchesResult<A, E>(
 }
 
 export const getPresentationAccessFn = createServerFn({ method: "GET" }).handler(async () => ({
-  auth: await authenticateRequest(getRequest(), "admin"),
+  auth: await authenticateRequest(getRequest(), "admin", "manageContent"),
   operationalStatus: await getPitchOperationalStatus(),
 }));
 
@@ -41,7 +41,7 @@ async function runPresentationOperation<T>(
 export const createPresentationRoomFn = createServerFn({ method: "POST" })
   .validator((data?: { eventTitle?: string }) => data)
   .handler(async ({ data }) => {
-    const auth = await authenticateRequest(getRequest(), "admin");
+    const auth = await authenticateRequest(getRequest(), "admin", "manageContent");
     if (!auth.ok) {
       return { ok: false as const, status: 401, error: "Admin access is required" };
     }

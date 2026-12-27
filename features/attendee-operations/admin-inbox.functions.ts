@@ -1,17 +1,11 @@
 import { createServerFn } from "@tanstack/react-start";
 import { getRequest } from "@tanstack/react-start/server";
-import { getAdminWorkspaceAccess, requireAuthWithPayload } from "@/features/auth/auth.server";
+import { requireAuthWithPayload } from "@/features/auth/auth.server";
 import { loadAdminInbox } from "./admin-inbox.server";
 
 export const getAdminOperationsInboxFn = createServerFn({ method: "GET" }).handler(async () => {
   const request = getRequest();
-  const [access, auth] = await Promise.all([
-    getAdminWorkspaceAccess(request),
-    requireAuthWithPayload(request, "admin"),
-  ]);
-  if (!access.ok) return { ok: false as const, status: access.status, error: access.error };
-  if (!access.permissions.viewOperations)
-    return { ok: false as const, status: 403, error: "Operations access required" };
+  const auth = await requireAuthWithPayload(request, "admin", "viewOperations");
   if (auth.error) return { ok: false as const, status: auth.error.status, error: "Unauthorized" };
   const viewer = {
     actorId: auth.actorId ?? "root-owner",
@@ -39,13 +33,7 @@ export const getAdminCaseInboxFn = createServerFn({ method: "GET" })
   }))
   .handler(async ({ data }) => {
     const request = getRequest();
-    const [access, auth] = await Promise.all([
-      getAdminWorkspaceAccess(request),
-      requireAuthWithPayload(request, "admin"),
-    ]);
-    if (!access.ok) return { ok: false as const, status: access.status, error: access.error };
-    if (!access.permissions.viewOperations)
-      return { ok: false as const, status: 403, error: "Operations access required" };
+    const auth = await requireAuthWithPayload(request, "admin", "viewOperations");
     if (auth.error) return { ok: false as const, status: auth.error.status, error: "Unauthorized" };
     return {
       ok: true as const,

@@ -1339,6 +1339,14 @@ const refundDidNotPay = (refund: { status: string | null }) =>
  * A failed provider call restores it; a pending provider response remains
  * visibly void until the refund webhook settles it.
  */
+/** A named admin is recorded as themselves. Only the shared password is recorded as the owner. */
+function refundActorType(input: { reason: "self-serve" | "admin"; actorId?: string }) {
+  if (input.reason !== "admin") return "attendee" as const;
+  return input.actorId && input.actorId !== "root-owner"
+    ? ("admin" as const)
+    : ("root-owner" as const);
+}
+
 export async function refundTicket(input: {
   ticketId: string;
   reason: "self-serve" | "admin";
@@ -1509,7 +1517,7 @@ export async function refundTicket(input: {
                '{"status":"valid"}'::jsonb,'{"status":"void","refund":"processing"}'::jsonb,
                $5,1,$6)`,
       [
-        input.reason === "admin" ? "root-owner" : "attendee",
+        refundActorType(input),
         input.actorId ?? null,
         ticket.event_slug,
         ticket.id,
@@ -1626,7 +1634,7 @@ export async function refundTicket(input: {
     await emitDomainEvent({
       kind: "refund.pending",
       deduplicationKey: `refund-request:${prepared.requestId}:pending`,
-      actorType: input.reason === "admin" ? "root-owner" : "attendee",
+      actorType: refundActorType(input),
       actorId: input.actorId,
       eventSlug: prepared.ticket.event_slug,
       entityRefs: { ticketId: prepared.ticket.id, refundRequestId: prepared.requestId },
@@ -1637,7 +1645,7 @@ export async function refundTicket(input: {
   const confirmed = await confirmTicketRefund(
     request,
     input.reason === "admin" ? "admin" : "self-service",
-    { type: input.reason === "admin" ? "root-owner" : "attendee", id: input.actorId },
+    { type: refundActorType(input), id: input.actorId },
   );
   return {
     ok: true,

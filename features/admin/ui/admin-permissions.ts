@@ -2,7 +2,7 @@ import type {
   GlobalAdminPermission,
   GlobalAdminPermissionSet,
 } from "@/features/attendee-operations/types";
-import type { AdminDestination, AdminSection, OperationsTab } from "./components/AdminSectionNav";
+import type { AdminDestination, AdminSection, OperationsTab } from "./admin-places";
 
 const SECTION_PERMISSIONS = {
   overview: ["viewOperations"],

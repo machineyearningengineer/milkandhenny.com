@@ -57,7 +57,10 @@ uses the access sender. These channels share the configured reply-to mailbox.
 **admin → events → messages → prepare event plan** makes three for this event, drawn like the invitation
 each guest opened: a week before (Friday noon), on the day (2pm), and two days after, only to people
 who were scanned in. They are drafts until the plan is scheduled. Create the plan once the date and
-venue are set, because the send times come from the event's date. The photos are on the guest's
+venue are set, because the send times come from the event's date. Moving the party to another day moves
+every unsent one by the same number of days, at the same time of day, and a planned album opening too.
+One that would now be late waits as a draft. Messages you timed yourself stay put. "It's next Friday"
+is your wording, so check it if the weekday changes. The photos are on the guest's
 ticket, so open the shared album before the last one goes.
 
 ## Who gets in
@@ -71,6 +74,12 @@ ticket, so open the shared album before the last one goes.
 | **let in after all**                 | "You're in", with a new ticket                          |
 | **fix their email**, while waiting   | "I've got you down" again, at the new address           |
 | **let everyone straight in instead** | Answers get a ticket at once, until the tickets run out |
+
+Saying no or taking somebody off also takes their signature down, on a wall that's already open too.
+Once they sign in, their page says the same as the email.
+
+**If you cancel the party**, everybody with a ticket and everybody waiting gets your reason by email,
+nothing planned goes out, the homepage goes back to normal, and every invitation link says it's off.
 
 Asking first is the default. Replies to these emails reach a person. The ordinary ticket form is
 closed for this event, so the invitation is the only way on. An RSVP ticket can't be passed on to somebody else either.
@@ -160,6 +169,8 @@ again after a design changes). It shows first, and stays for reduced motion, dat
 - A guest has one +1 unless you give them another number, from 0 to 5, on the invitation tab. Extra places aren't
   mentioned to guests. The +1 gets an email, signs for themselves, and is let in like anyone else. They're matched by
   email, so signing with another address loses the link. A +1 starts with none of their own.
+- Until their +1 answers, a guest can change who it is or take them off on their own page, and you can
+  **take off** on the invitation tab. A new address gets its own invite. Once they answer, they're their own guest.
 - **Add my +1** in the ticket email opens the form straight away (`&bring=1`). "Who are they to you?" is optional and
   only admins see it.
 - The invitation tab lists everybody once, with each +1 under the guest who named them first. "Don't know them" is

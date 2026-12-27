@@ -1,3 +1,4 @@
+import { moveEventSchedule } from "./move-schedule.server";
 import type { PoolClient } from "pg";
 
 import { log } from "@/lib/platform/logger.server";
@@ -322,6 +323,10 @@ export async function putEvent(
       ]);
     }
 
+    const before = await client.query<{ starts_at: Date }>(
+      "select starts_at from events where slug = $1 for update",
+      [event.slug],
+    );
     await client.query(
       `insert into events (
          slug, title, tagline, status, starts_at, ends_at, doors_at, last_entry_at, timezone,
@@ -395,6 +400,8 @@ export async function putEvent(
     );
 
     await replaceTicketTypes(client, event.slug, event.ticketTypes);
+    const previousStart = before.rows[0]?.starts_at;
+    if (previousStart) await moveEventSchedule(client, event, previousStart);
   });
 }
 

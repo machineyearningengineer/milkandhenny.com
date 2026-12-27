@@ -331,7 +331,7 @@ describe("auth security flows", () => {
 
     await expect(permissionFor("/api/admin/albums")).resolves.toBe("manageContent");
     await expect(permissionFor("/api/admin/game-pools")).resolves.toBe("manageScoring");
-    await expect(permissionFor("/api/admin/surveys")).resolves.toBe("manageContent");
+    await expect(permissionFor("/api/admin/surveys")).resolves.toBe("manageCommunications");
     await expect(permissionFor("/api/admin/pitches", "DELETE")).resolves.toBe("manageContent");
     await expect(permissionFor("/api/words")).resolves.toBe("manageContent");
     await expect(permissionFor("/api/best-dressed/voting/open")).resolves.toBe("manageScoring");

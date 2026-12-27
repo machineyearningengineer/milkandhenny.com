@@ -237,7 +237,7 @@ function ExamPage() {
 
                             {/* Answer (if unlocked) */}
                             {answers?.[String(q.id)]?.[i] && (
-                              <div className="mt-3 p-3 rounded border-l-2 font-mono text-xs leading-relaxed whitespace-pre-line bg-[var(--stone-100)] border-[var(--prose-hashtag)] text-[var(--prose-hashtag)]">
+                              <div className="mt-3 p-3 rounded font-mono text-xs leading-relaxed whitespace-pre-line bg-[var(--stone-100)] text-[var(--prose-hashtag)]">
                                 {answers[String(q.id)][i]}
                               </div>
                             )}

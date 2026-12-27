@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { getAdminAttentionItems } from "@/features/admin/ui/components/AdminOverviewPanel";
+import { getAdminAttentionItems } from "@/features/admin/ui/admin-attention";
 
 type Content = NonNullable<Parameters<typeof getAdminAttentionItems>[0]>;
 type System = NonNullable<Parameters<typeof getAdminAttentionItems>[1]>;
@@ -40,6 +40,7 @@ const system: System = {
     pending: 0,
     processing: 0,
     accepted: 2,
+    recentlyFailed: 0,
     failed: 0,
     cancelled: 0,
     delivered: 2,

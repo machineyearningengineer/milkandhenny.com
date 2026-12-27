@@ -5,6 +5,7 @@ import { useQuery, useQueryClient } from "@tanstack/react-query";
 
 import { AppSelect } from "@/components/AppSelect";
 import { adminCreditGrantsQuery, adminCreditsQuery } from "@/features/credits/credits.queries";
+import { slugifyEventTitle } from "@/features/events/types";
 import { AdminLoadError, AdminLoading } from "./AdminLoadState";
 import { AdminStatus } from "./AdminStatus";
 
@@ -43,15 +44,19 @@ export function CreditsPanel({
   const grants = grantsQuery.data ?? [];
   const [grantDraft, setGrantDraft] = useState({ email: "", displayName: "", units: "1" });
   const [redemptionDraft, setRedemptionDraft] = useState({ eventSlug: "", expiresAt: "" });
+  // One for each time the form is opened: trying again is the same credit, a new form never is.
+  const [formId, setFormId] = useState("");
   const [draft, setDraft] = useState({
-    campaignKey: "",
     name: "",
-    reason: "",
     sourceEventSlug: "",
     ticketTypeId: "",
     amount: "5",
     claimExpiresAt: "",
   });
+
+  const source = events.find((event) => event.slug === draft.sourceEventSlug) ?? events[0];
+  const ticketType =
+    source?.ticketTypes.find((type) => type.id === draft.ticketTypeId) ?? source?.ticketTypes[0];
 
   const load = useCallback(async () => {
     const result = await creditsQuery.refetch();
@@ -68,6 +73,11 @@ export function CreditsPanel({
         body: JSON.stringify({
           action: "create-from-tickets",
           ...draft,
+          // The same name for another event or ticket is another credit, never a change to the first.
+          campaignKey: `${slugifyEventTitle(draft.name) || "credit"}-${formId}`,
+          reason: "Made on the credits page",
+          sourceEventSlug: source?.slug,
+          ticketTypeId: ticketType?.id,
           amountMinor: Math.round(Number(draft.amount) * 100),
           currency: "GBP",
           claimExpiresAt: new Date(draft.claimExpiresAt).toISOString(),
@@ -183,20 +193,16 @@ export function CreditsPanel({
 
   return (
     <div className="space-y-6">
-      <header className="flex flex-wrap items-start justify-between gap-4 border-y theme-border py-5">
+      <header className="flex flex-wrap items-start justify-between gap-4">
         <div>
-          <p className="font-mono text-micro uppercase tracking-widest theme-muted">
-            attendee credits
-          </p>
-          <h2 className="mt-2 font-serif text-3xl">Promises you can account for.</h2>
-          <p className="mt-2 max-w-2xl font-mono text-xs leading-relaxed theme-muted">
-            Issue one credit unit per eligible ticket. Claim links are private and one-use; creating
-            a campaign never sends an email.
-          </p>
+          <h2 className="sr-only">Credits</h2>
         </div>
         <button
           type="button"
-          onClick={() => setOpen((value) => !value)}
+          onClick={() => {
+            setFormId(crypto.randomUUID().slice(0, 8));
+            setOpen((value) => !value);
+          }}
           className="mh-action mh-action--secondary"
         >
           {open ? "close" : "new campaign"}
@@ -205,24 +211,50 @@ export function CreditsPanel({
 
       {open ? (
         <form onSubmit={create} className="grid gap-4 border-b theme-border pb-6 sm:grid-cols-2">
-          {[
-            ["campaignKey", "campaign key", "after-school-food-thanks"],
-            ["name", "name", "Food-ticket thank you"],
-            ["sourceEventSlug", "source event", "after-school-club-2026-09-01"],
-            ["ticketTypeId", "eligible ticket type", "standard"],
-            ["amount", "credit per ticket (£)", "5"],
-          ].map(([key, label, placeholder]) => (
+          {(
+            [
+              ["name", "what it's for", "Food-ticket thank you"],
+              ["amount", "credit for each ticket (£)", "5"],
+            ] as const
+          ).map(([key, label, placeholder]) => (
             <label key={key} className="font-mono text-xs theme-muted">
               {label}
               <input
                 required
-                value={draft[key as keyof typeof draft]}
+                value={draft[key]}
                 onChange={(event) => setDraft((value) => ({ ...value, [key]: event.target.value }))}
                 placeholder={placeholder}
                 className="mt-2 min-h-11 w-full rounded-md border theme-border bg-transparent px-3 text-foreground"
               />
             </label>
           ))}
+          <div className="font-mono text-xs theme-muted">
+            for people who had a ticket to
+            <AppSelect
+              value={source?.slug ?? ""}
+              onValueChange={(sourceEventSlug) =>
+                setDraft((value) => ({ ...value, sourceEventSlug, ticketTypeId: "" }))
+              }
+              options={events.map((event) => ({ value: event.slug, label: event.title }))}
+              variant="field"
+              ariaLabel="Event they had a ticket to"
+              className="mt-2"
+            />
+          </div>
+          <div className="font-mono text-xs theme-muted">
+            which ticket
+            <AppSelect
+              value={ticketType?.id ?? ""}
+              onValueChange={(ticketTypeId) => setDraft((value) => ({ ...value, ticketTypeId }))}
+              options={(source?.ticketTypes ?? []).map((type) => ({
+                value: type.id,
+                label: type.name,
+              }))}
+              variant="field"
+              ariaLabel="Which ticket"
+              className="mt-2"
+            />
+          </div>
           <label className="font-mono text-xs theme-muted">
             claim by
             <input
@@ -235,23 +267,18 @@ export function CreditsPanel({
               className="mt-2 min-h-11 w-full rounded-md border theme-border bg-transparent px-3 text-foreground"
             />
           </label>
-          <label className="font-mono text-xs theme-muted sm:col-span-2">
-            reason / audit note
-            <textarea
-              value={draft.reason}
-              onChange={(event) => setDraft((value) => ({ ...value, reason: event.target.value }))}
-              className="mt-2 min-h-24 w-full rounded-md border theme-border bg-transparent p-3 text-foreground"
-            />
-          </label>
-          <button disabled={busy} className="mh-action mh-action--primary sm:col-span-2 sm:w-fit">
+          <button
+            disabled={busy || !ticketType}
+            className="mh-action mh-action--primary sm:col-span-2 sm:w-fit"
+          >
             {busy ? "creating…" : "create without sending"}
           </button>
         </form>
       ) : null}
 
-      <div className="border-t theme-border">
+      <div>
         {campaigns.length === 0 ? (
-          <p className="py-8 font-mono text-xs theme-muted">No credit campaigns yet.</p>
+          <p className="font-mono text-xs theme-muted">No credit campaigns yet.</p>
         ) : (
           campaigns.map((campaign) => (
             <article key={campaign.id} className="border-b theme-border py-5">
@@ -269,12 +296,12 @@ export function CreditsPanel({
                     </AdminStatus>
                   </div>
                   <p className="mt-2 font-mono text-xs theme-muted">
-                    {money(campaign.amountMinor, campaign.currency)} per ticket · {campaign.units}{" "}
+                    {money(campaign.amountMinor, campaign.currency)} per ticket, {campaign.units}{" "}
                     units across {campaign.recipients} people
                   </p>
                   <p className="mt-1 font-mono text-xs theme-muted">
-                    {campaign.claimedRecipients} claimed · {campaign.claimedUnits} units saved ·{" "}
-                    {campaign.redeemedUnits} redeemed · {campaign.revokedRecipients} revoked
+                    {campaign.claimedRecipients} claimed, {campaign.claimedUnits} units saved,{" "}
+                    {campaign.redeemedUnits} redeemed, {campaign.revokedRecipients} revoked
                   </p>
                 </div>
                 <div className="text-left font-mono text-xs sm:text-right">
@@ -297,8 +324,7 @@ export function CreditsPanel({
                       Where these credits work
                     </h4>
                     <p className="mt-2 max-w-2xl font-mono text-xs leading-relaxed theme-muted">
-                      Select the next event when it exists. Checkout then applies at most one credit
-                      unit to each admission ticket; no event selected means nothing is deducted.
+                      One comes off each ticket. No event, nothing comes off.
                     </p>
                     <div className="admin-form-row mt-4 grid gap-3 sm:grid-cols-[1fr_15rem_auto] sm:items-end">
                       <label className="font-mono text-xs theme-muted">
@@ -405,10 +431,10 @@ export function CreditsPanel({
                         <div>
                           <p>{grant.displayName || grant.email}</p>
                           <p className="mt-1 theme-muted">
-                            {grant.displayName ? `${grant.email} · ` : ""}
-                            {grant.remainingUnits} remaining of {grant.units} ·{" "}
-                            {grant.reservedUnits ? `${grant.reservedUnits} in checkout · ` : ""}
-                            {grant.redeemedUnits ? `${grant.redeemedUnits} used · ` : ""}
+                            {grant.displayName ? `${grant.email}, ` : ""}
+                            {grant.remainingUnits} remaining of {grant.units},{" "}
+                            {grant.reservedUnits ? `${grant.reservedUnits} in checkout, ` : ""}
+                            {grant.redeemedUnits ? `${grant.redeemedUnits} used, ` : ""}
                             {grant.revokedAt
                               ? "revoked"
                               : grant.claimedAt

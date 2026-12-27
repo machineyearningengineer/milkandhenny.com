@@ -1,5 +1,6 @@
 "use client";
 
+import { SITE_TIME_ZONE } from "@/lib/shared/config";
 import { useState } from "react";
 import { Link } from "@tanstack/react-router";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
@@ -18,7 +19,7 @@ function formatWindow(value: number | null): string {
   return new Date(value * 1000).toLocaleTimeString("en-GB", {
     hour: "2-digit",
     minute: "2-digit",
-    timeZone: "Europe/London",
+    timeZone: SITE_TIME_ZONE,
   });
 }
 
@@ -108,7 +109,6 @@ export function BestDressedPanel({
 
   const revokeCodes = async () => {
     const accepted = await confirm({
-      eyebrow: "best dressed",
       title: "Revoke every unused vote code?",
       description: "Printed and shared codes will stop working immediately.",
       confirmLabel: "revoke codes",
@@ -130,7 +130,6 @@ export function BestDressedPanel({
 
   const clearVotes = async () => {
     const accepted = await confirm({
-      eyebrow: "best dressed",
       title: "Clear all votes and start a new round?",
       description: "This permanently removes the current leaderboard and lets everyone vote again.",
       confirmLabel: "clear votes",
@@ -160,18 +159,9 @@ export function BestDressedPanel({
     <section aria-labelledby="best-dressed-heading" className="space-y-8" inert={!hydrated}>
       <div className="flex flex-wrap items-start justify-between gap-4 border-b theme-border pb-6">
         <div>
-          <p className="font-mono text-micro font-bold uppercase tracking-widest theme-muted">
-            party vote
-          </p>
-          <h2
-            id="best-dressed-heading"
-            className="mt-2 font-serif text-3xl font-semibold tracking-tight"
-          >
+          <h2 id="best-dressed-heading" className="font-serif text-2xl">
             Best dressed
           </h2>
-          <p className="mt-2 max-w-lg font-mono text-xs leading-relaxed theme-muted">
-            Open voting, create one-use codes, and watch the results from one place.
-          </p>
         </div>
         <Link
           to="/best-dressed"
@@ -199,7 +189,7 @@ export function BestDressedPanel({
             >
               {windowState?.isOpen
                 ? `open until ${formatWindow(windowState.openUntil)}`
-                : "closed · a code is required"}
+                : "closed, a code is required"}
             </AdminStatus>
           </div>
           <label className="block">
@@ -343,7 +333,7 @@ export function BestDressedPanel({
           </div>
         </div>
         {snapshot?.leaderboard.length ? (
-          <ol className="divide-y theme-border border-y theme-border">
+          <ol className="divide-y theme-divide border-y theme-border">
             {snapshot.leaderboard.map((entry, index) => (
               <li
                 key={entry.name}

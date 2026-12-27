@@ -1,5 +1,6 @@
 "use client";
 
+import { SITE_TIME_ZONE } from "@/lib/shared/config";
 import { Disclosure, DisclosureSummary } from "@/components/Disclosure";
 import { useCallback, useEffect, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
@@ -28,19 +29,19 @@ function formatReportedAt(value: string) {
   return date.toLocaleString("en-GB", {
     dateStyle: "medium",
     timeStyle: "short",
-    timeZone: "Europe/London",
+    timeZone: SITE_TIME_ZONE,
   });
 }
 
 function contextHeading(context: AdminReportGroup["latestContext"]) {
-  if ("country" in context) return `${context.country.name} · ${context.result.score}/100`;
+  if ("country" in context) return `${context.country.name}, ${context.result.score}/100`;
   if ("game" in context)
-    return `${context.game}${context.roomId ? ` · room ${context.roomId}` : ""}`;
+    return `${context.game}${context.roomId ? `, room ${context.roomId}` : ""}`;
   if ("fileCount" in context)
-    return `${context.surface} upload${context.phase ? ` · ${context.phase}` : ""}`;
+    return `${context.surface} upload${context.phase ? `, ${context.phase}` : ""}`;
   if ("deckId" in context || "slideIndex" in context)
-    return `${context.surface}${context.deckId ? ` · deck ${context.deckId}` : ""}`;
-  return `${context.surface}${"operation" in context && context.operation ? ` · ${context.operation}` : ""}`;
+    return `${context.surface}${context.deckId ? `, deck ${context.deckId}` : ""}`;
+  return `${context.surface}${"operation" in context && context.operation ? `, ${context.operation}` : ""}`;
 }
 
 function contextFacts(context: AdminReportGroup["latestContext"]) {
@@ -178,9 +179,6 @@ export function ReportsPanel({
       <div className="flex flex-wrap items-end justify-between gap-4">
         <div>
           <p className="font-mono text-xs theme-muted">user reports</p>
-          <p className="mt-1 font-mono text-micro theme-faint">
-            grouped by issue · ordered by active decayed priority · retained without deletion
-          </p>
         </div>
         <div className="flex items-center gap-4">
           <label className="inline-flex min-h-11 items-center gap-2 font-mono text-xs theme-muted">
@@ -232,11 +230,11 @@ export function ReportsPanel({
                 <div className="min-w-0">
                   <p className="font-mono text-sm">{contextHeading(context)}</p>
                   <p className="mt-1 font-mono text-xs theme-muted">
-                    {report.label} · {report.activeCount} active / {report.count} total · priority{" "}
-                    {report.priority.toFixed(2)} · {report.severity}
+                    {report.label}, {report.activeCount} active / {report.count} total, priority{" "}
+                    {report.priority.toFixed(2)}, {report.severity}
                   </p>
                   <p className="font-mono text-micro theme-faint">
-                    latest {formatReportedAt(report.latestReportedAt)} · first{" "}
+                    latest {formatReportedAt(report.latestReportedAt)}, first{" "}
                     {formatReportedAt(report.firstReportedAt)}
                   </p>
                 </div>
@@ -269,9 +267,7 @@ export function ReportsPanel({
 
               {report.userDetails.length ? (
                 <div className="mt-3 border-t theme-border pt-3">
-                  <p className="font-mono text-micro uppercase tracking-[0.12em] theme-muted">
-                    user details
-                  </p>
+                  <p className="font-mono text-micro theme-muted">user details</p>
                   <div className="mt-1 space-y-2">
                     {report.userDetails.map((detail) => (
                       <p
@@ -319,7 +315,7 @@ export function ReportsPanel({
 
               <Disclosure className="mt-3 border-t theme-border pt-3">
                 <DisclosureSummary className="min-h-11 cursor-pointer select-none font-mono text-xs theme-muted">
-                  diagnostic context · {context.diagnostics.trail.length} recent actions
+                  diagnostic context: {context.diagnostics.trail.length} recent actions
                 </DisclosureSummary>
                 <div className="mt-2 flex justify-end">
                   <button

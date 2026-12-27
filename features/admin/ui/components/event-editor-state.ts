@@ -1,3 +1,4 @@
+import { SITE_TIME_ZONE } from "@/lib/shared/config";
 import type {
   EventRecord,
   EventStatus,
@@ -65,7 +66,7 @@ export const EMPTY_DRAFT: Draft = {
   startsAt: "",
   doorsAt: "",
   endsAt: "",
-  timezone: "Europe/London",
+  timezone: SITE_TIME_ZONE,
   area: "",
   venueName: "",
   address: "",

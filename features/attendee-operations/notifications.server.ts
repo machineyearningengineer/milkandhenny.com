@@ -578,7 +578,9 @@ export async function sendOperationsDigests(now = new Date()): Promise<{
     if (people) items.unshift({ title: peopleTitle, body: waiting.join(", "), deep_link: "" });
     const inboxUrl = buildAppUrl(
       origin,
-      onlyPeople ? `/admin?view=events&event=${INVITATION_EVENT_SLUG}` : "/admin?view=operations",
+      onlyPeople
+        ? `/admin?view=events&event=${INVITATION_EVENT_SLUG}&tab=invitation`
+        : "/admin?view=operations",
     );
     const heading = onlyPeople
       ? peopleTitle

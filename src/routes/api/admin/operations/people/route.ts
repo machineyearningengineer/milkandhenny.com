@@ -8,8 +8,14 @@ import {
   restorePersonAcquisition,
   restrictPersonAcquisition,
 } from "@/features/attendee-operations/identity-manager.server";
+import { MAX_TRANSFER_TOTAL_BYTES } from "@/features/transfers/store.server";
 import { apiErrorFromRequest } from "@/lib/platform/api-error";
-import { setAccountPermission } from "@/features/attendee-access/account-permissions.server";
+import {
+  setAccountPermission,
+  setAccountUploadLimit,
+} from "@/features/attendee-access/account-permissions.server";
+
+const GIGABYTE = 1024 ** 3;
 
 async function handleGET(request: Request) {
   const auth = await requireAuthWithPayload(request, "admin");
@@ -43,7 +49,8 @@ async function handlePATCH(request: Request) {
         body.action !== "restore" &&
         body.action !== "remove-email" &&
         body.action !== "grant-transfer-creator" &&
-        body.action !== "revoke-transfer-creator")
+        body.action !== "revoke-transfer-creator" &&
+        body.action !== "limit-transfers")
     ) {
       return Response.json({ error: "Person, action, and reason are required" }, { status: 400 });
     }
@@ -60,6 +67,23 @@ async function handlePATCH(request: Request) {
       });
       return result.ok
         ? Response.json({ action: body.action, ...result.value })
+        : Response.json({ error: result.error }, { status: result.status });
+    }
+    if (body.action === "limit-transfers") {
+      const gigabytes = Number(body.maxGigabytes);
+      const most = MAX_TRANSFER_TOTAL_BYTES / GIGABYTE;
+      if (!Number.isInteger(gigabytes) || gigabytes < 1 || gigabytes > most) {
+        return Response.json({ error: `Choose between 1 and ${most} GB` }, { status: 400 });
+      }
+      const result = await setAccountUploadLimit({
+        personId: body.personId,
+        maxTotalBytes: gigabytes * GIGABYTE,
+        actorId,
+        actorType,
+        reason: body.reason,
+      });
+      return result.ok
+        ? Response.json({ action: body.action, maxGigabytes: gigabytes })
         : Response.json({ error: result.error }, { status: result.status });
     }
     if (body.action === "remove-email") {

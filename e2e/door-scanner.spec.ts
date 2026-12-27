@@ -133,7 +133,7 @@ async function checkedInAt(guest: Guest): Promise<Date | null> {
 /** Guests this phone still has to send, oldest first. */
 function waitingGuests(page: Page): Promise<string[]> {
   return page.evaluate((slug) => {
-    const shift = JSON.parse(sessionStorage.getItem(`mah:door-shift:v1:${slug}`) ?? "{}");
+    const shift = JSON.parse(localStorage.getItem(`mah:door-shift:v1:${slug}`) ?? "{}");
     return (shift.queue ?? []).map((entry: { ticketId: string }) => entry.ticketId);
   }, eventSlug);
 }

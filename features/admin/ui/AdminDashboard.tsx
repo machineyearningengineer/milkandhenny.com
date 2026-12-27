@@ -1,34 +1,29 @@
 "use client";
 
 import { Disclosure, DisclosureSummary } from "@/components/Disclosure";
-import {
-  lazy,
-  Suspense,
-  useCallback,
-  useEffect,
-  useLayoutEffect,
-  useRef,
-  useState,
-  type ReactNode,
-} from "react";
+import { lazy, Suspense, useCallback, useEffect, useState, type ReactNode } from "react";
 import { Link } from "@tanstack/react-router";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import type { GlobalAdminPermissionSet } from "@/features/attendee-operations/types";
 import { SITE_BRAND } from "@/lib/shared/config";
 import { AdminCommandPalette } from "./components/AdminCommandPalette";
+import { AdminAreaHeader, AdminAreaNav } from "./components/AdminSectionNav";
 import {
-  AdminSectionNav,
-  OPERATIONS_TABS,
+  adminPlaceFor,
   type AdminDestination,
   type AdminSection,
   type CommunicationsTab,
   type OperationsTab,
-} from "./components/AdminSectionNav";
+} from "./admin-places";
+import { getAdminAttentionItems } from "./admin-attention";
+import { adminTodayQuery } from "../today.queries";
 import { useAdminAuth } from "@/features/auth/useAdminAuth";
 import { useActionDialog } from "@/hooks/useActionDialog";
 import { useAdminAutoRefresh } from "./hooks/useAdminAutoRefresh";
 import { formatRemaining } from "./format";
+import { AdminToast } from "./components/AdminToast";
 import { AdminStatus } from "./components/AdminStatus";
+import { canAccessAdminDestination } from "./admin-permissions";
 import { adminContentSummaryQuery } from "../content-summary.queries";
 import { homePageQuery } from "@/features/site/home.queries";
 import { adminSystemHealthQuery } from "@/features/system/admin-health.queries";
@@ -44,9 +39,6 @@ const ContentPanel = lazy(() =>
 );
 const TransfersPanel = lazy(() =>
   import("./components/TransfersPanel").then((module) => ({ default: module.TransfersPanel })),
-);
-const ReportsPanel = lazy(() =>
-  import("./components/ReportsPanel").then((module) => ({ default: module.ReportsPanel })),
 );
 const EventsPanel = lazy(() =>
   import("./components/EventsPanel").then((module) => ({ default: module.EventsPanel })),
@@ -67,9 +59,15 @@ const BestDressedPanel = lazy(() =>
     default: module.BestDressedPanel,
   })),
 );
-const AdminOverviewPanel = lazy(() =>
-  import("./components/AdminOverviewPanel").then((module) => ({
-    default: module.AdminOverviewPanel,
+const TodayPanel = lazy(() =>
+  import("./components/TodayPanel").then((module) => ({ default: module.TodayPanel })),
+);
+const AlertSettings = lazy(() =>
+  import("./components/AlertSettings").then((module) => ({ default: module.AlertSettings })),
+);
+const AdminAccessSettings = lazy(() =>
+  import("./components/AdminAccessSettings").then((module) => ({
+    default: module.AdminAccessSettings,
   })),
 );
 const SystemHealthPanel = lazy(() =>
@@ -81,6 +79,9 @@ const CommunicationsPanel = lazy(() =>
   import("./components/CommunicationsPanel").then((module) => ({
     default: module.CommunicationsPanel,
   })),
+);
+const PeoplePanel = lazy(() =>
+  import("./components/PeoplePanel").then((module) => ({ default: module.PeoplePanel })),
 );
 const AttendeeOperationsPanel = lazy(() =>
   import("./components/AttendeeOperationsPanel").then((module) => ({
@@ -107,17 +108,16 @@ export function AdminDashboard({
   operationsTab,
   targetEvent,
   eventWorkspace = "events",
-  onEventWorkspaceChange,
-  onSelectedEventChange,
+  tab,
   targetTicket,
   targetPerson,
+  opened,
   emailStatus,
   emailQuery,
   onNavigate,
-  onViewChange,
   onCommunicationTabChange,
   onCommunicationEventChange,
-  onOperationsTabChange,
+  onOpenedChange,
   onOperationsPersonChange,
   permissions,
 }: {
@@ -127,17 +127,18 @@ export function AdminDashboard({
   operationsTab: OperationsTab;
   targetEvent?: string;
   eventWorkspace?: EventWorkspace;
-  onEventWorkspaceChange?: (workspace: EventWorkspace) => void;
-  onSelectedEventChange?: (slug?: string) => void;
+  /** Which tab of the event, the site or the settings is open. */
+  tab?: string;
   targetTicket?: string;
   targetPerson?: string;
+  /** The game or event opened inside this page. */
+  opened?: string;
   emailStatus?: string;
   emailQuery?: string;
   onNavigate: (destination: AdminDestination) => void;
-  onViewChange: (section: AdminSection) => void;
   onCommunicationTabChange: (tab: CommunicationsTab) => void;
   onCommunicationEventChange: (eventSlug: string) => void;
-  onOperationsTabChange: (tab: OperationsTab) => void;
+  onOpenedChange: (opened?: string, replace?: boolean) => void;
   onOperationsPersonChange: (personId?: string) => void;
   permissions: GlobalAdminPermissionSet;
 }) {
@@ -146,7 +147,8 @@ export function AdminDashboard({
   const [inboxRefreshHalted, setInboxRefreshHalted] = useState(false);
   const contentQuery = useQuery({
     ...adminContentSummaryQuery,
-    enabled: permissions.manageContent && (view === "overview" || view === "content"),
+    enabled:
+      permissions.manageContent && (view === "overview" || (view === "content" && tab === "words")),
   });
   const content = contentQuery.data ?? null;
   const systemQuery = useQuery({
@@ -163,20 +165,27 @@ export function AdminDashboard({
     enabled: permissions.viewOperations && !inboxRefreshHalted,
   });
   const refetchInbox = inboxQuery.refetch;
-  const operationsUnread = inboxQuery.data?.unread ?? 0;
-  const operationsUnresolvedByCategory = inboxQuery.data?.unresolvedByCategory ?? {};
-  const operationsRecent = inboxQuery.data?.items.slice(0, 3) ?? [];
+  const todayQuery = useQuery({ ...adminTodayQuery, enabled: permissions.viewOperations });
+  const inboxItems = inboxQuery.data?.items ?? [];
   const loading = contentQuery.isFetching || systemQuery.isFetching;
   const { confirm: confirmAction, dialog: actionDialog } = useActionDialog();
   const [statusMessage, setStatusMessage] = useState("");
   const [errorMessage, setErrorMessage] = useState("");
+  const clearStatus = useCallback(() => setStatusMessage(""), []);
+  const clearError = useCallback(() => setErrorMessage(""), []);
+  const loadProblem = contentQuery.isError
+    ? "The list of what's on the site couldn't be loaded"
+    : systemQuery.isError
+      ? "The health check couldn't be loaded"
+      : inboxQuery.isError
+        ? "Today's list couldn't be loaded"
+        : "";
+  useEffect(() => {
+    if (loadProblem) setErrorMessage(loadProblem);
+  }, [loadProblem]);
   const [revokeLoading, setRevokeLoading] = useState<"admin" | "all" | null>(null);
-  const [attentionOpen, setAttentionOpen] = useState(false);
+  const [sessionsOpen, setSessionsOpen] = useState(false);
   const [qualityReviewOpen, setQualityReviewOpen] = useState(false);
-  const eventWorkspaceNavRef = useRef<HTMLDivElement>(null);
-  const eventWorkspaceScrollPositions = useRef(new Map<EventWorkspace, number>());
-  const pendingEventWorkspaceScrollTop = useRef<number | null>(null);
-
   useEffect(() => {
     const status = (systemQuery.error as { status?: number } | null)?.status;
     if (status && status >= 400 && status < 500) setSystemRefreshHalted(true);
@@ -210,26 +219,10 @@ export function AdminDashboard({
     [queryClient, refreshContentSummary],
   );
 
-  useLayoutEffect(() => {
-    const targetTop = pendingEventWorkspaceScrollTop.current;
-    if (targetTop === null) return;
-    pendingEventWorkspaceScrollTop.current = null;
-    window.scrollTo(0, targetTop);
-    let settleFrame = 0;
-    const frame = window.requestAnimationFrame(() => {
-      settleFrame = window.requestAnimationFrame(() => window.scrollTo(0, targetTop));
-    });
-    return () => {
-      window.cancelAnimationFrame(frame);
-      window.cancelAnimationFrame(settleFrame);
-    };
-  }, [eventWorkspace]);
-
   useEffect(() => {
     setStatusMessage("");
     setErrorMessage("");
-    setAttentionOpen(false);
-  }, [view]);
+  }, [view, tab, communicationTab, operationsTab]);
 
   const refreshSystemSnapshot = useCallback(async () => {
     const result = await refetchSystem();
@@ -260,11 +253,17 @@ export function AdminDashboard({
   }, [refetchInbox]);
 
   useAdminAutoRefresh({
-    enabled: permissions.viewOperations && !inboxRefreshHalted,
+    // Elsewhere the menu only needs the number it already has.
+    enabled: view === "overview" && permissions.viewOperations && !inboxRefreshHalted,
     cadence: "monitoring",
     identity: "admin-operations-inbox",
     refreshOnEnable: false,
-    refresh: () => refreshOperationsInbox(),
+    refresh: async () => {
+      await Promise.all([
+        refreshOperationsInbox(),
+        queryClient.invalidateQueries({ queryKey: adminTodayQuery.queryKey }),
+      ]);
+    },
   });
 
   const handleAttendeeOperationsStatus = useCallback(
@@ -284,36 +283,6 @@ export function AdminDashboard({
     [onNavigate],
   );
 
-  const handleViewChange = useCallback(
-    (section: AdminSection) => {
-      setStatusMessage("");
-      setErrorMessage("");
-      onViewChange(section);
-    },
-    [onViewChange],
-  );
-
-  const handleEventWorkspaceChange = (workspace: EventWorkspace) => {
-    if (workspace === activeEventWorkspace) return;
-    if (activeEventWorkspace) {
-      eventWorkspaceScrollPositions.current.set(activeEventWorkspace, window.scrollY);
-    }
-    pendingEventWorkspaceScrollTop.current =
-      eventWorkspaceScrollPositions.current.get(workspace) ?? window.scrollY;
-    onEventWorkspaceChange?.(workspace);
-  };
-
-  const openNotification = async (item: (typeof operationsRecent)[number]) => {
-    if (item.unread) {
-      await authFetch("/api/admin/operations/inbox", {
-        method: "PATCH",
-        headers: { "content-type": "application/json" },
-        body: JSON.stringify({ id: item.id, read: true }),
-      }).catch(() => undefined);
-    }
-    window.location.assign(item.deepLink);
-  };
-
   const ensureStepUpToken = async (): Promise<string | null> => {
     const result = await ensureStepUpTokenResult();
     if (!result.ok) {
@@ -330,7 +299,6 @@ export function AdminDashboard({
     const label = role === "admin" ? "admin sessions" : "all sessions";
     if (
       !(await confirmAction({
-        eyebrow: "session security",
         title: `Revoke ${label}?`,
         description: "This immediately invalidates every affected active token.",
         confirmLabel: "revoke sessions",
@@ -379,199 +347,80 @@ export function AdminDashboard({
     }
   };
 
-  const availableEventWorkspaces: Array<{ id: EventWorkspace; label: string }> = [
-    ...(permissions.viewOperations ? [{ id: "events" as const, label: "tickets" }] : []),
-    ...(permissions.manageContent ? [{ id: "pitches" as const, label: "pitches" }] : []),
-  ];
-  const activeEventWorkspace = availableEventWorkspaces.some(
-    (workspace) => workspace.id === eventWorkspace,
-  )
-    ? eventWorkspace
-    : availableEventWorkspaces[0]?.id;
+  const activeEventWorkspace: EventWorkspace =
+    (eventWorkspace === "pitches" || !permissions.viewOperations) && permissions.manageContent
+      ? "pitches"
+      : "events";
+  const place = adminPlaceFor({
+    section: view,
+    operationsTab,
+    communicationTab,
+    eventWorkspace: activeEventWorkspace,
+    tab,
+  });
+  // The inbox already lists each failed email, so the system check does not repeat them.
+  const attention = getAdminAttentionItems(content, debugData).filter((item) =>
+    canAccessAdminDestination(item.destination, permissions),
+  );
+  const ownHeading = view === "overview" || place.area === "events";
+  const stepUpProps = {
+    authFetch,
+    onError: setErrorMessage,
+    onStatus: setStatusMessage,
+    ensureStepUpToken: ensureStepUpTokenResult,
+    withStepUpHeaders,
+  };
 
   return (
-    <div className="mx-auto max-w-7xl px-4 pt-5 pb-24 sm:px-6 sm:pt-12 lg:px-8">
-      <header className="mb-6">
-        <div className="flex items-center justify-end gap-4">
-          <div className="flex items-center gap-4">
-            {permissions.viewOperations ? (
-              <div className="relative">
-                <button
-                  type="button"
-                  onClick={() => setAttentionOpen((current) => !current)}
-                  aria-expanded={attentionOpen}
-                  aria-controls="operations-attention-popover"
-                  aria-label={`${operationsUnread} unread admin notification${operationsUnread === 1 ? "" : "s"}`}
-                  className="relative inline-flex min-h-11 items-center gap-2 font-mono text-xs theme-muted hover:opacity-70"
-                >
-                  <NotificationBell />
-                  <span className="hidden sm:inline">notifications</span>
-                  {operationsUnread ? (
-                    <AdminStatus tone="attention" className="font-bold">
-                      {operationsUnread}
-                    </AdminStatus>
-                  ) : null}
-                </button>
-                {attentionOpen ? (
-                  <section
-                    id="operations-attention-popover"
-                    aria-label="Recent admin notifications"
-                    className="absolute right-0 z-30 mt-2 w-[min(22rem,calc(100vw-3rem))] border theme-border bg-background p-4 shadow-lg"
-                  >
-                    <p className="font-mono text-micro uppercase tracking-widest theme-muted">
-                      notifications
-                    </p>
-                    {operationsRecent.length ? (
-                      <ul className="mt-2 divide-y theme-border">
-                        {operationsRecent.map((item) => (
-                          <li key={item.id} className="py-3">
-                            <button
-                              type="button"
-                              onClick={() => void openNotification(item)}
-                              className="block w-full min-h-11 py-1 text-left hover:opacity-70"
-                            >
-                              <span className="block font-serif">{item.title}</span>
-                              <span className="mt-1 block font-mono text-micro theme-muted">
-                                <AdminStatus
-                                  tone={
-                                    item.severity === "critical"
-                                      ? "danger"
-                                      : item.status === "resolved"
-                                        ? "positive"
-                                        : item.unread ||
-                                            item.severity === "warning" ||
-                                            item.severity === "prompt"
-                                          ? "attention"
-                                          : "neutral"
-                                  }
-                                >
-                                  {item.unread ? "unread · " : ""}
-                                  {item.status} · {item.severity}
-                                </AdminStatus>{" "}
-                                · {item.category}
-                              </span>
-                              <span className="mt-1 block font-mono text-micro leading-relaxed theme-faint">
-                                {item.body}
-                              </span>
-                            </button>
-                          </li>
-                        ))}
-                      </ul>
-                    ) : (
-                      <p className="mt-3 font-mono text-xs theme-muted">Nothing needs attention.</p>
-                    )}
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setAttentionOpen(false);
-                        window.location.assign("/admin?view=overview#notifications");
-                      }}
-                      className="mt-3 min-h-11 font-mono text-xs underline hover:opacity-70"
-                    >
-                      open notification inbox →
-                    </button>
-                  </section>
-                ) : null}
-              </div>
-            ) : null}
-            <AdminCommandPalette onNavigate={handleNavigate} permissions={permissions} />
-          </div>
+    <div className="mx-auto max-w-5xl accent-[var(--foreground)] px-4 pt-4 pb-32 sm:px-6 sm:pb-24 sm:pt-8 lg:px-8">
+      <header className="mb-8 flex flex-wrap items-center gap-x-8 pr-14">
+        {/* The lamp cord hangs in the right-hand corner, so nothing is put under it. */}
+        <Link to="/" className="mr-auto font-serif text-lg font-semibold hover:opacity-70 md:mr-0">
+          {SITE_BRAND}
+        </Link>
+        <AdminAreaNav
+          active={place.area}
+          permissions={permissions}
+          waiting={
+            (inboxQuery.data?.unresolved ?? 0) +
+            attention.length +
+            (permissions.manageEvents
+              ? Number(Boolean(todayQuery.data?.askedFor)) +
+                Number(Boolean(todayQuery.data?.waiting))
+              : 0)
+          }
+          onNavigate={handleNavigate}
+        />
+        <div className="md:ml-auto">
+          <AdminCommandPalette onNavigate={handleNavigate} permissions={permissions} />
         </div>
-        <h1 className="mt-2 font-serif text-4xl font-semibold tracking-tight">
-          <Link to="/" className="hover:opacity-80 transition-opacity">
-            {SITE_BRAND}
-          </Link>{" "}
-          <span className="theme-muted font-normal">admin</span>
-        </h1>
-        <AdminSectionNav active={view} onChange={handleViewChange} permissions={permissions} />
       </header>
 
-      {statusMessage ||
-      errorMessage ||
-      contentQuery.isError ||
-      systemQuery.isError ||
-      inboxQuery.isError ? (
-        <div className="mb-4 font-mono text-xs" aria-live="polite">
-          {statusMessage ? (
-            <p role="status">
-              <AdminStatus tone="positive">{statusMessage}</AdminStatus>
-            </p>
-          ) : null}
-          {errorMessage ? (
-            <p role="alert">
-              <AdminStatus tone="danger">{errorMessage}</AdminStatus>
-            </p>
-          ) : null}
-          {contentQuery.isError ? (
-            <p role="alert">
-              <AdminStatus tone="danger">The content summary could not be loaded.</AdminStatus>
-            </p>
-          ) : null}
-          {systemQuery.isError ? (
-            <p role="alert">
-              <AdminStatus tone="danger">The system check could not be loaded.</AdminStatus>
-            </p>
-          ) : null}
-          {inboxQuery.isError ? (
-            <p role="alert">
-              <AdminStatus tone="danger">The operations inbox could not be loaded.</AdminStatus>
-            </p>
-          ) : null}
-        </div>
-      ) : null}
+      <AdminToast
+        status={statusMessage}
+        error={errorMessage}
+        onClearStatus={clearStatus}
+        onClearError={clearError}
+      />
+
+      {ownHeading ? null : (
+        <AdminAreaHeader place={place} permissions={permissions} onNavigate={handleNavigate} />
+      )}
 
       {view === "events" ? (
-        <section aria-label="Events and tickets" className="space-y-10">
-          {availableEventWorkspaces.length > 1 ? (
-            <div
-              ref={eventWorkspaceNavRef}
-              className="sticky top-0 z-20 -mx-2 flex flex-wrap items-center gap-x-4 gap-y-1 border-b theme-border bg-background px-2 py-2"
-              role="tablist"
-              aria-label="Event workspaces"
-            >
-              <span className="mr-1 font-mono text-micro uppercase tracking-widest theme-faint">
-                workspace
-              </span>
-              {availableEventWorkspaces.map((workspace) => (
-                <button
-                  key={workspace.id}
-                  type="button"
-                  role="tab"
-                  aria-selected={activeEventWorkspace === workspace.id}
-                  aria-controls="event-workspace-panel"
-                  onClick={() => handleEventWorkspaceChange(workspace.id)}
-                  className={`relative inline-flex min-h-11 items-center gap-2 font-mono text-xs transition-opacity hover:opacity-70 ${
-                    activeEventWorkspace === workspace.id
-                      ? "font-bold text-foreground"
-                      : "theme-subtle"
-                  }`}
-                >
-                  {workspace.label}
-                  {activeEventWorkspace === workspace.id ? (
-                    <span
-                      aria-hidden="true"
-                      className="absolute inset-x-0 bottom-0 h-0.5 bg-[var(--prose-hashtag)]"
-                    />
-                  ) : null}
-                </button>
-              ))}
-            </div>
-          ) : null}
+        <section aria-label={place.label}>
           <PanelBoundary label="event tools">
-            <div
-              id="event-workspace-panel"
-              role="tabpanel"
-              className="min-h-[75vh] [overflow-anchor:none]"
-            >
+            <div className="min-h-[75vh] [overflow-anchor:none]">
               {activeEventWorkspace === "events" && permissions.viewOperations ? (
                 <EventsPanel
+                  tab={tab}
+                  onNavigate={handleNavigate}
                   authFetch={authFetch}
                   onError={setErrorMessage}
                   onStatus={setStatusMessage}
                   ensureStepUpToken={ensureStepUpTokenResult}
                   withStepUpHeaders={withStepUpHeaders}
                   initialEventSlug={targetEvent}
-                  onSelectedEventChange={onSelectedEventChange}
                   permissions={permissions}
                 />
               ) : null}
@@ -613,17 +462,19 @@ export function AdminDashboard({
         <section aria-label="Games" className="space-y-10">
           <PanelBoundary label="game operations">
             <GamePoolsPanel
+              expanded={opened}
+              onExpand={onOpenedChange}
               authFetch={authFetch}
               onError={setErrorMessage}
               onStatus={setStatusMessage}
             />
             <Disclosure
-              className="border-t theme-border pt-4"
+              className="max-w-2xl"
               open={qualityReviewOpen}
               onToggle={(event) => setQualityReviewOpen(event.currentTarget.open)}
             >
-              <DisclosureSummary className="min-h-11 cursor-pointer font-mono text-xs">
-                puzzle quality · review upcoming approvals
+              <DisclosureSummary className="flex min-h-11 cursor-pointer items-center font-mono text-xs">
+                hot and cold: check the coming puzzles
               </DisclosureSummary>
               {qualityReviewOpen ? <HotAndColdReviewPanel onError={setErrorMessage} /> : null}
             </Disclosure>
@@ -633,87 +484,67 @@ export function AdminDashboard({
 
       {view === "operations" ? (
         <PanelBoundary label="people and support">
-          <AttendeeOperationsPanel
-            authFetch={authFetch}
-            onError={setErrorMessage}
-            onStatus={handleAttendeeOperationsStatus}
-            ensureStepUpToken={ensureStepUpTokenResult}
-            withStepUpHeaders={withStepUpHeaders}
-            tab={operationsTab}
-            onTabChange={onOperationsTabChange}
-            initialEvent={targetEvent}
-            initialTicket={targetTicket}
-            initialPerson={targetPerson}
-            onPersonChange={onOperationsPersonChange}
-            availableTabs={OPERATIONS_TABS.filter((tab) =>
-              tab === "people" ? permissions.managePeople : permissions.viewOperations,
-            )}
-          />
+          {operationsTab === "people" ? (
+            <PeoplePanel
+              {...stepUpProps}
+              onStatus={handleAttendeeOperationsStatus}
+              personId={targetPerson ?? targetTicket}
+              initialSearch={targetEvent}
+              onPersonChange={onOperationsPersonChange}
+              onNavigate={handleNavigate}
+              permissions={permissions}
+            />
+          ) : (
+            <AttendeeOperationsPanel
+              authFetch={authFetch}
+              onError={setErrorMessage}
+              onStatus={handleAttendeeOperationsStatus}
+              tab={operationsTab}
+            />
+          )}
         </PanelBoundary>
       ) : null}
 
       {view === "settings" ? (
-        <PanelBoundary label="access policies">
-          <AttendeeSettingsPanel
-            authFetch={authFetch}
-            onError={setErrorMessage}
-            onStatus={setStatusMessage}
-            ensureStepUpToken={ensureStepUpTokenResult}
-            withStepUpHeaders={withStepUpHeaders}
-          />
+        <PanelBoundary label="settings">
+          {place.id === "guest-options" ? (
+            <>
+              <AttendeeSettingsPanel
+                {...stepUpProps}
+                chosenSlug={opened}
+                onChoose={(slug) => onOpenedChange(slug, true)}
+              />
+              <button
+                type="button"
+                onClick={() => handleNavigate({ section: "operations", operationsTab: "preview" })}
+                className="mt-8 flex min-h-11 w-full max-w-xl items-center justify-between border-t theme-border font-mono text-xs theme-muted hover:text-foreground"
+              >
+                see the ticket pages as a guest does <span aria-hidden="true">›</span>
+              </button>
+            </>
+          ) : place.id === "alerts" ? (
+            <AlertSettings {...stepUpProps} />
+          ) : (
+            <AdminAccessSettings {...stepUpProps} />
+          )}
         </PanelBoundary>
       ) : null}
 
       <section className="space-y-10">
         {view === "overview" ? (
-          <>
-            <PanelBoundary label="overview">
-              <AdminOverviewPanel
-                content={content}
-                system={debugData}
-                loading={loading}
-                unresolvedByCategory={operationsUnresolvedByCategory}
-                onRefresh={() =>
-                  void Promise.all([
-                    refreshSystemSnapshot(),
-                    refreshOperationsInbox(),
-                    refreshContentSummary(),
-                  ])
-                }
-                onNavigate={handleNavigate}
-                permissions={permissions}
-              />
-            </PanelBoundary>
-
-            {permissions.viewAudit ? (
-              <PanelBoundary label="reports">
-                <ReportsPanel
-                  authFetch={authFetch}
-                  onError={setErrorMessage}
-                  onStatus={setStatusMessage}
-                />
-              </PanelBoundary>
-            ) : null}
-
-            {permissions.viewOperations ? (
-              <div className="border-t theme-border pt-8">
-                <PanelBoundary label="support inbox">
-                  <AttendeeOperationsPanel
-                    authFetch={authFetch}
-                    onError={setErrorMessage}
-                    onStatus={handleAttendeeOperationsStatus}
-                    ensureStepUpToken={ensureStepUpTokenResult}
-                    withStepUpHeaders={withStepUpHeaders}
-                    tab="inbox"
-                    onTabChange={onOperationsTabChange}
-                    onPersonChange={onOperationsPersonChange}
-                    inboxOnly
-                    availableTabs={["inbox"]}
-                  />
-                </PanelBoundary>
-              </div>
-            ) : null}
-          </>
+          <PanelBoundary label="today">
+            <TodayPanel
+              authFetch={authFetch}
+              onError={setErrorMessage}
+              onStatus={setStatusMessage}
+              inbox={inboxItems}
+              inboxLoaded={inboxQuery.isFetched}
+              attention={attention}
+              permissions={permissions}
+              onNavigate={handleNavigate}
+              onInboxChanged={() => refreshOperationsInbox()}
+            />
+          </PanelBoundary>
         ) : null}
 
         {view === "system" ? (
@@ -726,165 +557,193 @@ export function AdminDashboard({
               />
             </PanelBoundary>
 
-            <div className="border-t theme-border pt-6 space-y-3">
-              <div className="flex items-center justify-between gap-4">
-                <p className="font-mono text-xs theme-muted">multiplayer runtime</p>
-                <p className="font-mono text-micro theme-faint truncate">
-                  {debugData?.multiplayer.backplane.mode ?? "—"} fan-out · replica{" "}
-                  {debugData?.multiplayer.replica ?? "not checked"}
-                </p>
-              </div>
-              <div className="grid sm:grid-cols-2 gap-3 font-mono text-sm">
-                {debugData
-                  ? Object.entries(debugData.multiplayer.games).map(([game, metrics]) => (
-                      <div key={game} className="border theme-border rounded-md p-3 space-y-1">
-                        <div className="flex items-center justify-between gap-3">
-                          <p className="theme-muted text-xs">{game}</p>
-                          <p className="text-xs">
-                            <AdminStatus tone={metrics.activeSockets > 0 ? "positive" : "neutral"}>
-                              {metrics.activeSockets} active
-                            </AdminStatus>{" "}
-                            · {metrics.unauthenticatedSockets} pending
+            {permissions.manageGlobalSettings ? (
+              <button
+                type="button"
+                onClick={() => handleNavigate({ section: "content", tab: "maintenance" })}
+                className="flex min-h-11 w-full items-center justify-between border-t theme-border font-mono text-xs theme-muted hover:text-foreground"
+              >
+                tidy up broken links and unused files <span aria-hidden="true">›</span>
+              </button>
+            ) : null}
+            <Disclosure className="border-t theme-border">
+              <DisclosureSummary className="min-h-11 cursor-pointer py-3 font-mono text-xs theme-muted">
+                games, in technical detail
+              </DisclosureSummary>
+              <div className="space-y-3 pb-4">
+                <div className="flex items-center justify-between gap-4">
+                  <p className="font-mono text-xs theme-muted">multiplayer runtime</p>
+                  <p className="font-mono text-micro theme-faint truncate">
+                    {debugData?.multiplayer.backplane.mode ?? "—"} fan-out, replica{" "}
+                    {debugData?.multiplayer.replica ?? "not checked"}
+                  </p>
+                </div>
+                <div className="grid sm:grid-cols-2 gap-3 font-mono text-sm">
+                  {debugData
+                    ? Object.entries(debugData.multiplayer.games).map(([game, metrics]) => (
+                        <div key={game} className="border theme-border rounded-md p-3 space-y-1">
+                          <div className="flex items-center justify-between gap-3">
+                            <p className="theme-muted text-xs">{game}</p>
+                            <p className="text-xs">
+                              <AdminStatus
+                                tone={metrics.activeSockets > 0 ? "positive" : "neutral"}
+                              >
+                                {metrics.activeSockets} active
+                              </AdminStatus>{" "}
+                              , {metrics.unauthenticatedSockets} pending
+                            </p>
+                          </div>
+                          <p className="text-lg">{metrics.operations} operations</p>
+                          <p className="theme-faint text-micro">
+                            {metrics.operationFailures > 0 ? (
+                              <AdminStatus tone="danger">
+                                {metrics.operationFailures} failed
+                              </AdminStatus>
+                            ) : (
+                              <span>0 failed</span>
+                            )}{" "}
+                            ,{" "}
+                            {metrics.rateLimited > 0 ? (
+                              <AdminStatus tone="attention">
+                                {metrics.rateLimited} rate limited
+                              </AdminStatus>
+                            ) : (
+                              <span>0 rate limited</span>
+                            )}
+                          </p>
+                          <p className="theme-faint text-micro">
+                            {metrics.connections} socket connections, {metrics.reconnects}{" "}
+                            reconnects
+                          </p>
+                          <p className="theme-faint text-micro">
+                            reconciliation {metrics.reconciliation.averageMs ?? "—"}ms avg,{" "}
+                            {metrics.reconciliation.maxMs ?? "—"}ms max
+                          </p>
+                          <p className="theme-faint text-micro">
+                            socket closes{" "}
+                            {Object.entries(metrics.socketTerminations)
+                              .map(([reason, count]) => `${reason} ${count}`)
+                              .join(", ") || "none"}
                           </p>
                         </div>
-                        <p className="text-lg">{metrics.operations} operations</p>
-                        <p className="theme-faint text-micro">
-                          {metrics.operationFailures > 0 ? (
-                            <AdminStatus tone="danger">
-                              {metrics.operationFailures} failed
-                            </AdminStatus>
-                          ) : (
-                            <span>0 failed</span>
-                          )}{" "}
-                          ·{" "}
-                          {metrics.rateLimited > 0 ? (
-                            <AdminStatus tone="attention">
-                              {metrics.rateLimited} rate limited
-                            </AdminStatus>
-                          ) : (
-                            <span>0 rate limited</span>
-                          )}
-                        </p>
-                        <p className="theme-faint text-micro">
-                          {metrics.connections} socket connections · {metrics.reconnects} reconnects
-                        </p>
-                        <p className="theme-faint text-micro">
-                          reconciliation {metrics.reconciliation.averageMs ?? "—"}ms avg ·{" "}
-                          {metrics.reconciliation.maxMs ?? "—"}ms max
-                        </p>
-                        <p className="theme-faint text-micro">
-                          socket closes{" "}
-                          {Object.entries(metrics.socketTerminations)
-                            .map(([reason, count]) => `${reason} ${count}`)
-                            .join(" · ") || "none"}
-                        </p>
-                      </div>
-                    ))
-                  : null}
-                <div className="border theme-border rounded-md p-3 space-y-1">
-                  <p className="theme-muted text-xs">room locks</p>
-                  <p className="text-lg">
-                    {debugData?.multiplayer.roomLock.acquisitions ?? "—"} acquisitions
-                  </p>
-                  <p className="theme-faint text-micro">
-                    {(debugData?.multiplayer.roomLock.contention ?? 0) > 0 ? (
-                      <AdminStatus tone="attention">
-                        {debugData?.multiplayer.roomLock.contention} contended
-                      </AdminStatus>
-                    ) : (
-                      <span>{debugData?.multiplayer.roomLock.contention ?? "—"} contended</span>
-                    )}{" "}
-                    ·{" "}
-                    {(debugData?.multiplayer.roomLock.failures ?? 0) > 0 ? (
-                      <AdminStatus tone="danger">
-                        {debugData?.multiplayer.roomLock.failures} failed
-                      </AdminStatus>
-                    ) : (
-                      <span>{debugData?.multiplayer.roomLock.failures ?? "—"} failed</span>
-                    )}
-                  </p>
-                  <p className="theme-faint text-micro">
-                    wait {debugData?.multiplayer.roomLock.wait.averageMs ?? "—"}ms avg ·{" "}
-                    {debugData?.multiplayer.roomLock.wait.maxMs ?? "—"}ms max
-                  </p>
-                </div>
-              </div>
-              <p className="font-mono text-micro theme-faint">
-                Backplane {debugData?.multiplayer.backplane.published ?? "—"} published ·{" "}
-                {debugData?.multiplayer.backplane.received ?? "—"} received ·{" "}
-                {(debugData?.multiplayer.backplane.failures ?? 0) > 0 ? (
-                  <AdminStatus tone="danger">
-                    {debugData?.multiplayer.backplane.failures} failed
-                  </AdminStatus>
-                ) : (
-                  <span>{debugData?.multiplayer.backplane.failures ?? "—"} failed</span>
-                )}
-                . Per-replica counters reset on deploy; Railway logs retain operational history.
-              </p>
-              <p className="font-mono text-micro theme-faint">
-                Pools {debugData?.gamePools.openRuns ?? "—"} open runs ·{" "}
-                {debugData?.gamePools.openRooms ?? "—"} rooms ·{" "}
-                {debugData?.gamePools.activeAssignments ?? "—"} assignments · allocation{" "}
-                {debugData?.gamePools.allocation.averageMs ?? "—"}ms average ·{" "}
-                {(debugData?.gamePools.allocation.contention ?? 0) > 0 ? (
-                  <AdminStatus tone="attention">
-                    {debugData?.gamePools.allocation.contention} contended
-                  </AdminStatus>
-                ) : (
-                  <span>{debugData?.gamePools.allocation.contention ?? "—"} contended</span>
-                )}
-              </p>
-            </div>
-
-            {permissions.manageGlobalSettings ? (
-              <div className="border-t theme-border pt-6 space-y-3">
-                <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-                  <p className="font-mono text-xs theme-muted">session security</p>
-                  <div className="flex flex-wrap items-center gap-3">
-                    <button
-                      type="button"
-                      disabled={revokeLoading !== null}
-                      onClick={() => void handleRevokeSessions("admin")}
-                      className="inline-flex min-h-11 items-center font-mono text-xs text-[var(--prose-hashtag)] hover:opacity-80 transition-opacity disabled:opacity-50"
-                      title="Invalidates every active admin token immediately."
-                    >
-                      {revokeLoading === "admin" ? "revoking..." : "revoke admin sessions"}
-                    </button>
-                    <button
-                      type="button"
-                      disabled={revokeLoading !== null}
-                      onClick={() => void handleRevokeSessions("all")}
-                      className="inline-flex min-h-11 items-center font-mono text-xs text-[var(--prose-hashtag)] hover:opacity-80 transition-opacity disabled:opacity-50"
-                      title="Invalidates upload and admin tokens globally."
-                    >
-                      {revokeLoading === "all" ? "revoking..." : "revoke all sessions"}
-                    </button>
+                      ))
+                    : null}
+                  <div className="border theme-border rounded-md p-3 space-y-1">
+                    <p className="theme-muted text-xs">room locks</p>
+                    <p className="text-lg">
+                      {debugData?.multiplayer.roomLock.acquisitions ?? "—"} acquisitions
+                    </p>
+                    <p className="theme-faint text-micro">
+                      {(debugData?.multiplayer.roomLock.contention ?? 0) > 0 ? (
+                        <AdminStatus tone="attention">
+                          {debugData?.multiplayer.roomLock.contention} contended
+                        </AdminStatus>
+                      ) : (
+                        <span>{debugData?.multiplayer.roomLock.contention ?? "—"} contended</span>
+                      )}{" "}
+                      ,{" "}
+                      {(debugData?.multiplayer.roomLock.failures ?? 0) > 0 ? (
+                        <AdminStatus tone="danger">
+                          {debugData?.multiplayer.roomLock.failures} failed
+                        </AdminStatus>
+                      ) : (
+                        <span>{debugData?.multiplayer.roomLock.failures ?? "—"} failed</span>
+                      )}
+                    </p>
+                    <p className="theme-faint text-micro">
+                      wait {debugData?.multiplayer.roomLock.wait.averageMs ?? "—"}ms avg,{" "}
+                      {debugData?.multiplayer.roomLock.wait.maxMs ?? "—"}ms max
+                    </p>
                   </div>
                 </div>
-                <PanelBoundary label="token sessions">
-                  <TokenSessionsPanel
-                    isAuthed={true}
-                    authFetch={authFetch}
-                    formatRemaining={formatRemaining}
-                    ensureStepUpToken={ensureStepUpToken}
-                    onError={(msg) => setErrorMessage(msg)}
-                    onStatus={(msg) => setStatusMessage(msg)}
-                  />
-                </PanelBoundary>
-                {debugData?.securityWarnings.length ? (
-                  <ul className="space-y-1">
-                    {debugData.securityWarnings.map((warning) => (
-                      <li key={warning} className="font-mono text-xs">
-                        <AdminStatus tone="danger">{warning}</AdminStatus>
-                      </li>
-                    ))}
-                  </ul>
-                ) : (
-                  <p className="font-mono text-xs theme-muted">
-                    No critical auth-secret warnings detected.
-                  </p>
-                )}
+                <p className="font-mono text-micro theme-faint">
+                  Backplane {debugData?.multiplayer.backplane.published ?? "—"} published,{" "}
+                  {debugData?.multiplayer.backplane.received ?? "—"} received,{" "}
+                  {(debugData?.multiplayer.backplane.failures ?? 0) > 0 ? (
+                    <AdminStatus tone="danger">
+                      {debugData?.multiplayer.backplane.failures} failed
+                    </AdminStatus>
+                  ) : (
+                    <span>{debugData?.multiplayer.backplane.failures ?? "—"} failed</span>
+                  )}
+                  . Per-replica counters reset on deploy; Railway logs retain operational history.
+                </p>
+                <p className="font-mono text-micro theme-faint">
+                  Pools {debugData?.gamePools.openRuns ?? "—"} open runs,{" "}
+                  {debugData?.gamePools.openRooms ?? "—"} rooms,{" "}
+                  {debugData?.gamePools.activeAssignments ?? "—"} assignments, allocation{" "}
+                  {debugData?.gamePools.allocation.averageMs ?? "—"}ms average,{" "}
+                  {(debugData?.gamePools.allocation.contention ?? 0) > 0 ? (
+                    <AdminStatus tone="attention">
+                      {debugData?.gamePools.allocation.contention} contended
+                    </AdminStatus>
+                  ) : (
+                    <span>{debugData?.gamePools.allocation.contention ?? "—"} contended</span>
+                  )}
+                </p>
               </div>
+            </Disclosure>
+
+            {permissions.manageGlobalSettings ? (
+              <Disclosure
+                className="border-t theme-border"
+                open={sessionsOpen}
+                onToggle={(event) => setSessionsOpen(event.currentTarget.open)}
+              >
+                <DisclosureSummary className="min-h-11 cursor-pointer py-3 font-mono text-xs theme-muted">
+                  who is signed in
+                </DisclosureSummary>
+                {sessionsOpen ? (
+                  <div className="space-y-3 pb-4">
+                    <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+                      <p className="font-mono text-xs theme-muted">sign people out</p>
+                      <div className="flex flex-wrap items-center gap-3">
+                        <button
+                          type="button"
+                          disabled={revokeLoading !== null}
+                          onClick={() => void handleRevokeSessions("admin")}
+                          className="inline-flex min-h-11 items-center font-mono text-xs text-[var(--prose-hashtag)] hover:opacity-80 transition-opacity disabled:opacity-50"
+                          title="Invalidates every active admin token immediately."
+                        >
+                          {revokeLoading === "admin" ? "revoking..." : "everyone in the admin"}
+                        </button>
+                        <button
+                          type="button"
+                          disabled={revokeLoading !== null}
+                          onClick={() => void handleRevokeSessions("all")}
+                          className="inline-flex min-h-11 items-center font-mono text-xs text-[var(--prose-hashtag)] hover:opacity-80 transition-opacity disabled:opacity-50"
+                          title="Invalidates upload and admin tokens globally."
+                        >
+                          {revokeLoading === "all" ? "revoking..." : "everyone, uploads too"}
+                        </button>
+                      </div>
+                    </div>
+                    <PanelBoundary label="token sessions">
+                      <TokenSessionsPanel
+                        isAuthed={true}
+                        authFetch={authFetch}
+                        formatRemaining={formatRemaining}
+                        ensureStepUpToken={ensureStepUpToken}
+                        onError={(msg) => setErrorMessage(msg)}
+                        onStatus={(msg) => setStatusMessage(msg)}
+                      />
+                    </PanelBoundary>
+                    {debugData?.securityWarnings.length ? (
+                      <ul className="space-y-1">
+                        {debugData.securityWarnings.map((warning) => (
+                          <li key={warning} className="font-mono text-xs">
+                            <AdminStatus tone="danger">{warning}</AdminStatus>
+                          </li>
+                        ))}
+                      </ul>
+                    ) : (
+                      <p className="font-mono text-xs theme-muted">
+                        No critical auth-secret warnings detected.
+                      </p>
+                    )}
+                  </div>
+                ) : null}
+              </Disclosure>
             ) : null}
           </>
         ) : null}
@@ -898,6 +757,9 @@ export function AdminDashboard({
               onError={setErrorMessage}
               onStatus={setStatusMessage}
               content={content}
+              workspace={
+                place.id === "words" ? "words" : place.id === "tidy" ? "maintenance" : "albums"
+              }
               onContentChanged={() => void refreshPublishedContent()}
             />
           </PanelBoundary>
@@ -911,6 +773,11 @@ export function AdminDashboard({
               withStepUpHeaders={withStepUpHeaders}
               onError={setErrorMessage}
               onStatus={setStatusMessage}
+              canShareUploadAccess={permissions.manageGlobalSettings}
+              canSeePeople={permissions.managePeople}
+              opened={opened}
+              onOpen={onOpenedChange}
+              onNavigate={handleNavigate}
             />
           </PanelBoundary>
         ) : null}
@@ -941,21 +808,5 @@ function PanelFallback({ label }: { label: string }) {
     <p className="border-y theme-border py-6 font-mono text-xs theme-muted" role="status">
       loading {label}…
     </p>
-  );
-}
-
-function NotificationBell() {
-  return (
-    <svg
-      aria-hidden="true"
-      viewBox="0 0 24 24"
-      fill="none"
-      stroke="currentColor"
-      strokeWidth="1.5"
-      className="size-4"
-    >
-      <path d="M18 8a6 6 0 0 0-12 0c0 7-3 7-3 9h18c0-2-3-2-3-9" />
-      <path d="M10 21h4" />
-    </svg>
   );
 }

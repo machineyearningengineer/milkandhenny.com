@@ -161,8 +161,8 @@ describeWithDatabase("a guest's own page (postgres)", () => {
     await invitePlusOne({ ticketId: ticket, name: "Kemi Ade", email: "kemi@example.com" }, context);
     html = await (await visit("/shiny-shokoto?manage=1")).text();
     expect(html).toContain("Your +1: Kemi");
-    expect(html).toContain("hasn&#39;t RSVP&#39;d yet");
-    expect(html).not.toContain("plus-one");
+    expect(html).toContain("Not answered. Change");
+    expect(html).not.toContain('"#plus-one"');
     await ticketFor("kemi@example.com", "Kemi Ade");
     html = await (await visit("/shiny-shokoto?manage=1")).text();
     expect(html).toContain("<em>in</em>");
@@ -224,6 +224,81 @@ describeWithDatabase("a guest's own page (postgres)", () => {
     expect(html).toContain("@example.com. Did you use another email?");
     expect(html).not.toContain("wrong@example.com");
     expect(html).toContain("Try another email");
+  });
+
+  it("tells somebody I said no to that it was a no", async () => {
+    await seed();
+    await ticketFor();
+    const [{ id }] = await query<{ id: string }>("select id from invitation_replies");
+    await removeGuest(id, context);
+    await signInAs("ada@example.com");
+    const html = await (await visit("/shiny-shokoto?manage=1")).text();
+    expect(html).toContain("I can&#39;t fit you in, Ada.");
+    expect(html).not.toContain("find your RSVP");
+  });
+
+  it("says the party's off on every link, and gives the homepage back", async () => {
+    await seed();
+    await setTakeover(SLUG, true);
+    const ticket = await ticketFor();
+    await query("update events set status = 'cancelled'");
+    forgetTakeover();
+    for (const path of ["", "?manage=1", "?design=ring", `?ticket=${ticket}`]) {
+      const html = await (await visit(`/shiny-shokoto${path}`, phone(ticket))).text();
+      expect(html).toContain("The party&#39;s off.");
+    }
+    expect(await homepageTakeover(request("/", phone(ticket)))).toBeNull();
+  });
+
+  it("lets a guest change or take back a +1 until they answer", async () => {
+    await seed();
+    await ticketFor();
+    const [{ id, ticket_id: ticketId }] = await query<{ id: string; ticket_id: string }>(
+      "select id, ticket_id from invitation_replies",
+    );
+    await invitePlusOne({ ticketId, name: "Kemi", email: "kemmi@example.com" }, context);
+    const ask = async (body: Record<string, unknown>) => {
+      const response = await manageRequest(
+        new Request("http://localhost/shiny-shokoto", {
+          method: "POST",
+          headers: { origin: "http://localhost", "content-type": "application/json" },
+          body: JSON.stringify({ id, ...body }),
+        }),
+        shinyInvitation,
+      );
+      return { status: response.status, body: await response.json() };
+    };
+    const named = () => query("select guest_name, guest_email from invitation_plus_ones");
+    const change = {
+      action: "change-plus-one",
+      previousEmail: "kemmi@example.com",
+      name: "Kemi Ade",
+      email: "kemi@example.com",
+    };
+    // Not signed in, or somebody else.
+    expect((await ask(change)).status).toBe(401);
+    await signInAs("stranger@example.com");
+    expect((await ask(change)).status).toBe(401);
+
+    await signInAs("ada@example.com");
+    expect(await (await visit()).text()).toContain("#change-plus-one-1");
+    expect((await ask({ ...change, email: "ada@example.com" })).status).toBe(400);
+    expect(await ask(change)).toMatchObject({ status: 200, body: { emailed: true } });
+    expect(await named()).toEqual([{ guest_name: "Kemi Ade", guest_email: "kemi@example.com" }]);
+    // Only the name: no second email.
+    const rename = { ...change, previousEmail: "kemi@example.com", name: "Kemi A" };
+    expect((await ask(rename)).body).toMatchObject({ emailed: false });
+
+    const off = { action: "remove-plus-one", previousEmail: "kemi@example.com" };
+    expect((await ask(off)).status).toBe(200);
+    expect(await named()).toEqual([]);
+    expect(await (await visit()).text()).toContain("#plus-one");
+
+    await invitePlusOne({ ticketId, name: "Kemi", email: "kemi@example.com" }, context);
+    await ticketFor("kemi@example.com", "Kemi Ade");
+    expect((await ask(rename)).status).toBe(409);
+    expect((await ask(off)).status).toBe(409);
+    expect(await named()).toHaveLength(1);
   });
 
   it("keeps a ticket with the person who RSVP'd", async () => {

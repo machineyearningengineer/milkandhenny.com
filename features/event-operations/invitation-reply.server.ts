@@ -24,10 +24,12 @@ import {
 } from "@/features/invitation/fix-token.server";
 import {
   approveLocked,
+  changePlusOne,
   markRemoved,
   readApproval,
   plusOnesLeft,
   removePlusOne,
+  removeUnansweredPlusOne,
   replyForTicket,
   requestByEmail,
   requestById,
@@ -104,7 +106,9 @@ async function openEvent(signal: AbortSignal): Promise<EventRecord | null> {
   );
   if (!loaded.ok) throw new Error(loaded.error);
   const event = loaded.value;
-  return event && isPubliclyVisible(event) && isUpcoming(event) ? event : null;
+  return event && isPubliclyVisible(event) && event.status !== "cancelled" && isUpcoming(event)
+    ? event
+    : null;
 }
 
 const freeTicket = (event: EventRecord) =>
@@ -457,6 +461,82 @@ export async function removeGuest(replyId: string, context: SendContext): Promis
 
 const publicId = (ticket: TicketRecord) => ticket.accessReference ?? ticket.id;
 
+/** The window lets somebody taken off be asked again, and still stops repeated taps. */
+async function sendPlusOne(
+  event: EventRecord,
+  ticket: Pick<TicketRecord, "id" | "holderName">,
+  design: InvitationDesign | undefined,
+  guest: { name: string; email: string },
+  context: SendContext,
+): Promise<boolean> {
+  const message = renderPlusOneEmail({
+    event,
+    approval: await readApproval(event.slug),
+    design: design ?? "letter",
+    inviterName: ticket.holderName,
+    guestName: guest.name,
+    origin: context.origin,
+  });
+  const window = Math.floor(Date.now() / 600_000);
+  const sent = await sendEmail(
+    { channel: "tickets", to: guest.email, ...message },
+    {
+      idempotencyKey: `invitation:plus-one:${ticket.id}:${hashEmail(guest.email)}:${window}`,
+      kind: "invitation",
+      source: "self-service",
+      context: { eventSlug: event.slug },
+    },
+  );
+  return sent.ok;
+}
+
+const ANSWERED: Failure = {
+  ok: false,
+  status: 409,
+  error: "They've already answered, so it's theirs to change now.",
+};
+
+/** A guest puts their own +1 right. Only a new address is sent an invite. */
+export async function changeOwnPlusOne(
+  input: {
+    ticketId: string;
+    previousEmail: string;
+    name: string;
+    email: string;
+    relation?: string;
+  },
+  context: SendContext,
+): Promise<{ ok: true; name: string; emailed: boolean } | Failure> {
+  const [event, ticket] = await Promise.all([
+    openEvent(context.signal),
+    getTicketByCurrentReference(input.ticketId),
+  ]);
+  if (!event) return CLOSED;
+  if (!ticket || ticket.eventSlug !== event.slug || ticket.status !== "valid") return CLOSED;
+  const email = normaliseEmail(input.email);
+  if (ticket.email && normaliseEmail(ticket.email) === email)
+    return { ok: false, status: 400, error: "That's you. Who's coming with you?" };
+  const guest = { name: input.name, email, relation: input.relation };
+  const old = await changePlusOne(ticket.id, input.previousEmail, guest);
+  if (old === "answered") return ANSWERED;
+  if (old === "again") return { ok: false, status: 409, error: "You've already added them." };
+  const name = firstName(input.name);
+  if (old.email === email) return { ok: true, name, emailed: false };
+  const reply = await replyForTicket(ticket.id);
+  if (!(await sendPlusOne(event, ticket, reply?.design, guest, context))) {
+    await changePlusOne(ticket.id, email, { ...old, relation: old.relation ?? undefined });
+    return { ok: false, status: 502, error: "That didn't send. Try again in a minute." };
+  }
+  return { ok: true, name, emailed: true };
+}
+
+/** A guest takes back an invite nobody has answered, and has their +1 again. */
+export async function removeOwnPlusOne(ticketId: string, email: string) {
+  return (await removeUnansweredPlusOne(INVITATION_EVENT_SLUG, email, ticketId))
+    ? ({ ok: true } as const)
+    : ANSWERED;
+}
+
 /** Sends one invitation on a guest's behalf. The +1 still answers for themselves. */
 export async function invitePlusOne(
   input: { ticketId: string; name: string; email: string; relation?: string },
@@ -491,24 +571,7 @@ export async function invitePlusOne(
     };
   }
 
-  const message = renderPlusOneEmail({
-    event,
-    approval: await readApproval(event.slug),
-    design: reply?.design ?? "letter",
-    inviterName: ticket.holderName,
-    guestName: input.name,
-    origin: context.origin,
-  });
-  const sent = await sendEmail(
-    { channel: "tickets", to: email, ...message },
-    {
-      idempotencyKey: `invitation:plus-one:${ticket.id}:${hashEmail(email)}`,
-      kind: "invitation",
-      source: "self-service",
-      context: { eventSlug: event.slug },
-    },
-  );
-  if (!sent.ok) {
+  if (!(await sendPlusOne(event, ticket, reply?.design, { name: input.name, email }, context))) {
     await removePlusOne(ticket.id, email);
     return { ok: false, status: 502, error: "That didn't send. Try again in a minute." };
   }

@@ -1,11 +1,14 @@
-import { personHasAccountPermission } from "@/features/attendee-access/account-permissions.server";
+import {
+  accountUploadLimit,
+  personHasAccountPermission,
+} from "@/features/attendee-access/account-permissions.server";
 import {
   getAttendeeSession,
   getAttendeeSessionForRequest,
   type AttendeeSession,
 } from "@/features/attendee-access/session.server";
 import { requireAuthWithPayload } from "@/features/auth/auth.server";
-import { getTransfer } from "./store.server";
+import { getTransfer, MAX_TRANSFER_FILE_BYTES, MAX_TRANSFER_TOTAL_BYTES } from "./store.server";
 
 export type TransferUploadAccess = {
   actorJti: string;
@@ -67,6 +70,15 @@ export async function requireTransferUploadAccess(
       legacy.error ??
       Response.json({ error: "Authenticated upload session is missing an ID" }, { status: 401 }),
   };
+}
+
+/** The site's limits, or a tighter one an admin has set for this person. */
+export async function transferUploadLimits(
+  ownerPersonId: string | undefined,
+): Promise<{ maxFileBytes: number; maxTotalBytes: number }> {
+  const own = ownerPersonId ? await accountUploadLimit(ownerPersonId) : undefined;
+  const maxTotalBytes = Math.min(own ?? MAX_TRANSFER_TOTAL_BYTES, MAX_TRANSFER_TOTAL_BYTES);
+  return { maxFileBytes: Math.min(MAX_TRANSFER_FILE_BYTES, maxTotalBytes), maxTotalBytes };
 }
 
 export async function requestOwnsTransfer(request: Request, transferId: string): Promise<boolean> {

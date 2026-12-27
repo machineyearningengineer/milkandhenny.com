@@ -517,6 +517,12 @@ export async function updateTicketHolderInTransaction(
   const setEmail = changes.email !== undefined;
   const email = changes.email ? normaliseEmail(changes.email) : null;
 
+  const before = email
+    ? await client.query<{ email: string | null; event_slug: string }>(
+        "select email,event_slug from tickets where id = $1 for update",
+        [id],
+      )
+    : null;
   const result = await client.query<TicketRow>(
     `update tickets
           set holder_name = coalesce($2, holder_name),
@@ -527,6 +533,11 @@ export async function updateTicketHolderInTransaction(
     [id, changes.holderName ?? null, setEmail, email, email ? hashEmail(email) : null],
   );
   const updated = result.rows[0];
+  const old = before?.rows[0];
+  if (updated && email && old?.email) {
+    const { movePlusOneEmail } = await import("@/features/invitation/plus-one-link.server");
+    await movePlusOneEmail(client, old.event_slug, normaliseEmail(old.email), email);
+  }
   if (updated && changes.holderName !== undefined) {
     await client.query(
       `update event_participants

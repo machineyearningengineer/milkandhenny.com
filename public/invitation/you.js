@@ -109,6 +109,23 @@
       });
       await refresh(`I've emailed ${name} their own invite.`);
     },
+    async "change-plus-one"(form, given) {
+      const { name, emailed } = await post("/shiny-shokoto", {
+        action: "change-plus-one",
+        id: form.dataset.id,
+        previousEmail: form.dataset.email,
+        ...given,
+      });
+      await refresh(emailed ? `I've emailed ${name} their own invite.` : "Saved.");
+    },
+    async "remove-plus-one"(form) {
+      await post("/shiny-shokoto", {
+        action: "remove-plus-one",
+        id: form.dataset.id,
+        previousEmail: form.dataset.email,
+      });
+      await refresh("They're off. You can bring somebody else.");
+    },
     async save(form, given) {
       await post("/shiny-shokoto", {
         action: "save",

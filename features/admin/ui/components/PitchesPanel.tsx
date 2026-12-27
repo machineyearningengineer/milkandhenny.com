@@ -27,7 +27,7 @@ import { PitchSlideThumbnail } from "@/features/things/pitches/ui/PitchSlideThum
 import { useActionDialog } from "@/hooks/useActionDialog";
 import { useHasMounted } from "@/hooks/useHasMounted";
 import { PitchRemindersPanel } from "./PitchRemindersPanel";
-import { AdminStatus, adminToneBorderClass, adminToneForStatus } from "./AdminStatus";
+import { AdminStatus, adminToneTextClass, adminToneForStatus } from "./AdminStatus";
 import { AppSelect } from "@/components/AppSelect";
 import { EmailAddressNotice } from "@/components/EmailAddressNotice";
 
@@ -360,7 +360,6 @@ export function PitchesPanel({
   async function updateOperationalMode() {
     if (modeDraft === "off" && operationalStatus?.effectiveMode !== "off") {
       const confirmed = await confirm({
-        eyebrow: "pitch night studio",
         title: "Turn the studio off?",
         description:
           "Public decks and live presentation controls will stop until you enable it again.",
@@ -420,15 +419,14 @@ export function PitchesPanel({
     <section id="pitch-manager" className="scroll-mt-6" inert={!hydrated}>
       <div className="flex flex-wrap items-end justify-between gap-4">
         <div>
-          <p className="font-mono text-xs theme-muted">pitch night studio</p>
-          <h2 className="mt-1 font-serif text-2xl text-foreground">
+          <h2 className="font-serif text-2xl text-foreground">
             {detail
-              ? "Pitch control room"
+              ? "Pitch"
               : `${pitches.length} working ${pitches.length === 1 ? "pitch" : "pitches"}`}
           </h2>
           {!detail ? (
             <p className="mt-1 font-mono text-micro theme-muted">
-              {totals.drafts} draft · {totals.published} published · {bytes(totals.bytes)} media
+              {totals.drafts} draft: {totals.published} published: {bytes(totals.bytes)} media
             </p>
           ) : null}
         </div>
@@ -451,7 +449,7 @@ export function PitchesPanel({
               <div>
                 <label
                   htmlFor="pitch-operational-mode"
-                  className="font-mono text-micro uppercase tracking-[0.14em] theme-muted"
+                  className="font-mono text-micro theme-muted"
                 >
                   studio operating mode
                 </label>
@@ -466,9 +464,9 @@ export function PitchesPanel({
                   variant="field"
                   className="mt-3 md:max-w-xs"
                   options={[
-                    { value: "enabled", label: "enabled · all features" },
-                    { value: "read-only", label: "read-only · no server saves" },
-                    { value: "off", label: "off · stop public and live access" },
+                    { value: "enabled", label: "enabled: all features" },
+                    { value: "read-only", label: "read-only: no server saves" },
+                    { value: "off", label: "off: stop public and live access" },
                   ]}
                 />
                 <p className="mt-2 max-w-2xl font-mono text-micro leading-relaxed theme-muted">
@@ -539,7 +537,7 @@ export function PitchesPanel({
             />
           </div>
 
-          <div className="mt-5 divide-y theme-border border-y">
+          <div className="mt-5 divide-y theme-divide border-y">
             {visible.map((pitch) => (
               <article key={pitch.id} className="py-4">
                 <div className="grid gap-3 sm:grid-cols-[1fr_auto] sm:items-center">
@@ -552,7 +550,7 @@ export function PitchesPanel({
                       {pitch.title}
                     </span>
                     <span className="mt-1 block font-mono text-micro theme-muted">
-                      {pitch.ownerName} · {pitch.ownerEmail} · {pitch.slideCount} slides ·{" "}
+                      {pitch.ownerName}, {pitch.ownerEmail}, {pitch.slideCount} slides,{" "}
                       {when(pitch.updatedAt)}
                     </span>
                   </button>
@@ -567,7 +565,7 @@ export function PitchesPanel({
                       }
                     >
                       {pitch.lifecycle === "trashed"
-                        ? `trash · purges ${pitch.purgeAfter ? when(pitch.purgeAfter) : "later"}`
+                        ? `trash: purges ${pitch.purgeAfter ? when(pitch.purgeAfter) : "later"}`
                         : pitch.lifecycle === "archived"
                           ? "archived"
                           : pitch.publishedAt
@@ -645,19 +643,16 @@ export function PitchesPanel({
         <div className="mt-8 border-y theme-border py-6">
           <div className="flex items-start justify-between gap-4">
             <div>
-              <p className="font-mono text-micro uppercase tracking-[0.14em] theme-muted">
-                pitch control room · version {detail.pitch.draftVersion}
-              </p>
-              <h3 className="mt-1 font-serif text-2xl text-foreground">{detail.pitch.title}</h3>
+              <h3 className="font-serif text-2xl text-foreground">{detail.pitch.title}</h3>
               <AdminStatus
                 tone={isTrashed ? "neutral" : detail.pitch.publishedAt ? "positive" : "attention"}
                 className="mt-1 font-mono text-micro"
               >
                 {isTrashed
-                  ? `in Trash · purges ${detail.pitch.purgeAfter ? when(detail.pitch.purgeAfter) : "after the recovery window"}`
+                  ? `in the bin until ${detail.pitch.purgeAfter ? when(detail.pitch.purgeAfter) : "after the recovery window"}`
                   : detail.pitch.publishedAt
-                    ? `sealed ${when(detail.pitch.publishedAt)} · working copy ${when(detail.pitch.updatedAt)}`
-                    : `private draft · expires ${when(detail.pitch.draftExpiresAt)}`}
+                    ? `sealed ${when(detail.pitch.publishedAt)}, working copy ${when(detail.pitch.updatedAt)}`
+                    : `private draft until ${when(detail.pitch.draftExpiresAt)}`}
               </AdminStatus>
             </div>
             <button
@@ -670,10 +665,7 @@ export function PitchesPanel({
           </div>
 
           {unavailableAssetCount > 0 ? (
-            <div
-              className={`mt-5 border-l-2 pl-4 font-mono text-xs ${adminToneBorderClass("danger")}`}
-              role="alert"
-            >
+            <div className={`mt-5 font-mono text-xs ${adminToneTextClass("danger")}`} role="alert">
               {unavailableAssetCount} stored media file
               {unavailableAssetCount === 1 ? " is" : "s are"} missing. Publishing is blocked until
               the owner restores a .mahdeck backup or removes and adds the affected media again.
@@ -747,9 +739,9 @@ export function PitchesPanel({
                   variant="field"
                   className="min-w-56"
                   options={[
-                    { value: "active", label: "active · owner can edit" },
-                    { value: "archived", label: "archived · hidden from wall" },
-                    { value: "trashed", label: "Trash · recoverable for 30 days" },
+                    { value: "active", label: "active: owner can edit" },
+                    { value: "archived", label: "archived: hidden from wall" },
+                    { value: "trashed", label: "Trash: recoverable for 30 days" },
                   ]}
                 />
                 <button
@@ -777,8 +769,8 @@ export function PitchesPanel({
                   variant="field"
                   className="min-w-56"
                   options={[
-                    { value: "draft", label: "draft · not on the public wall" },
-                    { value: "published", label: "published · seal current copy" },
+                    { value: "draft", label: "draft: not on the public wall" },
+                    { value: "published", label: "published: seal current copy" },
                   ]}
                 />
                 <button
@@ -795,8 +787,7 @@ export function PitchesPanel({
                 </button>
               </div>
               <p className="mt-2 max-w-2xl font-mono text-micro leading-relaxed theme-muted">
-                Publishing seals the current working copy as a new edition. Returning to draft hides
-                it from the wall without deleting earlier editions.
+                Back to draft hides it. Earlier editions are kept.
               </p>
             </div>
             <div className="flex flex-wrap gap-4 sm:col-span-2">
@@ -825,12 +816,9 @@ export function PitchesPanel({
             >
               <div className="flex flex-wrap items-start justify-between gap-4">
                 <div>
-                  <p className="font-mono text-micro uppercase tracking-[0.14em] theme-muted">
-                    trash status
-                  </p>
                   <h4
                     id="pitch-trash-status-heading"
-                    className="mt-1 font-serif text-xl text-foreground"
+                    className="font-serif text-xl text-foreground"
                   >
                     recoverable until{" "}
                     {detail.pitch.purgeAfter ? when(detail.pitch.purgeAfter) : "the purge date"}
@@ -874,9 +862,7 @@ export function PitchesPanel({
             </section>
           ) : null}
 
-          <p className="mt-8 font-mono text-micro uppercase tracking-[0.14em] theme-muted">
-            current working slides
-          </p>
+          <p className="mt-8 font-mono text-micro theme-muted">current working slides</p>
           <ol className="mt-3 grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
             {detail.pitch.draftDocument.slides
               .filter((slide) => !slide.deletedAt)
@@ -894,9 +880,9 @@ export function PitchesPanel({
                     <p className="mt-2 font-mono text-micro theme-muted">
                       {slide.elements.filter((element) => !element.isDeleted).length} objects
                       {slide.mediaClips.length
-                        ? ` · ${slide.mediaClips.length} media clip${slide.mediaClips.length === 1 ? "" : "s"}`
+                        ? `, ${slide.mediaClips.length} media clip${slide.mediaClips.length === 1 ? "" : "s"}`
                         : ""}
-                      {slide.inkLayers?.length ? ` · ${slide.inkLayers.length} ink` : ""}
+                      {slide.inkLayers?.length ? `, ${slide.inkLayers.length} ink` : ""}
                     </p>
                   </div>
                 </li>
@@ -905,10 +891,10 @@ export function PitchesPanel({
 
           <Disclosure className="group mt-7 border-t theme-border pt-4">
             <DisclosureSummary className="cursor-pointer list-none font-mono text-xs text-foreground">
-              media &amp; storage · {detail.assets.length} files ·{" "}
+              media &amp; storage: {detail.assets.length} files,{" "}
               {bytes(detail.assets.reduce((total, asset) => total + asset.bytes, 0))}
             </DisclosureSummary>
-            <ul className="mt-4 divide-y theme-border border-y">
+            <ul className="mt-4 divide-y theme-divide border-y">
               {detail.assets.map((asset) => (
                 <li
                   key={asset.id}
@@ -919,7 +905,7 @@ export function PitchesPanel({
                     <span>{asset.kind}</span>
                     <span aria-hidden="true">·</span>
                     <AdminStatus tone={adminToneForStatus(`${asset.state} ${asset.availability}`)}>
-                      {asset.state} · {asset.availability}
+                      {asset.state}, {asset.availability}
                     </AdminStatus>
                     <span>· {bytes(asset.bytes)}</span>
                   </span>
@@ -933,18 +919,16 @@ export function PitchesPanel({
 
           <Disclosure className="group mt-4 border-t theme-border pt-4">
             <DisclosureSummary className="cursor-pointer list-none font-mono text-xs text-foreground">
-              backups &amp; activity · {detail.backups.length} restore points
+              backups &amp; activity: {detail.backups.length} restore points
             </DisclosureSummary>
             <div className="mt-4 grid gap-6 md:grid-cols-2">
               <div>
-                <p className="font-mono text-micro uppercase tracking-[0.12em] theme-muted">
-                  restore points
-                </p>
-                <ul className="mt-2 divide-y theme-border">
+                <p className="font-mono text-micro theme-muted">restore points</p>
+                <ul className="mt-2 divide-y theme-divide">
                   {detail.backups.map((backup) => (
                     <li key={backup.id} className="flex items-center justify-between gap-3 py-3">
                       <span className="font-mono text-micro theme-muted">
-                        v{backup.version} · {backup.reason} · {when(backup.createdAt)}
+                        v{backup.version}, {backup.reason}, {when(backup.createdAt)}
                       </span>
                       <button
                         type="button"
@@ -964,10 +948,8 @@ export function PitchesPanel({
                 </ul>
               </div>
               <div>
-                <p className="font-mono text-micro uppercase tracking-[0.12em] theme-muted">
-                  sealed editions
-                </p>
-                <ul className="mt-2 divide-y theme-border">
+                <p className="font-mono text-micro theme-muted">sealed editions</p>
+                <ul className="mt-2 divide-y theme-divide">
                   {detail.editions.map((edition) => (
                     <li key={edition.editionNumber} className="flex gap-3 py-3">
                       <Link
@@ -979,22 +961,20 @@ export function PitchesPanel({
                         edition {edition.editionNumber}
                       </Link>
                       <span className="font-mono text-micro theme-muted">
-                        v{edition.draftVersion} · {edition.title} · {when(edition.publishedAt)}
+                        v{edition.draftVersion}, {edition.title}, {when(edition.publishedAt)}
                       </span>
                     </li>
                   ))}
                 </ul>
               </div>
               <div>
-                <p className="font-mono text-micro uppercase tracking-[0.12em] theme-muted">
-                  recent activity
-                </p>
-                <ul className="mt-2 max-h-72 divide-y theme-border overflow-y-auto">
+                <p className="font-mono text-micro theme-muted">recent activity</p>
+                <ul className="mt-2 max-h-72 divide-y theme-divide overflow-y-auto">
                   {detail.audit.map((event) => (
                     <li key={event.id} className="py-3">
                       <p className="font-mono text-xs text-foreground">{event.action}</p>
                       <p className="font-mono text-micro theme-muted">
-                        {event.actor} · {when(event.createdAt)}
+                        {event.actor}, {when(event.createdAt)}
                       </p>
                     </li>
                   ))}

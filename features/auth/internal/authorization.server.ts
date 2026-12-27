@@ -4,6 +4,7 @@ import { getCookie } from "@/lib/http/cookies";
 import { getRedis } from "@/lib/platform/redis.server";
 import { postgresTokenStoreSelected, revokePostgresToken } from "./token-state-postgres.server";
 import { getAuthCookieName } from "../cookies";
+import { adminRoutePermission } from "../admin-route-permissions";
 import {
   ADMIN_STEP_UP_TTL_SECONDS,
   base64UrlDecode,
@@ -44,13 +45,14 @@ export async function requireAuth(request: Request, role: AuthRole): Promise<Res
 export async function requireAuthWithPayload(
   request: Request,
   role: AuthRole,
+  permission?: GlobalAdminPermission,
 ): Promise<{
   error: Response | null;
   payload: TokenPayload | null;
   actorId: string | null;
   actorType: "root-owner" | TokenRole | "cron" | null;
 }> {
-  const auth = await authenticateRequest(request, role);
+  const auth = await authenticateRequest(request, role, permission);
   if (!auth.ok)
     return {
       error: Response.json({ error: auth.error }, { status: auth.status }),
@@ -244,66 +246,19 @@ async function requiredNamedAdminPermission(
 ): Promise<GlobalAdminPermission | null> {
   if (role === "upload") return "manageContent";
   const { pathname } = new URL(request.url);
-  if (pathname.endsWith("/step-up") || pathname.endsWith("/verify")) return null;
-  if (pathname.includes("/operations/inbox")) return "viewOperations";
-  if (pathname.includes("/operations/access") || pathname.includes("/operations/alerts"))
-    return "manageGlobalSettings";
-  if (pathname.includes("/operations/settings")) return "manageGlobalSettings";
-  if (pathname.includes("/operations/audit")) return "viewAudit";
-  if (pathname.includes("/operations/directory") || pathname.includes("/people"))
-    return "managePeople";
-  if (
-    pathname.includes("/communications") ||
-    pathname.includes("/email") ||
-    pathname.includes("/credits")
-  )
-    return "manageCommunications";
-  if (
-    pathname.includes("/scoring") ||
-    pathname.includes("/discover") ||
-    pathname.includes("/game-pools") ||
-    pathname.includes("/hot-and-cold-review")
-  )
-    return "manageScoring";
-  if (
-    pathname.includes("/tickets") ||
-    pathname.includes("/orders") ||
-    pathname.includes("/refund")
-  ) {
-    if (request.method !== "GET") {
-      const body = (await request
-        .clone()
-        .json()
-        .catch(() => null)) as { action?: unknown } | null;
-      if (body?.action === "refund" || body?.action === "retry-cancellation-refunds")
-        return "executeRefunds";
+  const permission = adminRoutePermission(request.method, pathname);
+  if (permission === "manageTickets" && request.method !== "GET") {
+    const body = (await request
+      .clone()
+      .json()
+      .catch(() => null)) as { action?: unknown } | null;
+    // The route trims the action before acting on it, so this has to read it the same way.
+    const action = typeof body?.action === "string" ? body.action.trim() : "";
+    if (action === "refund" || action === "retry-cancellation-refunds") {
+      return "executeRefunds";
     }
-    return request.method === "GET" ? "viewOperations" : "manageTickets";
   }
-  if (pathname.includes("/events"))
-    return request.method === "GET" ? "viewOperations" : "manageEvents";
-  if (
-    pathname.includes("/media") ||
-    pathname.includes("/content") ||
-    pathname.includes("/albums") ||
-    pathname.includes("/word-shares") ||
-    pathname.includes("/word-media") ||
-    pathname.includes("/words") ||
-    pathname.includes("/pitches") ||
-    pathname.includes("/surveys") ||
-    pathname.includes("/polls") ||
-    pathname.includes("/transfers")
-  )
-    return "manageContent";
-  if (pathname.includes("/best-dressed")) return "manageScoring";
-  if (pathname.includes("/reports")) return "viewAudit";
-  if (
-    pathname.includes("/tokens") ||
-    pathname.includes("/upload-access") ||
-    pathname.includes("/cli-auth")
-  )
-    return "manageGlobalSettings";
-  return request.method === "GET" ? "viewOperations" : "manageGlobalSettings";
+  return permission;
 }
 
 async function activeNamedAdmin(
@@ -407,10 +362,14 @@ export async function getAdminWorkspaceAccess(request: Request): Promise<AdminWo
 /**
  * Authenticate a request. Checks `Authorization: Bearer` first, then falls back
  * to httpOnly cookies.
+ *
+ * HTTP routes take their permission from `ADMIN_ROUTE_PERMISSIONS`. A server function has no path
+ * of its own, so it names the permission it needs; one that doesn't is the owner's alone.
  */
 export async function authenticateRequest(
   request: Request,
   role: AuthRole,
+  permission?: GlobalAdminPermission,
 ): Promise<ServerContextAuthResult> {
   if (role === "cron") {
     const { secret, error } = getRoleSecretStatus("cron");
@@ -434,7 +393,9 @@ export async function authenticateRequest(
   }
 
   const namedAdmin =
-    role === "admin" || role === "upload" ? await activeNamedAdmin(request, role) : null;
+    role === "admin" || role === "upload"
+      ? await activeNamedAdmin(request, role, permission)
+      : null;
 
   const acceptedRoles = role === "upload" ? (["admin", "upload"] as const) : ([role] as const);
 

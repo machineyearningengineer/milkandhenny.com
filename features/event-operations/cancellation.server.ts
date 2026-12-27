@@ -1,6 +1,7 @@
 import { createHash, randomUUID } from "node:crypto";
 
 import { emitDomainEvent } from "@/features/attendee-operations/notifications.server";
+import { cancelCommunication } from "@/features/communications/communications.server";
 import { orderIsRefunded, refundOrder } from "@/features/tickets/checkout.server";
 import type { TicketOpResult } from "@/features/tickets/tickets.server";
 import { sendEmail } from "@/lib/platform/email.server";
@@ -14,7 +15,7 @@ import {
 } from "@/lib/platform/postgres.server";
 import { buildAppUrl } from "@/lib/shared/app-url";
 import { designsByTicket } from "@/features/invitation/store.server";
-import { INVITATION_EVENT_SLUG } from "@/features/invitation/types";
+import { INVITATION_EVENT_SLUG, type InvitationDesign } from "@/features/invitation/types";
 import { renderEventFrame } from "@/features/invitation/email-frame.server";
 import { escapeEmailHtml } from "@/lib/shared/email-design";
 
@@ -230,6 +231,8 @@ export async function retryCancellationRefunds(input: {
   return value ? { ok: true, value } : { ok: false, status: 409, error: REFUNDS_RUNNING };
 }
 
+const REFUNDS_LINE = "Paid tickets are returned only to the purchaser’s original payment method.";
+
 export async function runEventCancellation(input: {
   eventSlug: string;
   actorId: string;
@@ -267,6 +270,11 @@ export async function runEventCancellation(input: {
       [input.eventSlug],
     ),
   ]);
+  // Everybody waiting for a yes finds out too. They have no ticket, so nothing is said about money.
+  const waiting = await query<{ email: string; design: InvitationDesign }>(
+    `select email, design from invitation_requests where event_slug = $1 and status = 'waiting'`,
+    [input.eventSlug],
+  );
   const event = eventRows[0];
   if (!event || event.status !== "cancelled")
     throw new Error("The event must be cancelled before its cancellation workflow runs");
@@ -332,29 +340,47 @@ export async function runEventCancellation(input: {
     return voided.rows.length;
   });
 
+  // Anything written for later was about a night that isn't happening.
+  const later = await query<{ id: string }>(
+    `select id from communication_messages
+      where event_slug = $1 and status = 'scheduled' and scheduled_at > now()`,
+    [input.eventSlug],
+  );
+  for (const message of later) await cancelCommunication(message.id);
+
   let holderEmailsQueued = 0;
   if (appOrigin) {
     const eventUrl = buildAppUrl(appOrigin, `/events/${encodeURIComponent(input.eventSlug)}`);
     const designs =
       input.eventSlug === INVITATION_EVENT_SLUG ? await designsByTicket(input.eventSlug) : null;
-    for (const [email, ticketId] of new Map(
-      holders.map((holder) => [holder.email, holder.ticket_id]),
-    )) {
+    const people = new Map<string, { hasTicket: boolean; design?: InvitationDesign }>([
+      ...waiting.map(
+        ({ email, design }) => [email.toLowerCase(), { hasTicket: false, design }] as const,
+      ),
+      ...holders.map(
+        (holder) =>
+          [
+            holder.email.toLowerCase(),
+            { hasTicket: true, design: designs?.get(holder.ticket_id) },
+          ] as const,
+      ),
+    ]);
+    for (const [email, { hasTicket, design }] of people) {
       const delivery = await sendEmail(
         {
           channel: "communications",
           to: email,
           subject: `${event.title} has been cancelled`,
-          text: `${event.title} has been cancelled.\n\n${input.reason.trim()}\n\nPaid tickets are returned only to the purchaser's original payment method. See the event page for the latest information: ${eventUrl}\n\n— milk & henny`,
+          text: `${event.title} has been cancelled.\n\n${input.reason.trim()}\n\n${hasTicket ? `${REFUNDS_LINE} ` : ""}See the event page for the latest information: ${eventUrl}\n\n— milk & henny`,
           html: renderEventFrame(
             {
               origin: appOrigin,
               label: "event update",
               title: `${event.title} has been cancelled`,
-              contentHtml: `<p style="margin:0">${escapeEmailHtml(input.reason.trim())}</p><p style="margin:18px 0 0">Paid tickets are returned only to the purchaser’s original payment method.</p>`,
+              contentHtml: `<p style="margin:0">${escapeEmailHtml(input.reason.trim())}</p>${hasTicket ? `<p style="margin:18px 0 0">${REFUNDS_LINE}</p>` : ""}`,
               action: { label: "view event update", url: eventUrl },
             },
-            designs?.get(ticketId),
+            design,
           ),
         },
         {
@@ -386,7 +412,7 @@ export async function runEventCancellation(input: {
         holderEmailsQueued,
       }),
       input.reason.trim(),
-      holders.length,
+      holders.length + waiting.length,
       randomUUID(),
     ],
   );

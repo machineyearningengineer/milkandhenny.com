@@ -28,7 +28,7 @@ import { useMediaPreviewState } from "./hooks/useMediaPreviewState";
 import { buildWordShareUrl } from "@/features/words/routes";
 import { useActionDialog } from "@/hooks/useActionDialog";
 import { useAdminAuth } from "@/features/auth/useAdminAuth";
-import { AdminStatus, adminToneBorderClass } from "../components/AdminStatus";
+import { AdminStatus } from "../components/AdminStatus";
 import { copyText } from "@/lib/client/share";
 import type {
   NoteMeta,
@@ -790,7 +790,6 @@ export function EditorAdminClient({ initialSlug }: { initialSlug?: string }) {
     if (!selectedSlug) return;
     if (
       !(await confirmAction({
-        eyebrow: "delete word",
         title: `Delete “${selectedSlug}”?`,
         description: "This permanently deletes the word and cannot be undone.",
         confirmLabel: "delete word",
@@ -835,7 +834,6 @@ export function EditorAdminClient({ initialSlug }: { initialSlug?: string }) {
   async function createShare() {
     if (!selectedSlug) return;
     const pinInput = await promptAction({
-      eyebrow: "new share link",
       title: "Create a share link",
       description: "Add an optional PIN, or leave this field blank for a link without one.",
       label: "PIN (optional)",
@@ -888,7 +886,6 @@ export function EditorAdminClient({ initialSlug }: { initialSlug?: string }) {
     const enable = !link.pinRequired;
     const pin = enable
       ? await promptAction({
-          eyebrow: "share security",
           title: "Protect this link",
           description: "People opening the share link will need this PIN.",
           label: "New PIN",
@@ -973,7 +970,6 @@ export function EditorAdminClient({ initialSlug }: { initialSlug?: string }) {
       return;
     }
     const raw = await promptAction({
-      eyebrow: "share expiry",
       title: "Extend this link",
       description: "Choose how many days from now the link should remain active.",
       label: "Days (1–30)",
@@ -1038,7 +1034,6 @@ export function EditorAdminClient({ initialSlug }: { initialSlug?: string }) {
       }
 
       const shouldReissue = await confirmAction({
-        eyebrow: "share link",
         title: "Reissue this link?",
         description:
           "Existing tokens are stored as hashes and cannot be recovered. Reissuing creates a new URL and invalidates the previous one.",
@@ -1056,7 +1051,6 @@ export function EditorAdminClient({ initialSlug }: { initialSlug?: string }) {
   async function revokeShare(link: ShareLink) {
     if (
       !(await confirmAction({
-        eyebrow: "share link",
         title: "Revoke this link?",
         description: "Anyone using its current URL will immediately lose access.",
         confirmLabel: "revoke link",
@@ -1113,12 +1107,7 @@ export function EditorAdminClient({ initialSlug }: { initialSlug?: string }) {
       </header>
 
       {(status || error) && (
-        <div
-          className={`mb-4 space-y-1 border-l-2 pl-3 font-mono text-xs ${adminToneBorderClass(
-            error ? "danger" : "positive",
-          )}`}
-          aria-live="polite"
-        >
+        <div className="mb-4 space-y-1 font-mono text-xs" aria-live="polite">
           {status ? (
             <p role="status">
               <AdminStatus tone="positive">{status}</AdminStatus>

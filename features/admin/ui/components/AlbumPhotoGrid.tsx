@@ -152,7 +152,7 @@ export function AlbumPhotoGrid({
       <div className="flex flex-wrap items-center justify-between gap-2 border-t theme-border pt-6">
         <div>
           <h3 id="album-photo-heading" className="font-mono text-sm font-bold">
-            photos · {photos.length}
+            photos: {photos.length}
           </h3>
           <p className="mt-1 font-mono text-micro theme-subtle">
             drag cards to reorder, or use the arrow buttons

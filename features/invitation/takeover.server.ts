@@ -26,10 +26,13 @@ export function partyStage(
   return now >= start || day(now) === day(start) ? "tonight" : "before";
 }
 
-/** True once the event exists, can be seen, and has not finished. */
+/** A cancelled event can still be looked up, but nobody is invited to it. */
+const isOn = (event: EventRecord) => isPubliclyVisible(event) && event.status !== "cancelled";
+
+/** True once the event exists, can be seen, is still happening and has not finished. */
 export async function invitationIsOpen(slug: string = INVITATION_EVENT_SLUG): Promise<boolean> {
   const event = await getEvent(slug);
-  return event !== null && isPubliclyVisible(event) && isUpcoming(event);
+  return event !== null && isOn(event) && isUpcoming(event);
 }
 
 /**
@@ -42,7 +45,7 @@ export async function readHomepage(now = Date.now()): Promise<{ on: boolean; nig
   const event = (await readTakeover(INVITATION_EVENT_SLUG))
     ? await getEvent(INVITATION_EVENT_SLUG)
     : null;
-  const visible = event !== null && isPubliclyVisible(event);
+  const visible = event !== null && isOn(event);
   cached = {
     until: now + FRESH_MS,
     on: visible && isUpcoming(event),

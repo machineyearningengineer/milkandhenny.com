@@ -3,34 +3,44 @@
 The admin is an operational workspace. It should help one person choose a job, complete it, and
 leave without scanning unrelated controls.
 
-## Primary work areas
+## The six areas
 
 ```text
 admin
-├── overview          priorities, reports, shortcuts
-├── content           writing, albums, shares, media audits
-├── events            events, tickets, staff access, checkpoints, teams, pitches
-├── people & support  identity, ticket history, restrictions, support cases (`view=operations`)
-├── communications    drafts, scheduled messages, templates, people
-└── games             game-night entrances, room pools, default settings
-
-utilities and policies
-├── file delivery     upload access, active drops, media processing (`view=transfers`)
-├── system            health, multiplayer runtime, sessions
-└── access policies   attendee capabilities and administrator access (`view=settings`)
+├── today      what needs you, and the next event          (`view=overview`)
+├── events     one event at a time                         (`view=events`)
+│   └── guests · invitation · messages · door · details · photos · best dressed
+├── people     people · mailing list · credits             (`view=operations`)
+├── messages   write · planned · sent · polls · feedback
+├── content    albums · words · pitches · games · files
+└── settings   team · guest options · alerts · health
 ```
 
-Best Dressed is an event tool, not a top-level work area. It appears in the local event-tools
-navigation beside Events. The public voting page remains separate at `/best-dressed`.
+`features/admin/ui/admin-places.ts` is the only list of places. The menu, the tabs, the "go to"
+search and what each role can see are read from it. Add a place there, with the permission it needs.
+
+`features/auth/admin-route-permissions.ts` is the only list of who may call which endpoint. It
+matches whole path segments, so an event's name never changes who can edit it. A path with no rule
+belongs to the owner.
 
 ## Structure rules
 
-- Each work area is its own panel component under `features/admin/ui/components/`. A panel owns
-  its data loading, actions, and confirmation dialogs; the dashboard shell owns navigation, the
-  shared status line, and the overview/system snapshot.
-- Events and Pitch Night are sibling workspaces inside the Events area; only the chosen workspace
-  mounts. Event management itself is master-detail, and create, edit, and ticket/staff work are
-  mutually exclusive.
+- One row of areas, then at most one row of tabs. Never stack a third. On a phone the areas are a
+  bar along the bottom.
+- Today is one list. Each thing has one action, and says what happened rather than which system
+  noticed it. Reports and past notifications stay closed until asked for.
+- Events opens on the next event. "All events" is one tap away. A tab is part of the address
+  (`tab=door`), so back and shared links work.
+- Whatever is opened inside a page is in the address too (`person=`, `event=`, `open=`), so back,
+  refresh and signing in again all return to it. Searches and filters in the people and guest lists
+  last as long as the browser tab.
+- A guest is one line. What is ordinary is left unsaid, so an exception is what the eye finds. Tap
+  a name for its one main action, then the quiet ones, with cancel or refund last.
+- A person is one page. It opens in place of the list, with their tickets first, then how they sign in,
+  then what they are allowed to do. A ticket has the same actions here as on the guest list, from
+  `use-ticket-actions.ts`.
+- Someone who is only looking gets no emails, ticket links or takings. The server leaves them out.
+- Each panel owns its data and actions. The shell owns navigation and the shared status line.
 - Event-night operations are capability-shaped. A staff link composes only its door, checkpoint,
   guest, team, and photo tools. Retired scoring permissions do not resurrect a scoring screen.
 - Team setup is pre-event work: balance every valid ticket, then deliberately email the final team
@@ -40,22 +50,20 @@ navigation beside Events. The public voting page remains separate at `/best-dres
 
 - The workspace shell is wider than the public reading layout. Tables, image grids, and
   operational controls need room.
-- The shell provides one concise current-area description. Panels start with their own useful
-  context or actions instead of repeating the shell heading and purpose copy.
+- The area's name and the tab are the heading. A panel starts with its first useful thing, and adds
+  a sentence only when it changes what the person would do.
 - Display labels may become clearer without changing stable `view` query values used by deep
   links and saved URLs.
 - Destructive or high-risk actions stay near the resource they affect and keep their existing
   confirmation and step-up checks.
-- Content keeps the editor and gallery together, with local workspaces for albums, shared pages,
-  recent content, and maintenance. Rare cleanup controls stay collapsed in maintenance. The
-  gallery keeps its own two-pane workspace: album list on the left, selected album on the right.
+- Rare cleanup controls stay collapsed in Settings, under tidy up. The gallery keeps its own two-pane workspace: album list on the left, selected album on the right.
 - List/detail tools replace the list with the selected detail on small screens and provide an
   explicit back action. Wider screens may keep the list beside the selected resource.
 
-## Gallery control room
+## Albums
 
 ```text
-gallery control room
+albums
 ├── album list        search, select, create
 └── selected album
     ├── album details  title, date, description, status, public links
@@ -67,6 +75,47 @@ gallery control room
 The gallery is an image-first task. Preview size and spacing take priority over fitting more
 controls into one viewport. Photo actions remain on each card so ordering and metadata work stays
 local to the image.
+
+## Shared parts
+
+Reach for these before writing another version of the same thing.
+
+- **Something added one at a time** (a place, a helper, an alert email): `AddRow`, one box with its
+  button inside.
+- **A name or number already on screen**: `InlineEdit`. Tap it to change it. Enter or leaving it
+  saves, Escape cancels, and nothing around it moves.
+- **What just happened**: `AdminToast`. It floats, so the page does not shift. Good news leaves by
+  itself; an error stays until it is closed.
+- **Are you sure**: `useActionDialog`, never `window.confirm` or `window.prompt`. Ask only before
+  something that is hard to undo.
+- **Where someone scans**: a place. Door is built in to every event; the rest are rows from that
+  event's own list, each with its own link, amounts and count.
+- **Where someone was**: the page, person, event or game goes in the address, so back and refresh
+  return to it. Searches use `useRemembered` and last as long as the tab.
+
+- **Everything about one person**: their page. Tickets, sign-in, roles, blocking, whether they can
+  send files, how much at once, and what they have sent. Each file opens on the files page, and the
+  sender's name there leads back.
+
+Show, do not explain. A name links to its page, a count links to its list, and a figure that can
+change is tapped where it stands. A sentence stays only when it says something the screen cannot,
+such as what is about to be sent, charged or deleted.
+
+## Where a control lives
+
+| It changes                               | It lives   |
+| ---------------------------------------- | ---------- |
+| one person, wherever they go             | their page |
+| one night                                | that event |
+| what is normal for every person or event | settings   |
+
+A page shows what is true there, including what comes from elsewhere, and links across to change it.
+It never keeps a second copy of the control. The normal is set once in the middle and the exception
+is set next to the person or event it is for. Anything given to people one by one also has a filter
+on the people page, so all of the exceptions can be seen at once.
+
+Do not type an event, ticket type, time zone or place name into a component. Read it from the event
+or from `lib/shared/config.ts`.
 
 ## Rhythm and control rules
 

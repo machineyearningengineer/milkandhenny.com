@@ -97,7 +97,7 @@ describe("communication stage health", () => {
       }),
     );
 
-    expect(html).toContain("74 / 75 received · 1 delivery needs attention");
+    expect(html).toContain("74 / 75 received, 1 delivery needs attention");
     expect(html.match(/needs attention/g)).toHaveLength(1);
     expect(html).not.toContain("historical delivery");
   });
