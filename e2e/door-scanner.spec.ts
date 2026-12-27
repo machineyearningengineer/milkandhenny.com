@@ -729,3 +729,16 @@ test("a send that hangs is given up on and tried again", async ({ page }) => {
   await expect.poll(() => checkedInAt("Cara Solo"), { timeout: 20_000 }).not.toBeNull();
   expect(hung).toBe(true);
 });
+
+test("a hung request never freezes the scanner", async ({ page }) => {
+  await openDoorWithList(page);
+  await page.route("**/_serverFn/**", () => {});
+  await page.getByRole("button", { name: "add a guest" }).click();
+  await page.getByLabel("New guest's name").fill("Dele New");
+  await page.getByRole("button", { name: "ask", exact: true }).click();
+  await expect(page.getByText("No signal. Try again in a moment.")).toBeVisible({ timeout: 8_000 });
+  await page.getByLabel("New guest's name").fill("");
+  await page.getByRole("button", { name: "stop adding" }).click();
+  await scan(page, "Alice Early");
+  await expect(result(page)).toContainText("Let them in");
+});

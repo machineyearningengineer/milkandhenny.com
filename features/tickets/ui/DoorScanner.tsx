@@ -89,7 +89,7 @@ function inTime<T>(answer: Promise<T>, within: number): Promise<T> {
 const CLEAR_AFTER_MS = 8_000;
 /** How often check-ins kept on this phone are tried again. */
 const RETRY_SYNC_MS = 5_000;
-/** How long one of those may take before it is given up on. */
+/** How long one of those, or anything else that holds up scanning, may take before it is given up on. */
 const SYNC_WITHIN_MS = 6_000;
 /** How much of the guest list shows before anyone asks for the rest. */
 const LIST_FIRST = 5;
@@ -692,7 +692,10 @@ export function DoorScanner({
     try {
       const waitingHere = offlineRef.current.queue.some((entry) => entry.ticketId === ticketId);
       if (!waitingHere) {
-        const result = await undoCheckInFn({ data: { ticketId, eventSlug, scannerToken } });
+        const result = await inTime(
+          undoCheckInFn({ data: { ticketId, eventSlug, scannerToken } }),
+          SYNC_WITHIN_MS,
+        );
         if (!result.ok) throw new Error("Not undone");
       }
       const ticketHash = await hashTicketIdInBrowser(ticketId);
@@ -810,7 +813,10 @@ export function DoorScanner({
     if (!name || !scannerToken) return;
     setBusy(true);
     try {
-      const result = await guestSubmitFn({ data: { token: scannerToken, name } });
+      const result = await inTime(
+        guestSubmitFn({ data: { token: scannerToken, name } }),
+        SYNC_WITHIN_MS,
+      );
       if (!result.authorised) return setAddNotice("This link is no longer active.");
       if (!result.ok) return setAddNotice(result.error);
       setQuery("");
@@ -822,7 +828,10 @@ export function DoorScanner({
       } else {
         setAddNotice("");
       }
-      const latest = await guestRequestsFn({ data: { token: scannerToken } });
+      const latest = await inTime(
+        guestRequestsFn({ data: { token: scannerToken } }),
+        SYNC_WITHIN_MS,
+      );
       if (latest.authorised) setGuestRequests(latest.requests);
     } catch {
       setAddNotice("No signal. Try again in a moment.");
