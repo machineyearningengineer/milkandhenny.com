@@ -195,6 +195,7 @@ export const WALL_WORDS = [
   "Where is my husBANK?",
   "Life is short. Tell your crush how you feel and get rejected early!",
   "If Frank Ocean can make a comeback, so can you!",
+  "Hear my man 🧍🏾‍♂️ 👍🏾",
 ];
 export const MAX_WALL_WORDS = 40;
 export const MAX_WALL_LINE = 90;
