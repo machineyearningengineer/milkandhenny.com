@@ -119,6 +119,61 @@ export function ScannerResult({
   );
 }
 
+/** Text in the corner of a result, for taking it back. */
+export function ScannerUndo({ disabled, onUndo }: { disabled?: boolean; onUndo: () => void }) {
+  return (
+    <button
+      type="button"
+      disabled={disabled}
+      onClick={onUndo}
+      className="-my-3 min-h-11 px-1 font-mono text-xs text-foreground underline underline-offset-4 disabled:opacity-50"
+    >
+      undo
+    </button>
+  );
+}
+
+/** Somebody who came with the person on the result, and whether they are in yet. */
+export function ScannerCompanion({
+  name,
+  note,
+  inside,
+  disabled,
+  onLetIn,
+  onUndo,
+}: {
+  name: string;
+  note?: string;
+  inside: boolean;
+  disabled?: boolean;
+  onLetIn: () => void;
+  onUndo?: () => void;
+}) {
+  return (
+    <li className="flex min-h-14 items-center justify-between gap-3">
+      <span className="min-w-0">
+        <span className="block truncate text-sm">{name}</span>
+        {note && <span className="block text-micro">{note}</span>}
+      </span>
+      {inside ? (
+        <span className="flex shrink-0 items-center gap-4 text-xs">
+          {onUndo && <ScannerUndo disabled={disabled} onUndo={onUndo} />}
+          inside ✓
+        </span>
+      ) : (
+        <button
+          type="button"
+          disabled={disabled}
+          onClick={onLetIn}
+          className="min-h-11 shrink-0 rounded-lg border border-current px-4 text-xs font-bold disabled:opacity-50"
+        >
+          let in too
+        </button>
+      )}
+    </li>
+  );
+}
+
 export function ScannerMatches({ children }: { children: ReactNode }) {
   return <ul className="mt-3 overflow-hidden rounded-2xl border theme-border">{children}</ul>;
 }

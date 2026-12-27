@@ -55,7 +55,12 @@ test.afterAll(async () => {
   await database.end();
 });
 
+/** The practice opens by itself on a phone that has never been here. */
 async function openDoor(page: Page) {
+  await page.addInitScript(() => {
+    localStorage.setItem("mah:scanner-practice:v1:door", "1");
+    localStorage.setItem("mah:scanner-practice:v1:checkpoint", "1");
+  });
   await page.goto(scannerPath);
   await waitForAppHydration(page);
 }
@@ -157,8 +162,8 @@ test("a checked-in guest still shows as inside", async ({ page, context }) => {
   await scan(page, "Bobby Late");
   await expect(result(page)).toContainText("Let them in");
   await context.setOffline(false);
-  // The first send after a signal returns can fail, and the next try is five seconds later.
-  await expect.poll(() => checkedInAt("Bobby Late"), { timeout: 12_000 }).not.toBeNull();
+  // The first send after a signal returns can fail, and or hang; it is given up on and tried again.
+  await expect.poll(() => checkedInAt("Bobby Late"), { timeout: 18_000 }).not.toBeNull();
   expect(await checkedInAt("Alice Early")).toEqual(at);
 });
 
@@ -675,4 +680,65 @@ test("two guests with one name are told apart by their code", async ({ page }) =
   await expect(matches.filter({ hasText: `code ${code}` })).toHaveCount(1);
   await page.getByLabel("Guest name or ticket code").fill(code.toLowerCase());
   await expect(matches).toHaveCount(1);
+});
+
+test("a new helper practises first, and nobody real is let in", async ({ page }) => {
+  await page.goto(scannerPath);
+  await waitForAppHydration(page);
+  const next = page.getByRole("button", { name: "next" });
+
+  await expect(page.getByRole("heading", { name: "Scan a code" })).toBeVisible();
+  await page.getByRole("button", { name: "tap to scan" }).click();
+  await expect(result(page)).toContainText("checked in");
+  await next.click();
+  await page.getByRole("button", { name: "let in too" }).click();
+  await expect(result(page)).toContainText("inside ✓");
+  await next.click();
+  await page.getByLabel("Guest name or ticket code").fill("tun");
+  await page.getByRole("button", { name: /Tunde Bello/ }).click();
+  await next.click();
+  await page.getByRole("button", { name: "tap to scan" }).click();
+  await expect(result(page)).toContainText("already checked in");
+  await next.click();
+  await page.getByRole("button", { name: "undo" }).click();
+  await next.click();
+  await page.getByRole("button", { name: "start scanning" }).click();
+  await expect(page.getByText("0/3 inside")).toBeVisible();
+
+  // Once is enough, but it can be had again, and left at any point.
+  await page.reload();
+  await waitForAppHydration(page);
+  await expect(page.getByText("0/3 inside")).toBeVisible();
+  await page.getByRole("button", { name: "How this works" }).click();
+  await expect(page.getByText("1 of 5")).toBeVisible();
+  await page.getByRole("button", { name: "exit" }).click();
+  await expect(page.getByText("0/3 inside")).toBeVisible();
+});
+
+test("a send that hangs is given up on and tried again", async ({ page }) => {
+  await openDoorWithList(page);
+  await failWifi(page);
+  await scan(page, "Cara Solo");
+  await expect(result(page)).toContainText("Let them in");
+  await page.unroute("**/_serverFn/**");
+  let hung = false;
+  await page.route("**/_serverFn/**", async (route) => {
+    if (hung) return route.continue();
+    hung = true;
+  });
+  await expect.poll(() => checkedInAt("Cara Solo"), { timeout: 20_000 }).not.toBeNull();
+  expect(hung).toBe(true);
+});
+
+test("a hung request never freezes the scanner", async ({ page }) => {
+  await openDoorWithList(page);
+  await page.route("**/_serverFn/**", () => {});
+  await page.getByRole("button", { name: "add a guest" }).click();
+  await page.getByLabel("New guest's name").fill("Dele New");
+  await page.getByRole("button", { name: "ask", exact: true }).click();
+  await expect(page.getByText("No signal. Try again in a moment.")).toBeVisible({ timeout: 8_000 });
+  await page.getByLabel("New guest's name").fill("");
+  await page.getByRole("button", { name: "stop adding" }).click();
+  await scan(page, "Alice Early");
+  await expect(result(page)).toContainText("Let them in");
 });

@@ -233,10 +233,6 @@ export function CameraFeed({
         aria-label="Camera preview for scanning tickets"
         className="h-full w-full object-cover"
       />
-      <div
-        aria-hidden="true"
-        className="pointer-events-none absolute left-1/2 top-[44%] aspect-square h-[72%] -translate-x-1/2 -translate-y-1/2 rounded-xl border-2 border-white/70"
-      />
       {failed || !awake ? (
         <button
           type="button"
@@ -251,16 +247,22 @@ export function CameraFeed({
           </span>
         </button>
       ) : (
-        <div className="absolute inset-x-0 bottom-0 flex min-h-11 items-center justify-between gap-4 bg-gradient-to-t from-black/80 to-transparent px-4 font-mono text-micro text-white">
-          <p>{message}</p>
-          <button
-            type="button"
-            onClick={() => setAwake(false)}
-            className="min-h-11 shrink-0 underline underline-offset-4"
-          >
-            rest camera
-          </button>
-        </div>
+        <>
+          <div
+            aria-hidden="true"
+            className="pointer-events-none absolute left-1/2 top-[44%] aspect-square h-[72%] -translate-x-1/2 -translate-y-1/2 rounded-xl border-2 border-white/70"
+          />
+          <div className="absolute inset-x-0 bottom-0 flex min-h-11 items-center justify-between gap-4 bg-gradient-to-t from-black/80 to-transparent px-4 font-mono text-micro text-white">
+            <p>{message}</p>
+            <button
+              type="button"
+              onClick={() => setAwake(false)}
+              className="min-h-11 shrink-0 underline underline-offset-4"
+            >
+              rest camera
+            </button>
+          </div>
+        </>
       )}
     </div>
   );

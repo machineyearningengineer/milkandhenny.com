@@ -3,12 +3,15 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 
 import { CameraFeed } from "./CameraFeed";
+import { ScannerPractice, usePractice } from "./ScannerPractice";
 import {
+  ScannerCompanion,
   ScannerHeader,
   ScannerMatches,
   ScannerResult,
   ScannerSearch,
   ScannerSlot,
+  ScannerUndo,
 } from "./ScannerChrome";
 import { getDoorDataFn, redeemTicketFn, undoCheckInFn } from "../tickets.functions";
 import { useVisibilityReconciler } from "@/hooks/useVisibilityReconciler";
@@ -86,6 +89,8 @@ function inTime<T>(answer: Promise<T>, within: number): Promise<T> {
 const CLEAR_AFTER_MS = 8_000;
 /** How often check-ins kept on this phone are tried again. */
 const RETRY_SYNC_MS = 5_000;
+/** How long one of those, or anything else that holds up scanning, may take before it is given up on. */
+const SYNC_WITHIN_MS = 6_000;
 /** How much of the guest list shows before anyone asks for the rest. */
 const LIST_FIRST = 5;
 /** How long the second tap of an override stays available. */
@@ -420,8 +425,12 @@ export function DoorScanner({
     syncingRef.current = true;
     let synced = false;
     for (const entry of queue) {
+      // A request sent just as the signal returns can hang without ever failing. Sending twice is safe.
+      const giveUp = new AbortController();
+      const timer = setTimeout(() => giveUp.abort(), SYNC_WITHIN_MS);
       try {
         const result = await redeemTicketFn({
+          signal: giveUp.signal,
           data: {
             scanned: entry.ticketId,
             eventSlug,
@@ -439,9 +448,11 @@ export function DoorScanner({
         changeOffline((state) => clearSynced(state, [entry.ticketId]));
         synced = true;
       } catch {
-        // Leave it queued; the next reconnect retries.
+        // Leave it queued; it is tried again shortly.
         setOnline(false);
         break;
+      } finally {
+        clearTimeout(timer);
       }
     }
 
@@ -681,7 +692,10 @@ export function DoorScanner({
     try {
       const waitingHere = offlineRef.current.queue.some((entry) => entry.ticketId === ticketId);
       if (!waitingHere) {
-        const result = await undoCheckInFn({ data: { ticketId, eventSlug, scannerToken } });
+        const result = await inTime(
+          undoCheckInFn({ data: { ticketId, eventSlug, scannerToken } }),
+          SYNC_WITHIN_MS,
+        );
         if (!result.ok) throw new Error("Not undone");
       }
       const ticketHash = await hashTicketIdInBrowser(ticketId);
@@ -799,7 +813,10 @@ export function DoorScanner({
     if (!name || !scannerToken) return;
     setBusy(true);
     try {
-      const result = await guestSubmitFn({ data: { token: scannerToken, name } });
+      const result = await inTime(
+        guestSubmitFn({ data: { token: scannerToken, name } }),
+        SYNC_WITHIN_MS,
+      );
       if (!result.authorised) return setAddNotice("This link is no longer active.");
       if (!result.ok) return setAddNotice(result.error);
       setQuery("");
@@ -811,7 +828,10 @@ export function DoorScanner({
       } else {
         setAddNotice("");
       }
-      const latest = await guestRequestsFn({ data: { token: scannerToken } });
+      const latest = await inTime(
+        guestRequestsFn({ data: { token: scannerToken } }),
+        SYNC_WITHIN_MS,
+      );
       if (latest.authorised) setGuestRequests(latest.requests);
     } catch {
       setAddNotice("No signal. Try again in a moment.");
@@ -849,10 +869,17 @@ export function DoorScanner({
 
   const pending = pendingCount(offline);
 
+  const practice = usePractice("door");
+  if (practice.open) return <ScannerPractice station="door" onClose={practice.close} />;
+
   return (
     <div className="min-h-dvh bg-background">
       <main id="main" className="mx-auto max-w-lg px-5 pb-16 pt-6 sm:px-6 sm:pt-10">
-        <ScannerHeader title={eventTitle} status={`${summary.redeemed}/${summary.total} inside`} />
+        <ScannerHeader
+          title={eventTitle}
+          status={`${summary.redeemed}/${summary.total} inside`}
+          action={practice.button}
+        />
 
         {(!online || pending > 0) && (
           <p className="mt-3 rounded-lg border theme-border-strong px-3 py-2 font-mono text-micro text-foreground">
@@ -985,14 +1012,10 @@ export function DoorScanner({
                     action={
                       (verdict.kind === "admitted" || verdict.kind === "queued") &&
                       verdict.ticketId ? (
-                        <button
-                          type="button"
+                        <ScannerUndo
                           disabled={busy || bulkBusy}
-                          onClick={() => void undo(verdict.ticketId!, true)}
-                          className="-my-3 min-h-11 px-1 font-mono text-xs text-foreground underline underline-offset-4 disabled:opacity-50"
-                        >
-                          undo
-                        </button>
+                          onUndo={() => void undo(verdict.ticketId!, true)}
+                        />
                       ) : null
                     }
                   >
@@ -1005,41 +1028,19 @@ export function DoorScanner({
                         </p>
                         <ul aria-labelledby="door-party">
                           {party.map((ticket) => (
-                            <li
+                            <ScannerCompanion
                               key={ticket.id}
-                              className="flex min-h-14 items-center justify-between gap-3"
-                            >
-                              <span className="min-w-0">
-                                <span className="block truncate text-sm">{ticket.holderName}</span>
-                                {!ticket.broughtBy && (
-                                  <span className="block text-micro">invited them</span>
-                                )}
-                              </span>
-                              {!ticket.redeemedAt ? (
-                                <button
-                                  type="button"
-                                  disabled={busy || bulkBusy}
-                                  onClick={() => void letIn([ticket.id])}
-                                  className="min-h-11 shrink-0 rounded-lg border border-current px-4 text-xs font-bold disabled:opacity-50"
-                                >
-                                  let in too
-                                </button>
-                              ) : (
-                                <span className="flex shrink-0 items-center gap-4 text-xs">
-                                  {justIn.includes(ticket.id) && (
-                                    <button
-                                      type="button"
-                                      disabled={busy || bulkBusy}
-                                      onClick={() => void undo(ticket.id, false)}
-                                      className="min-h-11 px-1 underline underline-offset-4 disabled:opacity-50"
-                                    >
-                                      undo
-                                    </button>
-                                  )}
-                                  inside ✓
-                                </span>
-                              )}
-                            </li>
+                              name={ticket.holderName}
+                              note={ticket.broughtBy ? undefined : "invited them"}
+                              inside={Boolean(ticket.redeemedAt)}
+                              disabled={busy || bulkBusy}
+                              onLetIn={() => void letIn([ticket.id])}
+                              onUndo={
+                                justIn.includes(ticket.id)
+                                  ? () => void undo(ticket.id, false)
+                                  : undefined
+                              }
+                            />
                           ))}
                         </ul>
                         {outside.length > 1 && (
