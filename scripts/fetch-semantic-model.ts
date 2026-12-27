@@ -2,8 +2,8 @@
 /**
  * Downloads the sentence-embedding model into `models/`, where transformers.js looks by default.
  *
- * Hot & Cold uses this model to make distance guesses. It is fetched during development or the
- * Docker build, never during a live round.
+ * `pnpm data:hot-and-cold` uses this model to rank words. It is fetched during development, never
+ * during a live round.
  *
  * Usage:
  *   pnpm model:semantic

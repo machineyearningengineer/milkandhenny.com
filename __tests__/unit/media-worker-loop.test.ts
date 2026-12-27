@@ -22,7 +22,10 @@ const state = vi.hoisted(() => {
       obsolete: 0,
       lostClaim: 0,
     }),
+    cancelObsolete: vi.fn().mockResolvedValue(0),
     enqueueAbandonedOutputs: vi.fn().mockResolvedValue(0),
+    postgresSweep: vi.fn(),
+    updateStatus: vi.fn().mockResolvedValue(undefined),
   };
 });
 
@@ -31,7 +34,7 @@ vi.mock("@/features/transfers/media-job-executor-postgres.server", () => ({
 }));
 
 vi.mock("@/features/transfers/media-jobs-postgres.server", () => ({
-  cancelObsoletePostgresTransferMediaJobs: vi.fn().mockResolvedValue(0),
+  cancelObsoletePostgresTransferMediaJobs: state.cancelObsolete,
   enqueueAbandonedPostgresTransferMediaOutputs: state.enqueueAbandonedOutputs,
 }));
 
@@ -58,9 +61,13 @@ vi.mock("@/features/transfers/media-reconcile.server", () => ({
   reconcileTransferMedia: vi.fn().mockResolvedValue({ filesRepaired: 0, transfersRepaired: 0 }),
 }));
 
+vi.mock("@/features/transfers/media-reconcile-postgres.server", () => ({
+  reconcilePostgresTransferMedia: state.postgresSweep,
+}));
+
 vi.mock("@/features/transfers/media-worker-status.server", () => ({
   stopTransferMediaWorkerStatus: vi.fn().mockResolvedValue(undefined),
-  updateTransferMediaWorkerStatus: vi.fn().mockResolvedValue(undefined),
+  updateTransferMediaWorkerStatus: state.updateStatus,
 }));
 
 vi.mock("@/lib/platform/redis-direct.server", () => ({
@@ -83,7 +90,10 @@ beforeEach(() => {
   state.process.mockReset();
   state.requeue.mockClear();
   state.postgresBatch.mockClear();
+  state.cancelObsolete.mockClear();
   state.enqueueAbandonedOutputs.mockClear();
+  state.postgresSweep.mockReset().mockResolvedValue({ filesRepaired: 0, transfersRepaired: 0 });
+  state.updateStatus.mockClear();
 });
 
 afterEach(async () => {
@@ -91,6 +101,7 @@ afterEach(async () => {
   await stopMediaWorkerLoop();
   state.clients.length = 0;
   state.pendingClaims.clear();
+  vi.useRealTimers();
   vi.unstubAllEnvs();
 });
 
@@ -152,6 +163,80 @@ describe("long-running media worker", () => {
     await vi.waitFor(() => expect(state.enqueueAbandonedOutputs).toHaveBeenCalled());
     expect(state.claim).not.toHaveBeenCalled();
     await stopMediaWorkerLoop();
+  });
+
+  it.each([
+    { catalogue: "postgres", sweeps: true },
+    { catalogue: "redis", sweeps: false },
+  ])("requeues failed files only with a Postgres catalogue: $catalogue", async (scenario) => {
+    vi.stubEnv("TRANSFER_CATALOGUE_STORE", scenario.catalogue);
+    vi.stubEnv("TRANSFER_MEDIA_JOB_STORE", "postgres");
+    vi.stubEnv("MEDIA_WORKER_STATUS_STORE", "postgres");
+    vi.stubEnv("MEDIA_RECONCILE_INTERVAL_MS", "900000");
+    const { startMediaWorkerLoop } = await import("@/features/system/media-worker-runtime.server");
+
+    await startMediaWorkerLoop({ concurrency: 1 });
+    await vi.waitFor(() => expect(state.enqueueAbandonedOutputs).toHaveBeenCalled());
+    expect(state.postgresSweep).toHaveBeenCalledTimes(scenario.sweeps ? 1 : 0);
+  });
+
+  it.each([
+    { setting: undefined, label: "unset", minutes: 15, cleans: false },
+    { setting: "", label: "empty", minutes: 15, cleans: false },
+    { setting: "0", label: "0", minutes: 15, cleans: false },
+    { setting: "300000", label: "5 minutes", minutes: 5, cleans: true },
+  ])("requeues on a timer and cleans up only when an interval is set: $label", async (scenario) => {
+    vi.stubEnv("TRANSFER_CATALOGUE_STORE", "postgres");
+    vi.stubEnv("TRANSFER_MEDIA_JOB_STORE", "postgres");
+    vi.stubEnv("MEDIA_WORKER_STATUS_STORE", "postgres");
+    vi.stubEnv("MEDIA_RECONCILE_INTERVAL_MS", scenario.setting);
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+    const { startMediaWorkerLoop } = await import("@/features/system/media-worker-runtime.server");
+    const advance = async (seconds: number) => {
+      for (let second = 0; second < seconds; second += 1) {
+        await vi.advanceTimersByTimeAsync(1_000);
+        for (let turn = 0; turn < 3; turn += 1)
+          await new Promise<void>((resolve) => setImmediate(resolve));
+      }
+    };
+
+    await startMediaWorkerLoop({ concurrency: 1 });
+    await advance(scenario.minutes * 60 - 30);
+    expect(state.postgresSweep).toHaveBeenCalledTimes(1);
+    await advance(60);
+    expect(state.postgresSweep).toHaveBeenCalledTimes(2);
+    expect(state.cancelObsolete).toHaveBeenCalledTimes(scenario.cleans ? 2 : 0);
+    expect(state.enqueueAbandonedOutputs).toHaveBeenCalledTimes(scenario.cleans ? 2 : 0);
+  });
+
+  it("keeps claiming, sweeping and reporting while the requeue sweep fails", async () => {
+    vi.stubEnv("TRANSFER_CATALOGUE_STORE", "postgres");
+    vi.stubEnv("TRANSFER_MEDIA_JOB_STORE", "postgres");
+    vi.stubEnv("MEDIA_WORKER_STATUS_STORE", "postgres");
+    state.postgresSweep.mockRejectedValue(new Error("sweep unavailable"));
+    vi.spyOn(console, "error").mockImplementation(() => undefined);
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+    const { startMediaWorkerLoop } = await import("@/features/system/media-worker-runtime.server");
+    const heartbeats = () =>
+      state.updateStatus.mock.calls.filter(([patch]) => Object.keys(patch).length === 1).length;
+    const advance = async (minutes: number) => {
+      for (let second = 0; second < minutes * 60; second += 1) {
+        await vi.advanceTimersByTimeAsync(1_000);
+        for (let turn = 0; turn < 3; turn += 1)
+          await new Promise<void>((resolve) => setImmediate(resolve));
+      }
+    };
+
+    await startMediaWorkerLoop({ concurrency: 1 });
+    await advance(1);
+    expect(state.postgresSweep).toHaveBeenCalledTimes(1);
+    const claims = state.postgresBatch.mock.calls.length;
+    const reported = heartbeats();
+
+    await advance(30);
+    expect(state.postgresSweep.mock.calls.length).toBeGreaterThanOrEqual(2);
+    expect(state.postgresBatch.mock.calls.length).toBeGreaterThan(claims + 60);
+    expect(heartbeats()).toBeGreaterThanOrEqual(reported + 5);
   });
 
   it("holds one indefinite blocking claim per concurrency slot while idle", async () => {

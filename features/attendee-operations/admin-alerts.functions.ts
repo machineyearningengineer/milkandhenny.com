@@ -5,7 +5,7 @@ import { getAdminAlertSettings } from "./admin-alerts.server";
 
 export const getAdminAlertSettingsFn = createServerFn({ method: "GET" }).handler(async () => {
   const access = await getAdminWorkspaceAccess(getRequest());
-  if (!access.ok || !access.permissions.manageCommunications)
-    throw new Error("Communications access required");
+  if (!access.ok || !access.permissions.manageGlobalSettings)
+    throw new Error("Settings access required");
   return getAdminAlertSettings();
 });

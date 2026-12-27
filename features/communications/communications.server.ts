@@ -1,3 +1,4 @@
+import { invitationDesigns } from "@/features/invitation/store.server";
 import { randomUUID } from "node:crypto";
 
 import { enqueueEmails, hashEmailRecipient } from "@/lib/platform/email-outbox.server";
@@ -339,10 +340,9 @@ function messageFromRow(row: Record<string, unknown>): CommunicationMessage {
   };
 }
 
-export async function listCommunicationMessages(): Promise<CommunicationMessage[]> {
-  const rows = await query<
-    Record<string, unknown>
-  >(`select id, kind, audience, event_slug, subject, body, media, credit_campaign_id,
+export async function listCommunicationMessages(id?: string): Promise<CommunicationMessage[]> {
+  const rows = await query<Record<string, unknown>>(
+    `select id, kind, audience, event_slug, subject, body, media, credit_campaign_id,
             selected_contact_hashes, scheduled_at, status, recipient_count,
             queued_count, last_error, created_at, queued_at,
             jsonb_build_object(
@@ -371,8 +371,11 @@ export async function listCommunicationMessages(): Promise<CommunicationMessage[
                 ) clicks
             ), '[]'::jsonb) as link_clicks
        from communication_messages m
+      where $1::text is null or m.id::text = $1
       order by coalesce(scheduled_at, created_at) desc
-      limit 100`);
+      limit 100`,
+    [id ?? null],
+  );
   return rows.map(messageFromRow);
 }
 
@@ -389,6 +392,8 @@ export async function listCommunicationEvents(): Promise<
   }));
 }
 
+const UUID = /^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/;
+
 export async function saveCommunication(input: {
   kind: CommunicationKind;
   audience: string;
@@ -399,6 +404,8 @@ export async function saveCommunication(input: {
   selectedContactHashes: string[];
   scheduledAt: string | null;
   creditCampaignId?: string | null;
+  /** Made by the page, so sending again after a lost reply finds the same message. */
+  requestId?: string;
   request: Request;
 }): Promise<CommunicationMessage> {
   const subject = input.subject.trim();
@@ -419,7 +426,14 @@ export async function saveCommunication(input: {
   if (input.scheduledAt && (!scheduledAt || Number.isNaN(scheduledAt.getTime()))) {
     throw new Error("Choose a valid send time");
   }
-  const id = randomUUID();
+  if (input.requestId !== undefined && !UUID.test(input.requestId))
+    throw new Error("Open messages again, then send it");
+  const id = input.requestId ?? randomUUID();
+  const already = (await listCommunicationMessages(id))[0];
+  if (already && (already.subject !== subject || already.body !== body))
+    throw new Error("This message has already been saved. Open messages again to see it.");
+  if (already && (already.queuedAt || already.status === "draft" || already.status === "cancelled"))
+    return already;
   const isDraft = !scheduledAt;
   const recipients = isDraft
     ? []
@@ -435,7 +449,8 @@ export async function saveCommunication(input: {
     `insert into communication_messages
        (id, kind, audience, event_slug, subject, body, media,
         selected_contact_hashes, scheduled_at, status, recipient_count, credit_campaign_id)
-     values ($1,$2,$3,$4,$5,$6,$7::jsonb,$8,$9,$10,$11,$12)`,
+     values ($1,$2,$3,$4,$5,$6,$7::jsonb,$8,$9,$10,$11,$12)
+     on conflict (id) do nothing`,
     [
       id,
       input.kind,
@@ -455,6 +470,10 @@ export async function saveCommunication(input: {
   if (!isDraft) {
     const origin = getBaseUrlForRequest(input.request);
     const event = input.eventSlug ? ((await getEvent(input.eventSlug)) ?? undefined) : undefined;
+    const designs = await invitationDesigns(
+      event?.slug,
+      recipients.map((r) => r.email),
+    );
     const queuedMessages = await Promise.all(
       recipients.map(async (recipient) => {
         const unsubscribeUrl = isMarketingKind(input.kind)
@@ -489,6 +508,7 @@ export async function saveCommunication(input: {
           source: { sourceType: "message", sourceId: id, recipientHash: recipient.emailHash },
         });
         const rendered = renderCommunicationMessage({
+          design: designs.get(recipient.email.trim().toLowerCase()),
           kind: input.kind,
           subject,
           body,
@@ -530,41 +550,9 @@ export async function saveCommunication(input: {
     );
   }
 
-  const rows = await query<Record<string, unknown>>(
-    `select id, kind, audience, event_slug, subject, body, media, credit_campaign_id,
-            selected_contact_hashes, scheduled_at, status, recipient_count,
-            queued_count, last_error, created_at, queued_at,
-            jsonb_build_object(
-              'queued', (select count(*) from email_outbox o where o.communication_id = m.id and o.status in ('pending', 'processing')),
-              'accepted', (select count(*) from email_outbox o where o.communication_id = m.id and o.status = 'accepted'),
-              'delivered', (select count(*) from email_outbox o where o.communication_id = m.id and o.provider_delivery_status = 'delivered'),
-              'deferred', (select count(*) from email_outbox o where o.communication_id = m.id and o.provider_delivery_status = 'deferred'),
-              'failed', (select count(*) from email_outbox o where o.communication_id = m.id and o.status = 'failed'),
-              'bounced', (select count(*) from email_outbox o where o.communication_id = m.id and o.provider_delivery_status = 'bounced'),
-              'rejected', (select count(*) from email_outbox o where o.communication_id = m.id and o.provider_delivery_status = 'rejected'),
-              'complained', (select count(*) from email_outbox o where o.communication_id = m.id and o.provider_delivery_status = 'complained')
-            ) as delivery_counts,
-            coalesce((
-              select jsonb_agg(jsonb_build_object(
-                'linkKey', clicks.link_key,
-                'uniqueRecipients', clicks.unique_recipients,
-                'totalClicks', clicks.total_clicks
-              ) order by clicks.link_key)
-                from (
-                  select link_key,
-                         count(*) filter (where click_count > 0) as unique_recipients,
-                         coalesce(sum(click_count), 0) as total_clicks
-                    from communication_links
-                   where source_type = 'message' and source_id = m.id
-                   group by link_key
-                ) clicks
-            ), '[]'::jsonb) as link_clicks
-       from communication_messages m where m.id = $1`,
-    [id],
-  );
-  const row = rows[0];
+  const [row] = await listCommunicationMessages(id);
   if (!row) throw new Error("Communication was not saved");
-  return messageFromRow(row);
+  return row;
 }
 
 export async function cancelCommunication(id: string): Promise<void> {

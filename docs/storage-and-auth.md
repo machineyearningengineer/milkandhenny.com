@@ -33,6 +33,9 @@ identity. Ticket pages are excluded from indexing.
 Best Dressed uses the `mah-bd-voter` cookie and server voting records. A saved browser vote is a
 convenience hint; the server decides whether another vote is allowed.
 
+The party line-up uses the `mah-lineup-dj` cookie as a single-slot edit key. [Its contract](lineup.md)
+covers scope, expiry, and revocation.
+
 ## Scanner recovery
 
 The scanner link token is a revocable bearer credential. The scanner route authorizes access on
@@ -42,10 +45,13 @@ the server, disables route caching, and excludes the page from indexing and refe
 `localStorage` for 14 days. This is an explicit capability-storage exception, not an account
 session. Server revocation still applies, and an inactive link is removed from the return prompt.
 
-The door scanner keeps its offline admission queue and accepted hashes in tab-scoped
-`sessionStorage`. Its current manifest is a server projection. Reconnect reconciles queued scans
+The door scanner keeps its offline admission queue and accepted hashes in `localStorage`, so closing
+the tab doesn't lose a check-in. Its current manifest is a server projection. Reconnect reconciles queued scans
 against authoritative admission records; a local acceptance cannot guarantee that another device
-has not admitted the same ticket.
+has not admitted the same ticket. When the server refuses one later, the scanner lists who and why.
+
+Without a connection the scanner uses the last known check-ins. Staff can let a guest in if a
+check-in was undone elsewhere.
 
 ## Browser profile
 

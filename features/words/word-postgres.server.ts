@@ -1,4 +1,4 @@
-import { query, queryOne, transaction } from "@/lib/platform/postgres.server";
+import { query, queryOne, transaction, whileConnected } from "@/lib/platform/postgres.server";
 import {
   enqueueMediaObjectOperation,
   type ObjectScope,
@@ -84,6 +84,21 @@ export async function listPostgresWordMetas(): Promise<NoteMeta[]> {
     `select ${WORD_META_COLUMNS} from words order by updated_at desc, slug`,
   );
   return rows.map(metaFromRow);
+}
+
+/** Holds the word's lock while `use` runs, so its visibility and media scope cannot change. */
+export async function withLockedPostgresWord<T>(
+  slug: string,
+  use: (word: NoteMeta | null) => Promise<T>,
+): Promise<T> {
+  return transaction(async (client) => {
+    await client.query("select pg_advisory_xact_lock(hashtextextended($1, 0))", [`word:${slug}`]);
+    const { rows } = await client.query<Omit<WordRow, "markdown">>(
+      `select ${WORD_META_COLUMNS} from words where slug = $1`,
+      [slug],
+    );
+    return whileConnected(client, () => use(rows[0] ? metaFromRow(rows[0]) : null));
+  });
 }
 
 export async function savePostgresWord(record: NoteRecord): Promise<NoteRecord> {

@@ -32,7 +32,6 @@ import {
 } from "@/lib/shared/email-operations";
 import {
   AdminStatus,
-  adminToneBorderClass,
   adminToneForStatus,
   adminToneTextClass,
   type AdminStatusTone,
@@ -229,7 +228,6 @@ export function EmailOperationsPanel({
     if (
       wording &&
       !(await confirm({
-        eyebrow: "email delivery",
         title: wording,
         description:
           action === "resend"
@@ -247,8 +245,8 @@ export function EmailOperationsPanel({
       onStatus(
         action === "resend"
           ? result.alreadyRequested
-            ? "A ticket resend was already requested recently · no duplicate was queued."
-            : "One fresh ticket email was queued · delivery status will update here."
+            ? "A ticket email was sent a moment ago, so this one was skipped."
+            : "Ticket email on its way."
           : action === "retry"
             ? "The queued email was attempted now."
             : "The queued email was cancelled and its content removed.",
@@ -265,7 +263,7 @@ export function EmailOperationsPanel({
     setBusy("drain");
     try {
       const result = await post({ action: "drain" });
-      onStatus(`Email queue checked · ${Number(result.handled ?? 0)} handled.`);
+      onStatus(`Email queue checked, ${Number(result.handled ?? 0)} handled.`);
       await load();
     } catch (error) {
       onError(error instanceof Error ? error.message : "Could not drain the email queue");
@@ -286,7 +284,6 @@ export function EmailOperationsPanel({
   const cleanup = async () => {
     if (
       !(await confirm({
-        eyebrow: "email retention",
         title: "Apply the retention policy now?",
         description: "Expired delivery events and ledger metadata will be permanently removed.",
         confirmLabel: "clean up",
@@ -343,7 +340,6 @@ export function EmailOperationsPanel({
   const unsuppress = async (recipientHash: string, recipientHint: string | null) => {
     if (
       !(await confirm({
-        eyebrow: "delivery safety",
         title: `Allow ${recipientHint ?? "this recipient"} again?`,
         description:
           "This only removes the delivery block. It does not send an email. Only continue after the address owner confirms the bounce or complaint is resolved.",
@@ -355,11 +351,25 @@ export function EmailOperationsPanel({
     setBusy(recipientHash);
     try {
       if (await stepUpPost({ action: "unsuppress", recipientHash })) {
-        onStatus(`${recipientHint ?? "Recipient"} is unblocked · no email was sent.`);
+        onStatus(`${recipientHint ?? "Recipient"} is unblocked. Nothing was sent.`);
         await load();
       }
     } catch (error) {
       onError(error instanceof Error ? error.message : "Could not remove suppression");
+    } finally {
+      setBusy(null);
+    }
+  };
+
+  const keepBlocked = async (recipientHash: string, recipientHint: string | null) => {
+    setBusy(recipientHash);
+    onError("");
+    try {
+      await post({ action: "keep-block", recipientHash });
+      onStatus(`${recipientHint ?? "Recipient"} stays blocked.`);
+      await load();
+    } catch (error) {
+      onError(error instanceof Error ? error.message : "Could not close the warning");
     } finally {
       setBusy(null);
     }
@@ -376,7 +386,6 @@ export function EmailOperationsPanel({
     }
     if (
       !(await confirm({
-        eyebrow: "bounced ticket email",
         title: `Correct the address and send one fresh copy?`,
         description: `The matching address on this ticket order will become ${recipientEmail}. The old bounce block will be removed, then one fresh ticket email will be queued.`,
         confirmLabel: "correct and queue one",
@@ -395,8 +404,8 @@ export function EmailOperationsPanel({
       if (result) {
         onStatus(
           result.alreadyRequested
-            ? `Address corrected and old block removed · a recent resend already exists, so no duplicate was queued.`
-            : `Address corrected and old block removed · one fresh ticket email was queued.`,
+            ? `Address corrected and old block removed, a recent resend already exists, so no duplicate was queued.`
+            : `Address fixed. Their ticket is on its way.`,
         );
         setRecoveryEmails((current) => {
           const next = { ...current };
@@ -416,9 +425,7 @@ export function EmailOperationsPanel({
   const deliveryThreads = groupDeliveryThreads(data?.entries ?? []);
   const deliveryIncidents = groupEmailDeliveryIncidents(data?.entries ?? []);
   const visibleSuppressionHashes = new Set(
-    data?.entries.flatMap((entry) =>
-      entry.suppression ? [entry.suppression.recipientHash] : [],
-    ) ?? [],
+    deliveryIncidents.map((incident) => incident.recipientHash),
   );
   const otherSuppressions =
     overview?.suppressions.filter(
@@ -428,17 +435,9 @@ export function EmailOperationsPanel({
     <section aria-labelledby="email-operations-heading" className="space-y-7">
       <div className="flex flex-wrap items-start justify-between gap-4">
         <div>
-          <p className="font-mono text-micro font-bold uppercase tracking-widest theme-muted">
-            transactional email
-          </p>
-          <h3 id="email-operations-heading" className="mt-2 font-serif text-3xl tracking-tight">
-            Delivery history
-          </h3>
-          <p className="mt-2 max-w-2xl font-serif leading-relaxed theme-muted">
-            Search ticket, refund, exchange, studio and campaign email in one place. Addresses are
-            masked by default to limit routine exposure. Ticket addresses are resolved from the
-            current order only after an admin security check; exact searches use a private hash.
-          </p>
+          <h2 id="email-operations-heading" className="sr-only">
+            Sent
+          </h2>
         </div>
         <div className="flex gap-3">
           <button
@@ -474,10 +473,10 @@ export function EmailOperationsPanel({
           className="font-mono text-micro"
         >
           {pollingHalted
-            ? "automatic delivery updates paused after an access error · use refresh delivery"
+            ? "automatic delivery updates paused after an access error: use refresh delivery"
             : deliveryIsActive
               ? "delivery status updates automatically while recent messages settle"
-              : "automatic updates pause after delivery settles or 15 minutes · manual refresh remains available"}
+              : "automatic updates pause after delivery settles or 15 minutes, manual refresh remains available"}
         </AdminStatus>
       </div>
 
@@ -523,9 +522,7 @@ export function EmailOperationsPanel({
               </dd>
             </div>
           </dl>
-          <div
-            className={`border-l-2 pl-4 font-mono text-xs leading-relaxed ${adminToneBorderClass(feedbackTone(overview.feedbackHealth))}`}
-          >
+          <div className="font-mono text-xs leading-relaxed">
             <AdminStatus tone={feedbackTone(overview.feedbackHealth)} className="font-bold">
               Delivery signals: {overview.feedbackHealth}
             </AdminStatus>
@@ -537,9 +534,9 @@ export function EmailOperationsPanel({
                   : `Latest provider event ${dateTime(overview.latestDeliveryEventAt)}.`}
             </p>
             <p className="mt-2 theme-faint">
-              Message content: {overview.policy.queueContentDays} days maximum · delivery events:{" "}
-              {overview.policy.deliveryEventDays} days · ledger metadata:{" "}
-              {overview.policy.ledgerDays} days · suppression hashes stay until reviewed.
+              Message content: {overview.policy.queueContentDays} days maximum, delivery events:{" "}
+              {overview.policy.deliveryEventDays} days, ledger metadata:{" "}
+              {overview.policy.ledgerDays} days, suppression hashes stay until reviewed.
             </p>
           </div>
         </>
@@ -682,28 +679,22 @@ export function EmailOperationsPanel({
       {deliveryIncidents.length > 0 ? (
         <section aria-labelledby="active-delivery-incidents" className="space-y-4">
           <div>
-            <p className="font-mono text-micro font-bold uppercase tracking-widest theme-muted">
-              active delivery incidents
-            </p>
-            <h4 id="active-delivery-incidents" className="mt-1 font-serif text-xl">
+            <h4 id="active-delivery-incidents" className="font-serif text-xl">
               Resolve each recipient once
             </h4>
           </div>
           {deliveryIncidents.map((incident) => {
             const { suppression, recoveryEntry } = incident;
             return (
-              <div
-                key={incident.recipientHash}
-                className={`border-l-2 pl-4 font-mono text-xs ${adminToneBorderClass("danger")}`}
-              >
+              <div key={incident.recipientHash} className="font-mono text-xs">
                 <AdminStatus tone="danger" className="font-bold">
                   Delivery blocked after{" "}
                   {suppression.reason === "bounced" ? "a bounce" : "a complaint"}
                 </AdminStatus>
                 <p className="mt-1 theme-muted">
                   {suppression.recipientHint ?? "This recipient"} is blocked. This one incident
-                  affects {incident.entries.length} email{incident.entries.length === 1 ? "" : "s"}
-                  shown below.
+                  affects {incident.entries.length}{" "}
+                  {incident.entries.length === 1 ? "email" : "emails"} shown below.
                 </p>
                 {incident.lateJoinCount > 0 ? (
                   <p className="mt-1 theme-muted">
@@ -713,8 +704,9 @@ export function EmailOperationsPanel({
                   </p>
                 ) : null}
                 <p className="mt-1 theme-faint">
-                  A newer confirmed delivery will clear a bounce automatically. Complaints always
-                  require manual review. Removing a block alone never sends mail.
+                  This closes by itself once an email reaches them, here or at a corrected address.
+                  If the address is fake or no longer matters, keep it blocked. Neither button sends
+                  mail.
                 </p>
                 {recoveryEntry ? (
                   <form
@@ -773,44 +765,59 @@ export function EmailOperationsPanel({
                     </div>
                   </form>
                 ) : null}
-                <button
-                  type="button"
-                  disabled={busy !== null}
-                  onClick={() =>
-                    void unsuppress(suppression.recipientHash, suppression.recipientHint)
-                  }
-                  className="mt-2 min-h-11 theme-muted underline underline-offset-4 disabled:opacity-50"
-                >
-                  remove block only — do not send
-                </button>
+                <div className="mt-2 flex flex-wrap gap-x-5">
+                  <button
+                    type="button"
+                    disabled={busy !== null}
+                    onClick={() =>
+                      void keepBlocked(suppression.recipientHash, suppression.recipientHint)
+                    }
+                    className="min-h-11 font-bold underline underline-offset-4 disabled:opacity-50"
+                  >
+                    keep blocked + close warning
+                  </button>
+                  <button
+                    type="button"
+                    disabled={busy !== null}
+                    onClick={() =>
+                      void unsuppress(suppression.recipientHash, suppression.recipientHint)
+                    }
+                    className="min-h-11 theme-muted underline underline-offset-4 disabled:opacity-50"
+                  >
+                    remove block only — do not send
+                  </button>
+                </div>
               </div>
             );
           })}
         </section>
       ) : null}
 
-      <div aria-busy={loading} className="divide-y theme-border">
+      <div aria-busy={loading} className="divide-y theme-divide">
         {deliveryThreads.map((thread) => {
           const entry = thread[0];
           if (!entry) return null;
-          const hasActiveIncident = thread.some((attempt) => attempt.suppression !== null);
+          const hasActiveIncident = thread.some(
+            (attempt) => attempt.suppression?.reviewed === false,
+          );
           return (
             <article key={deliveryThreadKey(entry)} className="py-5">
               <div className="flex flex-wrap items-start justify-between gap-3">
                 <div>
                   <p className="font-mono text-micro theme-muted">
                     {entry.channel === "tickets" && thread.length > 1
-                      ? `ticket delivery · ${thread.length} attempts`
-                      : `${entry.kind.replaceAll("-", " ")} · ${entry.channel} · ${entry.dispatchReason.replaceAll("-", " ")}`}
+                      ? `ticket delivery: ${thread.length} attempts`
+                      : `${entry.kind.replaceAll("-", " ")}, ${entry.channel}, ${entry.dispatchReason.replaceAll("-", " ")}`}
                   </p>
-                  <h4 className="mt-1 font-serif text-lg">{entry.subject ?? "Subject removed"}</h4>
+                  <h4 className="font-serif text-lg">{entry.subject ?? "Subject removed"}</h4>
                   <div className="mt-1 flex flex-wrap items-center gap-x-2 font-mono text-xs theme-muted">
                     <span>
                       {revealedRecipients[entry.id] ??
                         entry.recipientHint ??
                         "recipient no longer available"}
                     </span>
-                    {entry.channel === "tickets" && entry.context.orderId ? (
+                    {(entry.channel === "tickets" && entry.context.orderId) ||
+                    entry.kind === "invitation" ? (
                       <button
                         type="button"
                         disabled={busy !== null}
@@ -822,7 +829,7 @@ export function EmailOperationsPanel({
                         {revealedRecipients[entry.id] ? "hide address" : "show address"}
                       </button>
                     ) : null}
-                    <span>· latest {dateTime(entry.createdAt)}</span>
+                    <span>latest {dateTime(entry.createdAt)}</span>
                   </div>
                 </div>
                 <AdminStatus tone={emailEntryTone(entry)} className="font-mono text-xs font-bold">
@@ -849,7 +856,7 @@ export function EmailOperationsPanel({
                       <div key={attempt.id} className="py-4 first:pt-3">
                         <div className="flex flex-wrap items-center justify-between gap-2">
                           <p className="theme-muted">
-                            {attempt.kind.replaceAll("-", " ")} · {dateTime(attempt.createdAt)}
+                            {attempt.kind.replaceAll("-", " ")}, {dateTime(attempt.createdAt)}
                           </p>
                           <AdminStatus tone={tone} className="font-bold">
                             {stateLabel(attempt)}
@@ -911,7 +918,7 @@ export function EmailOperationsPanel({
                         </dl>
                         {attempt.lastError ? (
                           <p className={`mt-3 ${adminToneTextClass("danger")}`}>
-                            error · {attempt.lastError}
+                            error: {attempt.lastError}
                           </p>
                         ) : null}
                         <div className="mt-2 flex flex-wrap gap-4">
@@ -981,7 +988,7 @@ export function EmailOperationsPanel({
             previous
           </button>
           <p>
-            page {data.page} of {data.pages} · {data.total} messages
+            page {data.page} of {data.pages}, {data.total} messages
           </p>
           <button
             type="button"
@@ -1000,11 +1007,10 @@ export function EmailOperationsPanel({
           className="border-t theme-border pt-5"
         >
           <h4 id="email-suppressions-heading" className="font-serif text-xl">
-            Other delivery blocks
+            Blocked addresses
           </h4>
           <p className="mt-1 font-mono text-xs theme-muted">
-            Bounce and complaint blocks prevent repeated unwanted delivery. They are tiny hashes and
-            remain until reviewed.
+            The site won&apos;t email these. Leave them unless the address owner says it works now.
           </p>
           <ul className="mt-3 divide-y theme-border-faint">
             {otherSuppressions.map((item) => (
@@ -1014,7 +1020,9 @@ export function EmailOperationsPanel({
               >
                 <span className="flex flex-wrap items-center gap-x-2 gap-y-1">
                   <span>{item.recipientHint ?? "masked recipient"}</span>
-                  <AdminStatus tone="danger">{item.reason}</AdminStatus>
+                  <AdminStatus tone={item.reviewed ? "neutral" : "danger"}>
+                    {item.reason}
+                  </AdminStatus>
                   <span className="theme-muted">{dateTime(item.lastOccurredAt)}</span>
                 </span>
                 <button

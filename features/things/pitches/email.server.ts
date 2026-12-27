@@ -1,7 +1,12 @@
 import { createHash } from "node:crypto";
 
 import { sendEmail, type SendEmailResult } from "@/lib/platform/email.server";
-import { escapeEmailHtml, renderBrandedEmail } from "@/lib/shared/email-design";
+import {
+  emailLink,
+  emailList,
+  escapeEmailHtml,
+  renderBrandedEmail,
+} from "@/lib/shared/email-design";
 import type { PitchReminderTemplate } from "./types";
 
 function editUrl(origin: string, deckId: string, token: string): string {
@@ -106,12 +111,10 @@ export async function sendPitchRecoveryEmail(input: {
     ...links.flatMap((link) => [`${link.title}`, link.url, ""]),
     "Published editions stay visible to everyone; only these links can change your working copies.",
   ].join("\n");
-  const htmlLinks = links
-    .map(
-      (link) =>
-        `<li style="margin:0 0 18px"><strong>${escapeEmailHtml(link.title)}</strong><br><a href="${escapeEmailHtml(link.url)}" style="color:#b45309;overflow-wrap:anywhere">open private working copy</a></li>`,
-    )
-    .join("");
+  const htmlLinks = links.map(
+    (link) =>
+      `<strong>${escapeEmailHtml(link.title)}</strong><br>${emailLink("open private working copy", link.url)}`,
+  );
 
   const recoveryKey = createHash("sha256")
     .update(
@@ -131,7 +134,7 @@ export async function sendPitchRecoveryEmail(input: {
         origin: input.origin,
         label: "private working copies",
         title: "Your pitch editing links",
-        contentHtml: `<p style="margin:0 0 20px">Use these private links to keep editing your drafts.</p><ul style="margin:0;padding-left:20px">${htmlLinks}</ul>`,
+        contentHtml: `<p style="margin:0 0 20px">Use these private links to keep editing your drafts.</p>${emailList(htmlLinks)}`,
         note: "Keep these links private. Published editions stay public; only these links can edit the working copies.",
       }),
     },
@@ -196,12 +199,10 @@ export async function sendPitchReminderEmail(input: {
     "",
     "These private links are for you. Keep them private.",
   ].join("\n");
-  const htmlLinks = links
-    .map(
-      (link) =>
-        `<li style="margin:0 0 18px"><strong>${escapeEmailHtml(link.title)}</strong><br><span>${link.slideCount} ${link.slideCount === 1 ? "slide" : "slides"} so far</span><br><a href="${escapeEmailHtml(link.url)}" style="color:#b45309;overflow-wrap:anywhere">open your pitch</a></li>`,
-    )
-    .join("");
+  const htmlLinks = links.map(
+    (link) =>
+      `<strong>${escapeEmailHtml(link.title)}</strong><br>${link.slideCount} ${link.slideCount === 1 ? "slide" : "slides"} so far<br>${emailLink("open your pitch", link.url)}`,
+  );
 
   return sendEmail(
     {
@@ -213,7 +214,7 @@ export async function sendPitchReminderEmail(input: {
         origin: input.origin,
         label: copy.label,
         title: `${copy.title} ${input.ownerName}.`,
-        contentHtml: `<p style="margin:0 0 20px">${escapeEmailHtml(copy.text)}</p><ul style="margin:0;padding-left:20px">${htmlLinks}</ul>`,
+        contentHtml: `<p style="margin:0 0 20px">${escapeEmailHtml(copy.text)}</p>${emailList(htmlLinks)}`,
         note: "These private links are for you. Keep them private.",
       }),
     },

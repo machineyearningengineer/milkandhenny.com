@@ -22,7 +22,14 @@ const fakes = vi.hoisted(() => ({
 vi.mock("@/lib/platform/redis.server", () => ({ getRedis: () => fakes.redis }));
 vi.mock("@/lib/platform/postgres.server", () => ({ query: fakes.postgresQuery }));
 vi.mock("@/features/things/pool/game-adapters.server", () => ({
-  GamePoolJoinError: class GamePoolJoinError extends Error {},
+  GamePoolJoinError: class GamePoolJoinError extends Error {
+    constructor(
+      readonly code: string,
+      message: string,
+    ) {
+      super(message);
+    }
+  },
   createPoolRoomAndJoin: fakes.createPoolRoomAndJoin,
   gamePoolCapacity: vi.fn(() => 12),
   joinPoolRoom: fakes.joinPoolRoom,
@@ -97,6 +104,7 @@ vi.mock("@/features/things/pool/store.server", () => ({
 }));
 
 import { gamePoolRoomInvitePath } from "@/features/things/pool/pool-session.client";
+import { GamePoolJoinError } from "@/features/things/pool/game-adapters.server";
 import {
   assignGamePoolRoomState,
   releaseGamePoolAssignmentState,
@@ -255,6 +263,71 @@ describe("game-pool room invites", () => {
       expect.objectContaining({ roomId: "NEW123", name: "Ada" }),
     );
     expect(fakes.leavePoolRoom).toHaveBeenCalledWith(previousAssignment);
+  });
+
+  describe("when the first room turns the player away", () => {
+    const join = (choice: "auto" | { roomId: string }) =>
+      assignGamePoolRoomState({
+        token: "play_test-token-with-enough-characters",
+        clientId: "client_test_1234",
+        name: "Ada",
+        choice,
+        moveExisting: false,
+      });
+    const assignmentIn = (roomId: string) => ({
+      game: "same-brain" as const,
+      roomId,
+      expiresAt: Date.now() + 60_000,
+      playerId: "player_test",
+      playerToken: "player_token_test",
+    });
+    const roomStatusChanges = () =>
+      fakes.clientQuery.mock.calls.filter(([sql]) =>
+        String(sql).includes("update game_pool_rooms set status"),
+      );
+    const offerRooms = (...roomIds: string[]) => {
+      const answer = fakes.clientQuery.getMockImplementation()!;
+      fakes.clientQuery.mockImplementation(async (sql: string, values?: unknown[]) =>
+        sql.includes("select * from game_pool_rooms")
+          ? { rows: roomIds.map((room_id) => ({ run_id: "gpr_test", room_id, player_count: 2 })) }
+          : answer(sql, values),
+      );
+    };
+
+    it.each(["room_locked", "name_taken"])("auto tries the next room after %s", async (code) => {
+      offerRooms("ABCDEFG", "NEXT123");
+      fakes.joinPoolRoom
+        .mockRejectedValueOnce(new GamePoolJoinError(code, "Not here"))
+        .mockResolvedValueOnce(assignmentIn("NEXT123"));
+
+      await expect(join("auto")).resolves.toMatchObject({ assignment: { roomId: "NEXT123" } });
+      expect(roomStatusChanges()).toEqual([]);
+    });
+
+    it("auto opens a new room when every room is locked", async () => {
+      fakes.joinPoolRoom.mockRejectedValueOnce(new GamePoolJoinError("room_locked", "Locked"));
+      fakes.createPoolRoomAndJoin.mockResolvedValueOnce({
+        assignment: assignmentIn("NEW1234"),
+        joinToken: "new-room-token",
+      });
+
+      await expect(join("auto")).resolves.toMatchObject({ assignment: { roomId: "NEW1234" } });
+      expect(roomStatusChanges()).toEqual([]);
+    });
+
+    it("auto asks for another name when no other room will take the player", async () => {
+      fakes.joinPoolRoom.mockRejectedValueOnce(new GamePoolJoinError("name_taken", "Name in use"));
+
+      await expect(join("auto")).rejects.toThrow("Name in use");
+      expect(fakes.createPoolRoomAndJoin).not.toHaveBeenCalled();
+    });
+
+    it("a chosen room still says why it refused", async () => {
+      fakes.joinPoolRoom.mockRejectedValueOnce(new GamePoolJoinError("room_locked", "Locked"));
+
+      await expect(join({ roomId: "ABCDEFG" })).rejects.toThrow("Locked");
+      expect(fakes.createPoolRoomAndJoin).not.toHaveBeenCalled();
+    });
   });
 
   it("leaves the authoritative room before releasing its pool assignment", async () => {

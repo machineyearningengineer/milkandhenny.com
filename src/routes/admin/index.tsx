@@ -6,7 +6,6 @@ import {
   adminOperationsInboxQuery,
 } from "@/features/attendee-operations/admin-inbox.queries";
 import { adminPeopleQuery } from "@/features/attendee-operations/admin-people.queries";
-import { adminTokenSessionsQuery } from "@/features/auth/token-sessions.queries";
 import { adminPollsQuery } from "@/features/polls/polls.queries";
 import { adminCreditsQuery } from "@/features/credits/credits.queries";
 import { adminEventsQuery } from "@/features/events/events.queries";
@@ -17,7 +16,7 @@ import { adminUploadAccessQuery } from "@/features/auth/upload-access.queries";
 import { adminGamePoolsQuery } from "@/features/things/pool/admin.queries";
 import { adminBestDressedQuery } from "@/features/best-dressed/admin.queries";
 import { adminSiteSettingsQuery } from "@/features/site/site-settings.queries";
-import { adminReportsQuery } from "@/features/reports/admin-reports.queries";
+import { adminTodayQuery } from "@/features/admin/today.queries";
 import { adminAlbumsQuery } from "@/features/media/admin-albums.queries";
 import {
   adminPitchRemindersQuery,
@@ -30,7 +29,7 @@ import {
   adminOperationsSettingsQuery,
   namedAdminGrantsQuery,
 } from "@/features/attendee-operations/admin-settings.queries";
-import { createFileRoute } from "@tanstack/react-router";
+import { createFileRoute, useLocation } from "@tanstack/react-router";
 import { lazy, Suspense } from "react";
 import { AdminDraftProvider } from "@/features/admin/ui/hooks/useAdminDraftState";
 import { SITE_NAME } from "@/lib/shared/config";
@@ -44,7 +43,7 @@ import {
   type AdminDestination,
   type CommunicationsTab,
   type OperationsTab,
-} from "@/features/admin/ui/components/AdminSectionNav";
+} from "@/features/admin/ui/admin-places";
 import {
   canAccessAdminDestination,
   canAccessAdminSection,
@@ -58,8 +57,9 @@ import {
   signInAdminDevelopment,
 } from "@/features/auth/auth.functions";
 import { buildSeoHead } from "@/lib/shared/seo";
-import { PasskeySignIn } from "@/features/attendee-access/ui/PasskeySignIn";
+import { AdminPasskey } from "@/features/admin/ui/components/AdminPasskey";
 import {
+  adminReturnTo,
   adminSignInMessage,
   parseAdminSignInState,
   type AdminSignInState,
@@ -80,12 +80,16 @@ export const Route = createFileRoute("/admin/")({
     communicationEvent?: string;
     operationsTab?: OperationsTab;
     eventWorkspace?: "events" | "pitches";
+    tab?: string;
     event?: string;
     ticket?: string;
     person?: string;
+    /** The game or event opened inside a page, so back and refresh keep it. */
+    open?: string;
     emailStatus?: string;
     emailQuery?: string;
     auth?: AdminSignInState;
+    next?: string;
   } => ({
     view: isAdminSection(search.view) ? search.view : "overview",
     ...(search.eventWorkspace === "pitches" || search.eventWorkspace === "events"
@@ -98,6 +102,9 @@ export const Route = createFileRoute("/admin/")({
       ? { communicationEvent: search.communicationEvent }
       : {}),
     ...(isOperationsTab(search.operationsTab) ? { operationsTab: search.operationsTab } : {}),
+    ...(typeof search.tab === "string" && /^[a-z-]{1,30}$/.test(search.tab)
+      ? { tab: search.tab }
+      : {}),
     ...(typeof search.event === "string" && search.event.trim()
       ? { event: search.event.trim().slice(0, 160) }
       : {}),
@@ -107,6 +114,9 @@ export const Route = createFileRoute("/admin/")({
     ...(typeof search.person === "string" && search.person.trim()
       ? { person: search.person.trim().slice(0, 160) }
       : {}),
+    ...(typeof search.open === "string" && /^[\w-]{1,160}$/.test(search.open)
+      ? { open: search.open }
+      : {}),
     ...(typeof search.emailStatus === "string" && search.emailStatus.trim()
       ? { emailStatus: search.emailStatus.trim().slice(0, 40) }
       : {}),
@@ -114,11 +124,14 @@ export const Route = createFileRoute("/admin/")({
       ? { emailQuery: search.emailQuery.trim().slice(0, 200) }
       : {}),
     ...(parseAdminSignInState(search.auth) ? { auth: parseAdminSignInState(search.auth) } : {}),
+    ...(typeof search.next === "string" ? { next: adminReturnTo(search.next) } : {}),
   }),
   component: AdminPage,
   loaderDeps: ({ search }) => ({
     view: search.view,
-    tab: search.communicationTab,
+    communicationTab: search.communicationTab,
+    // An event reads everything its tabs need at once, so changing tab loads nothing new.
+    tab: search.view === "events" ? undefined : search.tab,
     eventSlug: search.communicationEvent,
     eventWorkspace: search.eventWorkspace,
     emailStatus: search.emailStatus,
@@ -137,7 +150,7 @@ export const Route = createFileRoute("/admin/")({
         deps.view === "communications"
           ? context.queryClient.prefetchQuery(
               communicationsWorkspaceQuery({
-                tab: deps.tab ?? "event-plan",
+                tab: deps.communicationTab ?? "event-plan",
                 eventSlug: deps.eventSlug ?? "",
                 query: "",
               }),
@@ -147,28 +160,28 @@ export const Route = createFileRoute("/admin/")({
         access.isAuthed &&
         access.permissions?.manageCommunications &&
         deps.view === "communications" &&
-        deps.tab === "polls"
+        deps.communicationTab === "polls"
           ? context.queryClient.prefetchQuery(adminPollsQuery)
           : null;
       const creditsPromise =
         access.isAuthed &&
         access.permissions?.manageCommunications &&
         deps.view === "communications" &&
-        deps.tab === "credits"
+        deps.communicationTab === "credits"
           ? context.queryClient.prefetchQuery(adminCreditsQuery)
           : null;
       const alertsPromise =
         access.isAuthed &&
-        access.permissions?.manageCommunications &&
-        deps.view === "communications" &&
-        deps.tab === "delivery"
+        access.permissions?.manageGlobalSettings &&
+        deps.view === "settings" &&
+        deps.tab === "alerts"
           ? context.queryClient.prefetchQuery(adminAlertSettingsQuery)
           : null;
       const emailPromise =
         access.isAuthed &&
         access.permissions?.manageCommunications &&
         deps.view === "communications" &&
-        deps.tab === "delivery"
+        deps.communicationTab === "delivery"
           ? context.queryClient.prefetchQuery(
               adminEmailLedgerQuery({
                 page: 1,
@@ -202,7 +215,7 @@ export const Route = createFileRoute("/admin/")({
           : null;
       const guestRequestsPromise =
         access.isAuthed &&
-        access.permissions?.viewOperations &&
+        access.permissions?.manageEvents &&
         deps.view === "events" &&
         (!deps.eventWorkspace || deps.eventWorkspace === "events") &&
         deps.event
@@ -234,7 +247,7 @@ export const Route = createFileRoute("/admin/")({
           ? context.queryClient.prefetchQuery(adminTransfersQuery)
           : null;
       const uploadAccessPromise =
-        access.isAuthed && access.permissions?.manageContent && deps.view === "transfers"
+        access.isAuthed && access.permissions?.manageGlobalSettings && deps.view === "transfers"
           ? context.queryClient.prefetchQuery(adminUploadAccessQuery)
           : null;
       const gamePoolsPromise =
@@ -246,51 +259,45 @@ export const Route = createFileRoute("/admin/")({
           ? context.queryClient.prefetchQuery(adminBestDressedQuery)
           : null;
       const settingsPromise =
-        access.isAuthed && access.permissions?.manageGlobalSettings && deps.view === "settings"
+        access.isAuthed &&
+        access.permissions?.manageGlobalSettings &&
+        deps.view === "settings" &&
+        deps.tab === "guests"
           ? context.queryClient.prefetchQuery(adminOperationsSettingsQuery)
           : null;
       const adminGrantsPromise =
-        access.isAuthed && access.permissions?.manageGlobalSettings && deps.view === "settings"
+        access.isAuthed &&
+        access.permissions?.manageGlobalSettings &&
+        deps.view === "settings" &&
+        (!deps.tab || deps.tab === "team")
           ? context.queryClient.prefetchQuery(namedAdminGrantsQuery)
           : null;
       const summaryPromise =
         access.isAuthed &&
         access.permissions?.manageContent &&
-        (deps.view === "overview" || deps.view === "content")
+        deps.view === "content" &&
+        deps.tab === "words"
           ? context.queryClient.prefetchQuery(adminContentSummaryQuery)
           : null;
       const albumsPromise =
-        access.isAuthed && access.permissions?.manageContent && deps.view === "content"
+        access.isAuthed &&
+        access.permissions?.manageContent &&
+        deps.view === "content" &&
+        (!deps.tab || deps.tab === "albums")
           ? context.queryClient.prefetchQuery(adminAlbumsQuery)
           : null;
       const healthPromise =
-        access.isAuthed &&
-        access.permissions?.viewOperations &&
-        (deps.view === "overview" || deps.view === "system")
+        access.isAuthed && access.permissions?.viewOperations && deps.view === "system"
           ? context.queryClient.prefetchQuery(adminSystemHealthQuery)
           : null;
-      const reportsPromise =
-        access.isAuthed && access.permissions?.viewAudit && deps.view === "overview"
-          ? context.queryClient.prefetchQuery(adminReportsQuery(false))
+      const todayPromise =
+        access.isAuthed && access.permissions?.viewOperations && deps.view === "overview"
+          ? context.queryClient.prefetchQuery(adminTodayQuery)
           : null;
-      const sessionsPromise =
-        access.isAuthed && access.permissions?.manageGlobalSettings && deps.view === "system"
-          ? context.queryClient.prefetchQuery(adminTokenSessionsQuery)
+      const inboxPromise =
+        access.isAuthed && access.permissions?.viewOperations && deps.view === "overview"
+          ? context.queryClient.prefetchQuery(adminOperationsInboxQuery)
           : null;
-      if (
-        access.isAuthed &&
-        access.permissions?.viewOperations &&
-        (deps.view === "overview" || deps.view === "operations")
-      ) {
-        // The notification summary is secondary. The SSR Query stream carries its pending result.
-        void context.queryClient.prefetchQuery(adminOperationsInboxQuery);
-        if (deps.view === "overview") {
-          // The overview renders the full support inbox below its primary cards.
-          void context.queryClient.prefetchQuery(
-            adminCaseInboxQuery({ status: "", severity: "", category: "", eventSlug: "" }),
-          );
-        }
-      }
       const requestedOperationsTab =
         deps.operationsTab ?? (deps.person || deps.ticket || deps.event ? "people" : "inbox");
       const caseInboxPromise =
@@ -332,8 +339,8 @@ export const Route = createFileRoute("/admin/")({
         summaryPromise,
         albumsPromise,
         healthPromise,
-        reportsPromise,
-        sessionsPromise,
+        todayPromise,
+        inboxPromise,
         caseInboxPromise,
         peoplePromise,
       ]);
@@ -370,12 +377,17 @@ function AdminPage() {
     operationsTab,
     event,
     eventWorkspace,
+    tab,
     ticket,
     person,
+    open,
     emailStatus,
     emailQuery,
     auth: signInState,
+    next,
   } = Route.useSearch();
+  const currentHref = useLocation({ select: (location) => location.href });
+  const signInDestination = adminReturnTo(next ?? currentHref);
   const signInError = adminSignInMessage(signInState);
   const navigate = Route.useNavigate();
 
@@ -387,29 +399,15 @@ function AdminPage() {
           <p className="font-mono text-sm theme-muted mt-1 mb-10">admin workspace</p>
 
           {namedAdminPasskeyRequired ? (
-            <div className="mb-8 border-y theme-border py-5 text-left">
-              <p className="font-mono text-xs leading-relaxed">
-                Administrator access requires a passkey.
-              </p>
-              {namedAdminHasPasskey ? (
-                <PasskeySignIn
-                  returnTo="/admin"
-                  conditional={false}
-                  className="mt-4"
-                  label="continue with passkey"
-                  onAuthenticated={async () => {
-                    window.location.assign("/admin");
-                  }}
-                />
-              ) : (
-                <a href="/my" className="mh-action mh-action--secondary mt-4">
-                  add a passkey in account security
-                </a>
-              )}
-            </div>
+            <AdminPasskey
+              returnTo={signInDestination}
+              onTeam
+              hasPasskey={Boolean(namedAdminHasPasskey)}
+            />
           ) : null}
 
           <form action={signInAdmin.url} method="post" encType="multipart/form-data">
+            <input type="hidden" name="next" value={signInDestination} />
             <label htmlFor="admin-password" className="sr-only">
               admin password
             </label>
@@ -442,6 +440,9 @@ function AdminPage() {
               unlock
             </button>
           </form>
+          {namedAdminPasskeyRequired ? null : (
+            <AdminPasskey returnTo={signInDestination} onTeam={false} hasPasskey />
+          )}
 
           {localDevBypassAvailable ? (
             <div className="mt-8 border-t border-[var(--stone-200)] pt-6">
@@ -468,10 +469,7 @@ function AdminPage() {
 
   const availableView = canAccessAdminSection(view, permissions)
     ? view
-    : (firstAccessibleAdminSection(
-        ADMIN_SECTIONS.map((section) => section.id),
-        permissions,
-      ) ?? "overview");
+    : (firstAccessibleAdminSection(ADMIN_SECTIONS, permissions) ?? "overview");
   const requestedOperationsTab = operationsTab ?? (ticket || person || event ? "people" : "inbox");
   const availableOperationsTab = canAccessOperationsTab(requestedOperationsTab, permissions)
     ? requestedOperationsTab
@@ -488,21 +486,10 @@ function AdminPage() {
             operationsTab={availableOperationsTab}
             targetEvent={event}
             eventWorkspace={eventWorkspace ?? "events"}
-            onEventWorkspaceChange={(workspace) =>
-              void navigate({
-                search: (current) => ({ ...current, eventWorkspace: workspace }),
-                resetScroll: false,
-              })
-            }
-            onSelectedEventChange={(slug) => {
-              if (slug !== event)
-                void navigate({
-                  search: (current) => ({ ...current, event: slug }),
-                  resetScroll: false,
-                });
-            }}
+            tab={tab}
             targetTicket={ticket}
             targetPerson={person}
+            opened={open}
             emailStatus={emailStatus}
             emailQuery={emailQuery}
             permissions={permissions}
@@ -513,18 +500,16 @@ function AdminPage() {
                   view: destination.section,
                   communicationTab: destination.communicationTab,
                   operationsTab: destination.operationsTab,
+                  eventWorkspace: destination.eventWorkspace,
+                  tab: destination.tab,
                   event: destination.event,
                   ticket: destination.ticket,
                   person: destination.person,
+                  open: destination.open,
                   emailStatus: destination.emailStatus,
                   emailQuery: destination.emailQuery,
                 },
-                resetScroll: false,
               });
-            }}
-            onViewChange={(nextView) => {
-              if (!canAccessAdminSection(nextView, permissions)) return;
-              void navigate({ search: { view: nextView }, resetScroll: false });
             }}
             onCommunicationTabChange={(nextTab) =>
               void navigate({
@@ -546,13 +531,13 @@ function AdminPage() {
                 resetScroll: false,
               })
             }
-            onOperationsTabChange={(nextTab) => {
-              if (!canAccessOperationsTab(nextTab, permissions)) return;
+            onOpenedChange={(nextOpen, replace) =>
               void navigate({
-                search: { view: "operations", operationsTab: nextTab },
-                resetScroll: false,
-              });
-            }}
+                search: (current) => ({ ...current, open: nextOpen }),
+                resetScroll: Boolean(nextOpen) && !replace,
+                replace,
+              })
+            }
             onOperationsPersonChange={(nextPerson) =>
               void navigate({
                 search: (current) => ({

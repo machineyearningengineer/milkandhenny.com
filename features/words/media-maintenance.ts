@@ -1,10 +1,19 @@
+import { log } from "@/lib/platform/logger.server";
 import {
   deleteObjects,
   isConfigured,
   listObjects,
 } from "@/lib/platform/object-storage-provider-context.server";
+import { currentOperationSignal, withTimeLimit } from "@/lib/platform/operation-context.server";
 import type { StorageScope } from "@/lib/platform/r2.server";
-import { listAllWords, storageScopeForVisibility } from "@/features/words/store.server";
+import type { NoteMeta } from "@/features/words/content-types";
+import {
+  listAllWords,
+  storageScopeForVisibility,
+  withLockedWord,
+} from "@/features/words/store.server";
+import { moveWordFiles, wordStorageCall } from "./media-files.server";
+import { runWordMediaReconcileBatch } from "./media-reconcile.server";
 
 type FolderAggregate = {
   scope: StorageScope;
@@ -12,7 +21,6 @@ type FolderAggregate = {
   objectCount: number;
   totalBytes: number;
   latestModifiedAt: string | null;
-  keys?: string[];
 };
 
 type WordMediaOrphanFolder = {
@@ -63,16 +71,57 @@ function compareLatest(a: string | null, b: string | null): number {
   return bTs - aTs;
 }
 
-async function listAllWordScopes(): Promise<Map<string, StorageScope>> {
-  const scopes = new Map<string, StorageScope>();
+/** Clean-up finishes waiting moves first, but leaves time for its own work. */
+const WAITING_MOVES_LIMIT_MS = 3 * 60_000;
+
+async function listWordsBySlug(): Promise<Map<string, NoteMeta>> {
   const words = await listAllWords({ includeNonPublic: true });
-  for (const note of words) {
-    scopes.set(note.slug, storageScopeForVisibility(note.visibility));
-  }
-  return scopes;
+  return new Map(words.map((word) => [word.slug, word]));
 }
 
-async function collectWordMediaFolders(includeKeys: boolean): Promise<FolderAggregate[]> {
+/** Media still waiting to follow a visibility change is in the old scope, not orphaned. */
+function isOrphanFolder(scope: StorageScope, word: NoteMeta | null | undefined): boolean {
+  if (!word) return true;
+  return !word.mediaScopeDirty && storageScopeForVisibility(word.visibility) !== scope;
+}
+
+function totalSize(objects: readonly { size: number }[]): number {
+  return objects.reduce((sum, object) => sum + object.size, 0);
+}
+
+/** The word may have changed since the scan, so decide again under its lock. */
+async function deleteOrphanFolder({ scope, slug }: FolderAggregate) {
+  return withLockedWord(slug, async (word) => {
+    if (!isOrphanFolder(scope, word)) return { objects: 0, bytes: 0 };
+    const prefix = `words/media/${slug}/`;
+    let objects = await wordStorageCall(() => listObjects(prefix, { scope }));
+    if (word) {
+      const wordScope = storageScopeForVisibility(word.visibility);
+      const kept = new Set(
+        (await wordStorageCall(() => listObjects(prefix, { scope: wordScope }))).map(
+          (object) => object.key,
+        ),
+      );
+      if (wordScope === "private") {
+        await moveWordFiles(
+          objects.map((object) => object.key),
+          { sourceScope: scope, destinationScope: wordScope },
+          (key) => !kept.has(key),
+        );
+        return { objects: objects.length, bytes: totalSize(objects) };
+      }
+      // Keep a file until the word has another copy of it.
+      objects = objects.filter((object) => kept.has(object.key));
+    }
+    const keys = objects.map((object) => object.key);
+    return {
+      objects: await wordStorageCall(() => deleteObjects(keys, { scope })),
+      bytes: totalSize(objects),
+    };
+  });
+}
+
+async function collectWordMediaFolders(): Promise<FolderAggregate[]> {
   const scopedObjects = await Promise.all(
     (["public", "private"] as const).map(async (scope) => ({
       scope,
@@ -99,16 +148,12 @@ async function collectWordMediaFolders(includeKeys: boolean): Promise<FolderAggr
           objectCount: 1,
           totalBytes: object.size,
           latestModifiedAt: toIsoOrNull(object.lastModified),
-          keys: includeKeys ? [object.key] : undefined,
         });
         continue;
       }
 
       existing.objectCount += 1;
       existing.totalBytes += object.size;
-      if (includeKeys && existing.keys) {
-        existing.keys.push(object.key);
-      }
 
       const currentLatest = existing.latestModifiedAt;
       const candidate = toIsoOrNull(object.lastModified);
@@ -142,12 +187,11 @@ async function scanOrphanWordMediaFolders(options?: {
     };
   }
 
-  const [linkedScopes, folders] = await Promise.all([
-    listAllWordScopes(),
-    collectWordMediaFolders(false),
-  ]);
+  const [words, folders] = await Promise.all([listWordsBySlug(), collectWordMediaFolders()]);
 
-  const orphanFolders = folders.filter((folder) => linkedScopes.get(folder.slug) !== folder.scope);
+  const orphanFolders = folders.filter((folder) =>
+    isOrphanFolder(folder.scope, words.get(folder.slug)),
+  );
   const orphanObjects = orphanFolders.reduce((sum, folder) => sum + folder.objectCount, 0);
   const orphanBytes = orphanFolders.reduce((sum, folder) => sum + folder.totalBytes, 0);
   const limit = Math.max(1, Math.min(options?.limit ?? 50, 500));
@@ -155,7 +199,7 @@ async function scanOrphanWordMediaFolders(options?: {
   return {
     r2Configured: true,
     scannedFolders: folders.length,
-    linkedWords: linkedScopes.size,
+    linkedWords: words.size,
     orphanFolders: orphanFolders.length,
     orphanObjects,
     orphanBytes,
@@ -187,12 +231,21 @@ async function cleanupOrphanWordMediaFolders(): Promise<WordMediaOrphanCleanupRe
     };
   }
 
-  const [linkedScopes, folders] = await Promise.all([
-    listAllWordScopes(),
-    collectWordMediaFolders(true),
-  ]);
+  const failures: unknown[] = [];
+  if (process.env.WORD_STORE === "postgres") {
+    try {
+      await withTimeLimit(WAITING_MOVES_LIMIT_MS, () => runWordMediaReconcileBatch(100));
+    } catch (error) {
+      currentOperationSignal()?.throwIfAborted();
+      failures.push(error);
+    }
+  }
 
-  const orphanFolders = folders.filter((folder) => linkedScopes.get(folder.slug) !== folder.scope);
+  const [words, folders] = await Promise.all([listWordsBySlug(), collectWordMediaFolders()]);
+
+  const orphanFolders = folders.filter((folder) =>
+    isOrphanFolder(folder.scope, words.get(folder.slug)),
+  );
   let deletedFolders = 0;
   let deletedObjects = 0;
   let deletedBytes = 0;
@@ -201,11 +254,17 @@ async function cleanupOrphanWordMediaFolders(): Promise<WordMediaOrphanCleanupRe
   let deletedIncomingBytes = 0;
 
   for (const folder of orphanFolders) {
-    const keys = folder.keys ?? [];
-    if (keys.length === 0) continue;
-    deletedObjects += await deleteObjects(keys, { scope: folder.scope });
-    deletedBytes += folder.totalBytes;
-    deletedFolders += 1;
+    try {
+      const deleted = await deleteOrphanFolder(folder);
+      if (deleted.objects === 0) continue;
+      deletedObjects += deleted.objects;
+      deletedBytes += deleted.bytes;
+      deletedFolders += 1;
+    } catch (error) {
+      currentOperationSignal()?.throwIfAborted();
+      log.error("words.media", "Orphan folder cleanup failed", { slug: folder.slug }, error);
+      failures.push(error);
+    }
   }
 
   const nowMs = Date.now();
@@ -220,10 +279,13 @@ async function cleanupOrphanWordMediaFolders(): Promise<WordMediaOrphanCleanupRe
     deletedIncomingBytes = staleIncomingObjects.reduce((sum, obj) => sum + obj.size, 0);
   }
 
+  // One failure must not hold up the rest, but the run still reports it.
+  if (failures.length > 0) throw failures[0];
+
   return {
     r2Configured: true,
     scannedFolders: folders.length,
-    linkedWords: linkedScopes.size,
+    linkedWords: words.size,
     orphanFolders: orphanFolders.length,
     targetFolders: orphanFolders.length,
     deletedFolders,

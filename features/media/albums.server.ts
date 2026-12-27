@@ -1,6 +1,11 @@
 import { isValidFocalPreset } from "./focal";
-import type { Album } from "./albums";
-import { isSafeAlbumSlug, listAlbumManifests, readAlbumManifest } from "./album-repository.server";
+import type { Album, AlbumSummary } from "./albums";
+import {
+  isSafeAlbumSlug,
+  listAlbumManifests,
+  listAlbumSummaries,
+  readAlbumManifest,
+} from "./album-repository.server";
 
 /** Read a single album by slug */
 async function getAlbumBySlug(slug: string): Promise<Album | null> {
@@ -15,6 +20,13 @@ async function getAllAlbums(): Promise<Album[]> {
     (album) => album.status === "published" && album.photos.length > 0,
   );
   return albums.sort((a, b) => new Date(b.date).getTime() - new Date(a.date).getTime());
+}
+
+/** Album covers and photo counts, in the same order as `getAllAlbums`. */
+async function getAlbumSummaries(): Promise<AlbumSummary[]> {
+  return (await listAlbumSummaries()).sort(
+    (a, b) => new Date(b.date).getTime() - new Date(a.date).getTime(),
+  );
 }
 
 /** Get all album slugs for static generation */
@@ -109,4 +121,11 @@ async function validateAllAlbums(): Promise<{ slug: string; errors: string[] }[]
   return results;
 }
 
-export { getAlbumBySlug, getAllAlbums, getAllAlbumSlugs, validateAlbum, validateAllAlbums };
+export {
+  getAlbumBySlug,
+  getAlbumSummaries,
+  getAllAlbums,
+  getAllAlbumSlugs,
+  validateAlbum,
+  validateAllAlbums,
+};

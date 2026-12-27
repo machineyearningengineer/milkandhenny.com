@@ -4,6 +4,7 @@ import { Effect } from "effect";
 import { AttendeeOperationsService } from "@/features/attendee-operations/attendee-operations-service.server";
 import { requireAdminStepUp, requireAuthWithPayload } from "@/features/auth/auth.server";
 import { EventOperationsService } from "@/features/event-operations/event-operations-service.server";
+import { getEvent } from "@/features/events/store.server";
 import { runEventsResult } from "@/features/events/events-runtime.server";
 import { TicketsService } from "@/features/tickets/tickets-service.server";
 import { apiErrorFromRequest } from "@/lib/platform/api-error";
@@ -83,7 +84,8 @@ async function handlePOST(request: Request, slug: string) {
 
   let body: ActionBody;
   try {
-    body = (await request.json()) as ActionBody;
+    // Asking for the password or passkey again reads the body too, so leave it one.
+    body = (await request.clone().json()) as ActionBody;
   } catch {
     return Response.json({ error: "Invalid request body" }, { status: 400 });
   }
@@ -240,7 +242,7 @@ async function handlePOST(request: Request, slug: string) {
           Effect.gen(function* () {
             const operations = yield* EventOperationsService;
             return yield* operations.refundTicket({
-              ticketId,
+              ticketId: ticket.id,
               reason: "admin",
               actorId: auth.actorId ?? "root-owner",
             });
@@ -258,6 +260,19 @@ async function handlePOST(request: Request, slug: string) {
         });
       }
 
+      case "retry-cancellation-refunds": {
+        const stepUpErr = await requireAdminStepUp(request);
+        if (stepUpErr) return stepUpErr;
+
+        const outcome = await runOperation(request, (operations) =>
+          operations.retryCancellationRefunds({ eventSlug: slug, actorType, actorId }),
+        );
+        if (!outcome.ok) return Response.json({ error: outcome.error }, { status: outcome.status });
+        const result = outcome.value;
+        if (!result.ok) return Response.json({ error: result.error }, { status: result.status });
+        return Response.json({ ok: true, ...result.value });
+      }
+
       case "exchange": {
         const stepUpErr = await requireAdminStepUp(request);
         if (stepUpErr) return stepUpErr;
@@ -273,6 +288,14 @@ async function handlePOST(request: Request, slug: string) {
         const ticket = await getTicket(ticketId);
         if (!ticket || ticket.eventSlug !== slug) {
           return Response.json({ error: "Ticket not found" }, { status: 404 });
+        }
+        const target = (await getEvent(slug))?.ticketTypes.find(
+          (type) => type.id === targetTicketTypeId,
+        );
+        if (target && target.priceMinor < (ticket.amountPaidMinor ?? 0)) {
+          // A cheaper ticket sends money back, so it takes the same permission as a refund.
+          const refunds = await requireAuthWithPayload(request, "admin", "executeRefunds");
+          if (refunds.error) return refunds.error;
         }
         const outcome = await runEventsResult(
           Effect.gen(function* () {

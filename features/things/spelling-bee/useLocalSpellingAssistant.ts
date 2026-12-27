@@ -41,6 +41,8 @@ interface BrowserRecognition {
   abort: () => void;
 }
 
+const PIECE_MS = 2_200;
+
 const AUDIO_CONSTRAINTS: MediaTrackConstraints = {
   channelCount: 1,
   echoCancellation: true,
@@ -124,15 +126,19 @@ export function useLocalSpellingAssistant() {
   );
   const workerRef = useRef<Worker | null>(null);
   const recorderRef = useRef<MediaRecorder | null>(null);
+  const pieceTimerRef = useRef<number | null>(null);
   const recognitionRef = useRef<BrowserRecognition | null>(null);
   const streamRef = useRef<MediaStream | null>(null);
   const targetRef = useRef("");
   const transcriptRef = useRef("");
   const browserFinalRef = useRef("");
-  const busyRef = useRef(false);
+  // The session whose piece the worker is reading, if any.
+  const transcribingRef = useRef<number | null>(null);
   const listeningRef = useRef(false);
   const audioContextRef = useRef<AudioContext | null>(null);
   const levelFrameRef = useRef<number | null>(null);
+  // Bumped by every stop, so a start still waiting on the permission prompt can tell it is stale.
+  const sessionRef = useRef(0);
 
   const stopLevelMonitor = useCallback(() => {
     if (levelFrameRef.current !== null) cancelAnimationFrame(levelFrameRef.current);
@@ -170,6 +176,7 @@ export function useLocalSpellingAssistant() {
         levelFrameRef.current = requestAnimationFrame(readLevel);
       };
       await context.resume();
+      if (audioContextRef.current !== context) return;
       levelFrameRef.current = requestAnimationFrame(readLevel);
     },
     [stopLevelMonitor],
@@ -180,7 +187,10 @@ export function useLocalSpellingAssistant() {
   }, []);
 
   const stop = useCallback(() => {
+    sessionRef.current += 1;
     listeningRef.current = false;
+    if (pieceTimerRef.current !== null) window.clearInterval(pieceTimerRef.current);
+    pieceTimerRef.current = null;
     if (recorderRef.current?.state === "recording") recorderRef.current.stop();
     recorderRef.current = null;
     recognitionRef.current?.abort();
@@ -188,7 +198,6 @@ export function useLocalSpellingAssistant() {
     streamRef.current?.getTracks().forEach((track) => track.stop());
     streamRef.current = null;
     stopLevelMonitor();
-    busyRef.current = false;
     setStatus((current) => (current === "listening" ? "ready" : current));
   }, [stopLevelMonitor]);
 
@@ -196,6 +205,7 @@ export function useLocalSpellingAssistant() {
     stop();
     workerRef.current?.terminate();
     workerRef.current = null;
+    transcribingRef.current = null;
     const wasWhisper = backend === "whisper";
     setBackend(null);
     setStatus("disabled");
@@ -228,7 +238,20 @@ export function useLocalSpellingAssistant() {
     setMessage(`Getting spoken-letter following ready—${estimatedWhisperDownload()}.`);
     const worker = new Worker(new URL("./whisper.worker.ts", import.meta.url), { type: "module" });
     workerRef.current = worker;
+    // A failed worker cannot be used again, so let go of it and let “try again” start a new one.
+    const fail = (error: string) => {
+      if (workerRef.current !== worker) return;
+      stop();
+      worker.terminate();
+      workerRef.current = null;
+      transcribingRef.current = null;
+      setBackend(null);
+      setProgress(0);
+      setStatus("error");
+      setMessage(error);
+    };
     worker.onmessage = (event: MessageEvent<WorkerEvent>) => {
+      if (workerRef.current !== worker) return;
       const data = event.data;
       if (data.type === "progress") {
         const next = data.progress?.progress;
@@ -244,25 +267,22 @@ export function useLocalSpellingAssistant() {
         return;
       }
       if (data.type === "error") {
-        busyRef.current = false;
-        setStatus("error");
-        setMessage(data.error ?? "Spoken-letter following could not start.");
+        fail(data.error ?? "Spoken-letter following could not start.");
         return;
       }
-      busyRef.current = false;
+      const session = transcribingRef.current;
+      transcribingRef.current = null;
       const text = data.text?.trim();
-      if (!text) return;
+      // Letters from an earlier word must not count towards this one.
+      if (!text || session !== sessionRef.current) return;
       transcriptRef.current = `${transcriptRef.current} ${text}`.trim();
       setMatch(matchSpellingTranscript(transcriptRef.current, targetRef.current));
     };
-    worker.onerror = () => {
-      setStatus("error");
-      setMessage("Spoken-letter following could not start.");
-    };
+    worker.onerror = () => fail("Spoken-letter following could not start.");
     // Worker.postMessage has no targetOrigin argument.
     // oxlint-disable-next-line unicorn/require-post-message-target-origin
     worker.postMessage({ type: "load" });
-  }, []);
+  }, [stop]);
 
   const enable = useCallback(async () => {
     const Constructor = recognitionConstructor();
@@ -334,6 +354,7 @@ export function useLocalSpellingAssistant() {
     async (target: string) => {
       const Constructor = recognitionConstructor();
       if (!Constructor) return;
+      const session = sessionRef.current;
       targetRef.current = target;
       transcriptRef.current = "";
       browserFinalRef.current = "";
@@ -343,9 +364,16 @@ export function useLocalSpellingAssistant() {
           audio: AUDIO_CONSTRAINTS,
           video: false,
         });
+        if (sessionRef.current !== session) {
+          stream.getTracks().forEach((track) => track.stop());
+          return;
+        }
         streamRef.current = stream;
         await startLevelMonitor(stream);
+        if (sessionRef.current !== session) return;
       } catch {
+        if (sessionRef.current !== session) return;
+        stop();
         setStatus("error");
         setMessage("Microphone access is blocked. Allow it in your browser, then try again.");
         return;
@@ -415,12 +443,13 @@ export function useLocalSpellingAssistant() {
       setStatus("listening");
       setMessage("Listening and following the spelling…");
     },
-    [startLevelMonitor, stopLevelMonitor],
+    [startLevelMonitor, stop, stopLevelMonitor],
   );
 
   const startWhisper = useCallback(
     async (target: string) => {
       if (!workerRef.current) return;
+      const session = sessionRef.current;
       targetRef.current = target;
       transcriptRef.current = "";
       setMatch({ letters: "", matchedCount: 0, complete: false, mismatchAt: null });
@@ -429,30 +458,55 @@ export function useLocalSpellingAssistant() {
           audio: AUDIO_CONSTRAINTS,
           video: false,
         });
+        if (sessionRef.current !== session) {
+          stream.getTracks().forEach((track) => track.stop());
+          return;
+        }
         streamRef.current = stream;
         await startLevelMonitor(stream);
+        if (sessionRef.current !== session) return;
         const mimeType = supportedMimeType();
-        const recorder = new MediaRecorder(stream, mimeType ? { mimeType } : undefined);
-        recorderRef.current = recorder;
-        recorder.ondataavailable = async (event) => {
-          if (!workerRef.current || busyRef.current || event.data.size < 100) return;
-          busyRef.current = true;
-          try {
-            const audio = await audioBlobTo16Khz(event.data);
-            workerRef.current.postMessage({ type: "transcribe", audio }, [audio.buffer]);
-          } catch {
-            busyRef.current = false;
-          }
+        // Only the first slice of a recording has the header that decoding needs, so each piece is
+        // a recording of its own.
+        const recordPiece = () => {
+          const recorder = new MediaRecorder(stream, mimeType ? { mimeType } : undefined);
+          recorder.ondataavailable = async (event) => {
+            if (sessionRef.current !== session || event.data.size < 100) return;
+            transcribingRef.current = session;
+            try {
+              const audio = await audioBlobTo16Khz(event.data);
+              if (sessionRef.current !== session) throw new Error("This word is over.");
+              workerRef.current?.postMessage({ type: "transcribe", audio }, [audio.buffer]);
+            } catch {
+              if (transcribingRef.current === session) transcribingRef.current = null;
+            }
+          };
+          recorder.start();
+          recorderRef.current = recorder;
         };
-        recorder.start(2_200);
+        recordPiece();
+        pieceTimerRef.current = window.setInterval(() => {
+          // While the last piece is still being read, keep recording this one.
+          if (transcribingRef.current !== null) return;
+          try {
+            recorderRef.current?.stop();
+            recordPiece();
+          } catch {
+            stop();
+            setStatus("error");
+            setMessage("Following stopped. Tap try again—the game can keep going.");
+          }
+        }, PIECE_MS);
         setStatus("listening");
         setMessage("Listening and following the spelling…");
       } catch {
+        if (sessionRef.current !== session) return;
+        stop();
         setStatus("error");
         setMessage("Microphone access is needed for live spelling assistance.");
       }
     },
-    [startLevelMonitor],
+    [startLevelMonitor, stop],
   );
 
   const start = useCallback(
@@ -467,10 +521,13 @@ export function useLocalSpellingAssistant() {
 
   const retry = useCallback(() => {
     stop();
-    if (!backend) return;
+    if (!backend) {
+      loadWhisper();
+      return;
+    }
     setStatus("ready");
     setMessage("Ready to listen again.");
-  }, [backend, stop]);
+  }, [backend, loadWhisper, stop]);
 
   useEffect(
     () => () => {

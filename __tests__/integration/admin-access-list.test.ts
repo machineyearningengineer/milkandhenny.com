@@ -1,6 +1,9 @@
-import { afterAll, beforeAll, beforeEach, expect, it } from "vitest";
+import { afterAll, beforeAll, beforeEach, expect, it, vi } from "vitest";
 
-import { listNamedAdminGrants } from "@/features/attendee-operations/access-grants.server";
+import {
+  inviteNamedAdmin,
+  listNamedAdminGrants,
+} from "@/features/attendee-operations/access-grants.server";
 import { query } from "@/lib/platform/postgres.server";
 import { applySchema, closeDatabase, describeWithDatabase, truncateAll } from "../helpers/postgres";
 
@@ -39,5 +42,34 @@ describeWithDatabase("named admin access (postgres)", () => {
         status: "active",
       }),
     ]);
+  });
+
+  it("lets the invite link run out without ending the access it gives", async () => {
+    vi.stubEnv("AUTH_SECRET", "integration-admin-access-secret-32-bytes");
+    vi.stubEnv("DATA_ENCRYPTION_KEY", "integration-data-encryption-root-at-least-32-characters");
+    const invite = (email: string, expiresAt?: string) =>
+      inviteNamedAdmin({
+        email,
+        rolePreset: "admin",
+        expiresAt,
+        actorId: "root-owner",
+        actorType: "root-owner",
+        reason: "Test",
+        origin: "http://localhost:3000",
+      });
+    const inThreeDays = Date.now() + 72 * 60 * 60_000;
+    const open = await invite("open@example.com");
+    if (!open.ok) throw new Error(open.error);
+    expect(Math.abs(Date.parse(open.value.expiresAt) - inThreeDays)).toBeLessThan(60_000);
+    const ends = new Date(Date.now() + 30 * 86_400_000).toISOString();
+    const dated = await invite("dated@example.com", ends);
+    if (!dated.ok) throw new Error(dated.error);
+    const rows = await query<{ id: string; expires_at: Date | null }>(
+      "select id,expires_at from global_admin_grants",
+    );
+    const endOf = (id: string) => rows.find((row) => row.id === id)?.expires_at;
+    expect(endOf(open.value.grantId)).toBeNull();
+    expect(endOf(dated.value.grantId)?.toISOString()).toBe(ends);
+    vi.unstubAllEnvs();
   });
 });

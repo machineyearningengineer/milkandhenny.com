@@ -30,6 +30,8 @@ export function PresentationHost({ roomId }: { roomId: string }) {
   const [token, setToken] = useState("");
   const [pitch, setPitch] = useState<PublicPitchDeckDetail>();
   const [files, setFiles] = useState<BinaryFiles>({});
+  const [loadError, setLoadError] = useState("");
+  const [loadAttempt, setLoadAttempt] = useState(0);
   const [dockOpen, setDockOpen] = useState(true);
   const [audioArmed, setAudioArmed] = useState(false);
   useEffect(() => setToken(hostToken(roomId)), [roomId]);
@@ -43,6 +45,7 @@ export function PresentationHost({ roomId }: { roomId: string }) {
   const { dataUrl: qr } = useQrCode(invite, 300);
 
   useEffect(() => {
+    setLoadError("");
     if (!snapshot?.selectedDeckId) {
       setPitch(undefined);
       setFiles({});
@@ -51,19 +54,30 @@ export function PresentationHost({ roomId }: { roomId: string }) {
     let cancelled = false;
     setPitch(undefined);
     setFiles({});
-    void readPublishedPitchFn({ data: { deckId: snapshot.selectedDeckId } }).then(
-      async (loaded) => {
-        if (!loaded.pitch || cancelled) return;
+    void (async () => {
+      try {
+        const loaded = await readPublishedPitchFn({ data: { deckId: snapshot.selectedDeckId! } });
+        if (cancelled) return;
+        if (!loaded.pitch) {
+          setLoadError(
+            loaded.loadError ??
+              "This pitch is no longer published. Choose another from the remote.",
+          );
+          return;
+        }
         const loadedFiles = await loadPitchFiles(loaded.pitch.assets);
         if (cancelled) return;
         setPitch(loaded.pitch);
         setFiles(loadedFiles);
-      },
-    );
+      } catch {
+        if (!cancelled)
+          setLoadError("This pitch did not load. Check the connection, then try again.");
+      }
+    })();
     return () => {
       cancelled = true;
     };
-  }, [snapshot?.selectedDeckId]);
+  }, [loadAttempt, snapshot?.selectedDeckId]);
 
   const slides = pitch?.document.slides.filter((slide) => !slide.deletedAt) ?? [];
   const slide = slides[snapshot?.slideIndex ?? 0];
@@ -170,6 +184,18 @@ export function PresentationHost({ roomId }: { roomId: string }) {
             <h1 className="mt-4 font-serif text-5xl text-foreground sm:text-7xl">
               Scan. Ask nicely. Take the screen.
             </h1>
+            {loadError ? (
+              <div role="alert" className="mt-8">
+                <p className="font-mono text-sm text-foreground">{loadError}</p>
+                <button
+                  type="button"
+                  onClick={() => setLoadAttempt((attempt) => attempt + 1)}
+                  className="mh-action mh-action--secondary relative z-30 mt-4"
+                >
+                  try again
+                </button>
+              </div>
+            ) : null}
           </div>
         </div>
       )}

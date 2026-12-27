@@ -1,230 +1,177 @@
-import { AppSelect } from "@/components/AppSelect";
+import { useEffect, useRef, type ReactNode } from "react";
 import type { GlobalAdminPermissionSet } from "@/features/attendee-operations/types";
-import { canAccessAdminSection } from "../admin-permissions";
+import {
+  ADMIN_AREAS,
+  visibleAdminPlaces,
+  type AdminArea,
+  type AdminDestination,
+  type AdminPlace,
+} from "../admin-places";
 
-export const ADMIN_SECTIONS = [
-  {
-    id: "overview",
-    label: "overview",
-    description: "Priorities, reports, and shortcuts",
-  },
-  {
-    id: "content",
-    label: "content",
-    description: "Words, albums, shares, and media",
-  },
-  {
-    id: "events",
-    label: "events",
-    description: "Events, tickets, scanners, and pitches",
-  },
-  {
-    id: "operations",
-    label: "people & support",
-    description: "People, ticket history, identity access, and support cases",
-  },
-  {
-    id: "communications",
-    label: "communications",
-    description: "Plans, messages, delivery, alert recipients, templates, and consent",
-  },
-  {
-    id: "games",
-    label: "games",
-    description: "Game-night entrances, room pools, and default settings",
-  },
-  {
-    id: "transfers",
-    label: "file delivery",
-    description: "Private file drops and media processing",
-  },
-  {
-    id: "best-dressed",
-    label: "best dressed",
-    description: "Voting, codes, and results",
-  },
-  {
-    id: "system",
-    label: "system",
-    description: "Health, runtime, and sessions",
-  },
-  {
-    id: "settings",
-    label: "access policies",
-    description: "Attendee capabilities, event defaults, and administrator access",
-  },
-] as const;
-
-const PRIMARY_ADMIN_SECTION_IDS = [
-  "overview",
-  "content",
-  "events",
-  "operations",
-  "communications",
-  "games",
-] as const;
-const UTILITY_ADMIN_SECTION_IDS = ["transfers", "system", "settings"] as const;
-
-export type AdminSection = (typeof ADMIN_SECTIONS)[number]["id"];
-
-export const OPERATIONS_TABS = ["inbox", "people", "preview"] as const;
-export type OperationsTab = (typeof OPERATIONS_TABS)[number];
-
-export function isOperationsTab(value: unknown): value is OperationsTab {
-  return OPERATIONS_TABS.some((tab) => tab === value);
-}
-
-export const COMMUNICATION_TABS = [
-  "event-plan",
-  "compose",
-  "delivery",
-  "templates",
-  "feedback",
-  "polls",
-  "credits",
-  "people",
-] as const;
-
-export type CommunicationsTab = (typeof COMMUNICATION_TABS)[number];
-
-export type AdminDestination = {
-  section: AdminSection;
-  operationsTab?: OperationsTab;
-  communicationTab?: CommunicationsTab;
-  event?: string;
-  ticket?: string;
-  person?: string;
-  emailStatus?: string;
-  emailQuery?: string;
+const ICONS: Record<AdminArea, ReactNode> = {
+  today: (
+    <path d="M12 3v2M12 19v2M3 12h2M19 12h2M5.6 5.6 7 7M17 17l1.4 1.4M5.6 18.4 7 17M17 7l1.4-1.4M16 12a4 4 0 1 1-8 0 4 4 0 0 1 8 0Z" />
+  ),
+  events: <path d="M4 9V6h16v3a3 3 0 0 0 0 6v3H4v-3a3 3 0 0 0 0-6ZM14 6v12" />,
+  people: <path d="M12 12a4 4 0 1 0 0-8 4 4 0 0 0 0 8ZM5 20c.6-3.4 3.4-5 7-5s6.4 1.6 7 5" />,
+  messages: <path d="M4 6h16v12H4zM4 7l8 6 8-6" />,
+  content: <path d="M4 5h16v14H4zM4 15l5-5 4 4 2-2 5 5" />,
+  settings: (
+    <path d="M4 8h9M17 8h3M4 16h3M11 16h9M17 8a2 2 0 1 1-4 0 2 2 0 0 1 4 0ZM11 16a2 2 0 1 1-4 0 2 2 0 0 1 4 0Z" />
+  ),
 };
 
-export function isCommunicationsTab(value: unknown): value is CommunicationsTab {
-  return COMMUNICATION_TABS.some((tab) => tab === value);
-}
-
-export function isAdminSection(value: unknown): value is AdminSection {
-  return ADMIN_SECTIONS.some((section) => section.id === value);
-}
-
-export function AdminSectionNav({
+/** The six areas: a row along the top on a computer, a bar under the thumb on a phone. */
+export function AdminAreaNav({
   active,
-  onChange,
   permissions,
+  waiting,
+  onNavigate,
 }: {
-  active: AdminSection;
-  onChange: (section: AdminSection) => void;
+  active: AdminArea;
   permissions: GlobalAdminPermissionSet;
+  /** How many things need a person now, shown on Today. */
+  waiting: number;
+  onNavigate: (destination: AdminDestination) => void;
 }) {
-  const primaryActive = active === "best-dressed" ? "events" : active;
-  const primarySections = ADMIN_SECTIONS.filter(
-    (section) =>
-      PRIMARY_ADMIN_SECTION_IDS.some((id) => id === section.id) &&
-      canAccessAdminSection(section.id, permissions),
-  );
-  const utilitySections = ADMIN_SECTIONS.filter(
-    (section) =>
-      UTILITY_ADMIN_SECTION_IDS.some((id) => id === section.id) &&
-      canAccessAdminSection(section.id, permissions),
-  );
-
-  const relatedEventSection =
-    active === "best-dressed"
-      ? ADMIN_SECTIONS.find((section) => section.id === "events")
-      : ADMIN_SECTIONS.find((section) => section.id === "best-dressed");
-
+  const places = visibleAdminPlaces(permissions);
+  const areas = ADMIN_AREAS.flatMap((area) => {
+    const first = places.find((place) => place.area === area && !place.quiet);
+    return first ? [{ area, destination: first.destination }] : [];
+  });
+  if (areas.length < 2) return null;
   return (
-    <div className="mt-4 border-y theme-border py-2 sm:mt-7">
-      <nav aria-label="Admin work area" className="sm:hidden">
-        <AppSelect
-          ariaLabel="Admin work area"
-          variant="field"
-          value={active}
-          options={ADMIN_SECTIONS.filter((section) =>
-            canAccessAdminSection(section.id, permissions),
-          ).map((section) => ({ value: section.id, label: section.label }))}
-          onValueChange={(value) => {
-            if (isAdminSection(value)) onChange(value);
-          }}
-        />
-      </nav>
-      <nav
-        aria-label="Primary admin work areas"
-        className="hidden gap-x-4 sm:grid sm:grid-cols-3 lg:grid-cols-6 lg:gap-x-2"
-      >
-        {primarySections.map((section) => {
-          const selected = section.id === primaryActive;
+    <nav
+      aria-label="Admin"
+      className="fixed inset-x-0 bottom-0 z-30 border-t theme-border bg-background px-1 pb-[env(safe-area-inset-bottom)] sm:static sm:border-0 sm:p-0"
+    >
+      <ul className="flex justify-around sm:justify-start sm:gap-6">
+        {areas.map(({ area, destination }) => {
+          const selected = area === active;
           return (
-            <button
-              key={section.id}
-              type="button"
-              onClick={() => onChange(section.id)}
-              aria-current={selected ? "page" : undefined}
-              className={`relative min-h-12 px-1 py-3 text-left font-mono text-xs transition-opacity hover:opacity-70 ${
-                selected ? "font-bold text-[var(--foreground)]" : "theme-subtle"
-              }`}
-            >
-              {section.label}
-              {selected ? (
-                <span
+            <li key={area} className="min-w-0 flex-1 sm:flex-none">
+              <button
+                type="button"
+                onClick={() => onNavigate(destination)}
+                aria-current={selected ? "page" : undefined}
+                className={`relative flex min-h-14 w-full flex-col items-center justify-center gap-1 font-mono text-[10px] transition-opacity hover:opacity-70 sm:min-h-11 sm:flex-row sm:text-xs ${
+                  selected ? "font-bold text-foreground" : "theme-subtle"
+                }`}
+              >
+                <svg
                   aria-hidden="true"
-                  className="absolute inset-x-1 bottom-0 h-0.5 bg-[var(--prose-hashtag)]"
-                />
-              ) : null}
-            </button>
+                  viewBox="0 0 24 24"
+                  fill="none"
+                  stroke="currentColor"
+                  strokeWidth={selected ? 2 : 1.5}
+                  strokeLinejoin="round"
+                  strokeLinecap="round"
+                  className="size-5 sm:hidden"
+                >
+                  {ICONS[area]}
+                </svg>
+                {area}
+                {area === "today" && waiting > 0 ? (
+                  <span className="absolute left-1/2 top-1.5 ml-2 rounded-full bg-[var(--prose-hashtag)] px-1.5 text-[10px] font-bold leading-4 text-background sm:static sm:ml-0">
+                    {waiting}
+                    <span className="sr-only"> waiting</span>
+                  </span>
+                ) : null}
+                {selected ? (
+                  <span
+                    aria-hidden="true"
+                    className="absolute inset-x-3 top-0 h-0.5 bg-[var(--prose-hashtag)] sm:hidden"
+                  />
+                ) : null}
+              </button>
+            </li>
           );
         })}
-      </nav>
-      {utilitySections.length > 0 ? (
-        <div className="mt-1 hidden flex-wrap items-center gap-x-5 sm:flex border-t theme-border-faint pt-2">
-          <p className="font-mono text-micro uppercase tracking-widest theme-faint">utilities</p>
-          <nav
-            aria-label="Admin utilities and policies"
-            className="flex min-w-0 flex-1 flex-wrap gap-x-5"
-          >
-            {utilitySections.map((section) => {
-              const selected = section.id === active;
-              return (
-                <button
-                  key={section.id}
-                  type="button"
-                  onClick={() => onChange(section.id)}
-                  aria-current={selected ? "page" : undefined}
-                  className={`relative inline-flex min-h-11 items-center gap-2 font-mono text-micro transition-opacity hover:opacity-70 ${
-                    selected ? "font-bold text-[var(--foreground)]" : "theme-subtle"
-                  }`}
-                >
-                  {section.label}
-                  {selected ? (
-                    <span
-                      aria-hidden="true"
-                      className="absolute inset-x-0 bottom-0 h-px bg-[var(--prose-hashtag)]"
-                    />
-                  ) : null}
-                </button>
-              );
-            })}
-          </nav>
-        </div>
-      ) : null}
-      {(active === "events" || active === "best-dressed") &&
-      relatedEventSection &&
-      canAccessAdminSection(relatedEventSection.id, permissions) ? (
-        <nav
-          aria-label="Related event tool"
-          className="mt-1 hidden items-center gap-x-5 sm:flex border-t theme-border-faint pt-2"
-        >
-          <span className="font-mono text-micro uppercase tracking-widest theme-faint">
-            related
-          </span>
-          <button
-            type="button"
-            onClick={() => onChange(relatedEventSection.id)}
-            className="inline-flex min-h-11 items-center font-mono text-micro theme-subtle underline decoration-transparent underline-offset-4 transition-all hover:decoration-current"
-          >
-            {relatedEventSection.label}
-          </button>
-        </nav>
-      ) : null}
-    </div>
+      </ul>
+    </nav>
+  );
+}
+
+/** One row of tabs. The admin never stacks a second row under it. */
+export function AdminTabs<Id extends string>({
+  label,
+  tabs,
+  active,
+  onChange,
+}: {
+  label: string;
+  tabs: ReadonlyArray<{ id: Id; label: string }>;
+  active: Id;
+  onChange: (id: Id) => void;
+}) {
+  const rowRef = useRef<HTMLElement>(null);
+  // On a phone the row is wider than the screen, so the open tab is brought into it.
+  useEffect(() => {
+    const row = rowRef.current;
+    const tab = row?.querySelector<HTMLElement>('[aria-current="page"]');
+    if (row && tab) row.scrollLeft = tab.offsetLeft - (row.clientWidth - tab.offsetWidth) / 2;
+  }, [active]);
+  if (tabs.length < 2) return null;
+  return (
+    <nav
+      ref={rowRef}
+      aria-label={label}
+      className="sticky top-0 z-20 -mx-4 overflow-x-auto border-b theme-border bg-background px-4 [scrollbar-width:none] sm:mx-0 sm:px-0"
+    >
+      <ul className="flex w-max gap-5">
+        {tabs.map((tab) => {
+          const selected = tab.id === active;
+          return (
+            <li key={tab.id}>
+              <button
+                type="button"
+                onClick={() => onChange(tab.id)}
+                aria-current={selected ? "page" : undefined}
+                className={`relative min-h-11 whitespace-nowrap font-mono text-xs transition-opacity hover:opacity-70 ${
+                  selected ? "font-bold text-foreground" : "theme-subtle"
+                }`}
+              >
+                {tab.label}
+                {selected ? (
+                  <span
+                    aria-hidden="true"
+                    className="absolute inset-x-0 bottom-0 h-0.5 bg-[var(--prose-hashtag)]"
+                  />
+                ) : null}
+              </button>
+            </li>
+          );
+        })}
+      </ul>
+    </nav>
+  );
+}
+
+/** The heading and tabs of an area. Events and Today write their own heading. */
+export function AdminAreaHeader({
+  place,
+  permissions,
+  onNavigate,
+}: {
+  place: AdminPlace;
+  permissions: GlobalAdminPermissionSet;
+  onNavigate: (destination: AdminDestination) => void;
+}) {
+  const siblings = visibleAdminPlaces(permissions).filter(
+    (candidate) => candidate.area === place.area && (!candidate.quiet || candidate.id === place.id),
+  );
+  return (
+    <header className="mb-6">
+      <h1 className="mb-2 font-serif text-3xl capitalize">{place.area}</h1>
+      <AdminTabs
+        label={place.area}
+        tabs={siblings}
+        active={place.id}
+        onChange={(id) => {
+          const next = siblings.find((candidate) => candidate.id === id);
+          if (next) onNavigate(next.destination);
+        }}
+      />
+    </header>
   );
 }

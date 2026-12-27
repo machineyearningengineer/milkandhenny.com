@@ -12,6 +12,8 @@ import {
   EMPTY_DOOR_STATE,
   applyManifest,
   clearSynced,
+  lateProblem,
+  mergeRefreshedTickets,
   pendingCount,
   recordOfflineScan,
   restoreDoorOfflineState,
@@ -94,6 +96,75 @@ describe("offline scanning", () => {
     });
     expect(pendingCount(initial)).toBe(0);
     expect(initial.admitted).toHaveLength(0);
+  });
+});
+
+describe("guests the server says are already inside", () => {
+  const scan = { ticketId: "TICKET0000000001", ticketHash: HASH_A, scannedAt: NOW };
+  const EARLIER = "2026-09-12T19:30:00.000Z";
+
+  it("reports the known check-in time and leaves the queue alone", () => {
+    const outcome = recordOfflineScan(stateWith([HASH_A]), { ...scan, redeemedAt: EARLIER });
+
+    expect(outcome).toMatchObject({
+      result: "already-redeemed-offline",
+      scannedAt: EARLIER,
+      canOverride: true,
+    });
+    expect(pendingCount(outcome.state)).toBe(0);
+  });
+
+  it("queues one admission when staff override it", () => {
+    const outcome = recordOfflineScan(stateWith([HASH_A]), {
+      ...scan,
+      redeemedAt: EARLIER,
+      override: true,
+    });
+    expect(outcome.result).toBe("admitted-offline");
+    expect(outcome.state.queue).toEqual([{ ticketId: "TICKET0000000001", scannedAt: NOW }]);
+
+    const again = recordOfflineScan(outcome.state, { ...scan, redeemedAt: NOW, override: true });
+    expect(again).toMatchObject({ result: "already-redeemed-offline", canOverride: false });
+    expect(pendingCount(again.state)).toBe(1);
+  });
+
+  it("can override a synced admission without listing it twice, and gives no made-up time", () => {
+    const admitted = recordOfflineScan(stateWith([HASH_A]), scan).state;
+    const synced = clearSynced(admitted, ["TICKET0000000001"]);
+
+    const rescan = recordOfflineScan(synced, scan);
+    expect(rescan).toMatchObject({ result: "already-redeemed-offline", canOverride: true });
+    if (rescan.result === "already-redeemed-offline") expect(rescan.scannedAt).toBeUndefined();
+
+    const override = recordOfflineScan(synced, { ...scan, override: true });
+    expect(override.result).toBe("admitted-offline");
+    expect(override.state.admitted).toEqual([HASH_A]);
+    expect(pendingCount(override.state)).toBe(1);
+  });
+
+  it("does not let an override admit a ticket missing from the manifest", () => {
+    const outcome = recordOfflineScan(stateWith([HASH_B]), { ...scan, override: true });
+    expect(outcome.result).toBe("not-on-manifest");
+  });
+});
+
+describe("refreshing the guest list", () => {
+  const confirmed = new Map([["a", { redeemedAt: NOW, confirmedAt: 1_000 }]]);
+
+  it("keeps a check-in confirmed while the list was loading", () => {
+    expect(mergeRefreshedTickets([{ id: "a" }, { id: "b" }], confirmed, 900)).toEqual([
+      { id: "a", redeemedAt: NOW },
+      { id: "b" },
+    ]);
+  });
+
+  it("clears a check-in the server no longer has", () => {
+    expect(mergeRefreshedTickets([{ id: "a" }], confirmed, 1_001)).toEqual([{ id: "a" }]);
+  });
+
+  it("prefers the server's check-in time", () => {
+    const server = { id: "a", redeemedAt: "2026-09-12T19:59:59.000Z" };
+    expect(mergeRefreshedTickets([server], confirmed, 900)).toEqual([server]);
   });
 });
 
@@ -194,5 +265,30 @@ describe("manifest refresh", () => {
       scannedAt: NOW,
     });
     expect(outcome.result).toBe("admitted-offline");
+  });
+});
+
+describe("a check-in refused after signal came back", () => {
+  const entry = { ticketId: "TICKET0000000001", ticketHash: HASH_A, scannedAt: NOW };
+  const ticket = { holderName: "Ada" };
+  const minutesBefore = (minutes: number) =>
+    new Date(Date.parse(NOW) - minutes * 60_000).toISOString();
+
+  it("names somebody who was already in", () => {
+    const answer = { result: "already-redeemed", ticket, redeemedAt: minutesBefore(5) };
+    expect(lateProblem(entry, answer)).toBe("Ada was already in");
+  });
+
+  it("stays quiet when the same check-in was only sent twice", () => {
+    const answer = { result: "already-redeemed", ticket, redeemedAt: NOW };
+    expect(lateProblem(entry, answer)).toBeNull();
+    expect(lateProblem(entry, { result: "admitted", ticket })).toBeNull();
+  });
+
+  it("says when the ticket was cancelled or unknown", () => {
+    expect(lateProblem(entry, { result: "void", ticket })).toBe("Ada's ticket had been cancelled");
+    expect(lateProblem(entry, { result: "not-found" })).toBe(
+      "Ticket ending 0001's ticket isn't valid",
+    );
   });
 });

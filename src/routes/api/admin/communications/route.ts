@@ -306,6 +306,7 @@ async function handlePOST(request: Request) {
             typeof body.creditCampaignId === "string" && body.creditCampaignId
               ? body.creditCampaignId
               : null,
+          requestId: typeof body.requestId === "string" ? body.requestId : undefined,
           request,
         });
       }),

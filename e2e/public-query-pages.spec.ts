@@ -1,5 +1,5 @@
 import { expect, test } from "@playwright/test";
-import { waitForAppHydration } from "./support/multiplayer";
+import { waitForAppHydration } from "./support/hydration";
 
 test("public listing queries render on the server and survive client navigation", async ({
   page,

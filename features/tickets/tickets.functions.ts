@@ -9,6 +9,7 @@ import {
   MARKETING_PRIVACY_NOTICE_VERSION,
   TICKET_MARKETING_CONSENT_VERSION,
 } from "@/features/communications/marketing-consent";
+import { INVITATION_EVENT_SLUG } from "@/features/invitation/types";
 import { EventsService } from "@/features/events/events-service.server";
 import { managedOrderIdsForPerson } from "@/features/attendee-access/access.server";
 import { AttendeeOperationsService } from "@/features/attendee-operations/attendee-operations-service.server";
@@ -86,6 +87,11 @@ export const claimFreeTicketsFn = createServerFn({ method: "POST" })
         status: 400,
         error: "Confirm where the ticket should be sent before continuing.",
       };
+    }
+
+    // Its list is decided from the invitation, so this form must not be a way round it.
+    if (data.eventSlug === INVITATION_EVENT_SLUG) {
+      return { ok: false, status: 409, error: "Answer the invitation to get on the list" };
     }
 
     const loaded = await runEventOperationsResult(
@@ -273,6 +279,20 @@ export const redeemTicketFn = createServerFn({ method: "POST" })
     };
   });
 
+export const undoCheckInFn = createServerFn({ method: "POST" })
+  .validator((data: { ticketId: string; eventSlug: string; scannerToken?: string }) => data)
+  .handler(async ({ data }): Promise<{ ok: boolean }> => {
+    const auth = await authoriseDoor(data.eventSlug, data.scannerToken);
+    if (!auth.ok) return { ok: false };
+    const result = await runEventOperationsResult(
+      Effect.gen(function* () {
+        const tickets = yield* TicketsService;
+        return yield* tickets.undoDoorCheckIn(data.ticketId, data.eventSlug);
+      }),
+    );
+    return { ok: result.ok && result.value };
+  });
+
 export type DoorDataResult =
   | { authorised: false }
   | {
@@ -299,13 +319,15 @@ export const getDoorDataFn = createServerFn({ method: "GET" })
         const event = yield* events.read(data.eventSlug);
         const manifest = yield* tickets.manifest(data.eventSlug);
         const summary = yield* tickets.forEvent(data.eventSlug);
-        return { event, manifest, summary };
+        const parties = yield* tickets.parties(data.eventSlug);
+        return { event, manifest, summary, parties };
       }),
     );
 
     if (!result.ok || !result.value.event) return { authorised: false };
 
-    const { event, manifest, summary } = result.value;
+    const { event, manifest, summary, parties } = result.value;
+    const publicIds = new Map(summary.tickets.map((ticket) => [ticket.id, ticket.publicId]));
     return {
       authorised: true,
       eventSlug: event.slug,
@@ -313,10 +335,14 @@ export const getDoorDataFn = createServerFn({ method: "GET" })
       manifestHashes: manifest.hashes,
       generatedAt: manifest.generatedAt,
       summary: { total: summary.valid, redeemed: summary.redeemed },
-      tickets: summary.tickets.map(({ email: _email, publicId, ...rest }) => ({
-        ...rest,
-        id: publicId ?? rest.id,
-      })),
+      tickets: summary.tickets.map(({ email: _email, publicId, ...rest }) => {
+        const host = parties.get(rest.id);
+        return {
+          ...rest,
+          id: publicId ?? rest.id,
+          broughtBy: host && (publicIds.get(host) ?? host),
+        };
+      }),
     };
   });
 
@@ -504,7 +530,7 @@ export const refundOwnTicketFn = createServerFn({ method: "POST" })
       Effect.gen(function* () {
         const operations = yield* EventOperationsService;
         return yield* operations.refundTicket({
-          ticketId: data.ticketId,
+          ticketId: ticket.id,
           reason: "self-serve",
           actorId: attendeePersonId,
         });
@@ -517,7 +543,7 @@ export const refundOwnTicketFn = createServerFn({ method: "POST" })
         Effect.gen(function* () {
           const operations = yield* AttendeeOperationsService;
           return yield* operations.requestReturn({
-            ticketId: data.ticketId,
+            ticketId: ticket.id,
             requesterPersonId: attendeePersonId,
             origin: getBaseUrlForRequest(getRequest()),
           });

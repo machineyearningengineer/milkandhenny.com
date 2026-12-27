@@ -13,7 +13,7 @@ function isPubliclyReadable(meta: NoteMeta): boolean {
 }
 
 async function hasAdminAccessInServerContext(): Promise<boolean> {
-  const auth = await requireAuthFromServerContext("admin");
+  const auth = await requireAuthFromServerContext("admin", "manageContent");
   return auth.ok;
 }
 

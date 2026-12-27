@@ -809,16 +809,21 @@ export async function openedTicketsForEvent(eventSlug: string): Promise<Attendee
   return session ? validOpenedTickets(session, eventSlug) : [];
 }
 
-export async function openedTicketForReference(
+/**
+ * The ticket a current link opens. The link is the credential, the same as the QR it shows, so holding it is
+ * enough. A link replaced by a transfer finds nothing.
+ */
+export async function ticketAccessForReference(
   ticketReference: string,
-  mode?: AttendeeTicketAccess["mode"],
-): Promise<AttendeeTicketAccess | null> {
+): Promise<{ ticketId: string; eventSlug: string; participantId: string } | null> {
   const ticket = await getTicketByCurrentReference(ticketReference);
-  if (!ticket) return null;
-  const opened = await openedTicketsForEvent(ticket.eventSlug);
-  return (
-    opened.find((entry) => entry.ticketId === ticket.id && (!mode || entry.mode === mode)) ?? null
-  );
+  if (!ticket || ticket.status !== "valid") return null;
+  const [event, participant] = await Promise.all([
+    getEvent(ticket.eventSlug),
+    participantForTicket(ticket.id),
+  ]);
+  if (!event || event.status === "cancelled" || !participant) return null;
+  return { ticketId: ticket.id, eventSlug: ticket.eventSlug, participantId: participant.id };
 }
 
 async function validOpenedTickets(

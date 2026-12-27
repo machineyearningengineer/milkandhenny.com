@@ -6,6 +6,7 @@ import { log } from "@/lib/platform/logger.server";
 import { hasPitchDocumentContent, pitchDocumentContentCount } from "./document-content";
 import {
   getPitchDraftExpiresAt,
+  getPitchDraftTtlHours,
   getPitchMaxDecksPerEmail,
   getPitchMaxSlides,
   PITCH_BACKUP_INTERVAL_MS,
@@ -890,10 +891,11 @@ export async function returnPitchDeckToDraftForAdmin(
               published_version = null,
               published_title = null,
               published_at = null,
+              draft_expires_at = $2,
               updated_at = now()
         where id = $1 and lifecycle <> 'deleting'
         returning *`,
-      [deckId],
+      [deckId, getPitchDraftExpiresAt()],
     );
     await insertAudit(client, {
       deckId,
@@ -996,6 +998,7 @@ export async function listPublicPitchDecks(
         on edition.deck_id = deck.id
        and edition.edition_number = deck.current_edition_number
       where deck.lifecycle = 'active'
+        and deck.published_at is not null
         and (
           $1::text is null
           or edition.title ilike $1
@@ -1468,10 +1471,14 @@ export async function setPitchDeckLifecycleForAdmin(
                 when $2 = 'trashed' then now() + ($3 * interval '1 day')
                 else null
               end,
+              draft_expires_at = case
+                when $2 = 'active' then $4::timestamptz
+                else draft_expires_at
+              end,
               updated_at = now()
         where id = $1 and lifecycle <> 'deleting'
         returning *`,
-      [deckId, lifecycle, PITCH_TRASH_RETENTION_DAYS],
+      [deckId, lifecycle, PITCH_TRASH_RETENTION_DAYS, getPitchDraftExpiresAt()],
     );
     if (!rows.rows[0]) return null;
     await insertAudit(client, {
@@ -1560,10 +1567,14 @@ export async function setPitchDeckArchived(
       `update pitch_decks
         set lifecycle = $2,
             archived_at = case when $2 = 'archived' then now() else null end,
+            draft_expires_at = case
+              when $2 = 'active' then $3::timestamptz
+              else draft_expires_at
+            end,
             updated_at = now()
         where id = $1 and lifecycle in ('active', 'archived')
         returning *`,
-      [deckId, archived ? "archived" : "active"],
+      [deckId, archived ? "archived" : "active", getPitchDraftExpiresAt()],
     );
     if (!rows.rows[0]) return null;
     await insertAudit(client, {
@@ -1579,10 +1590,14 @@ export async function restorePitchDeckFromTrash(deckId: string): Promise<StoredP
   return transaction(async (client) => {
     const rows = await client.query<PitchDeckRow>(
       `update pitch_decks
-          set lifecycle = 'active', trashed_at = null, purge_after = null, updated_at = now()
+          set lifecycle = 'active',
+              trashed_at = null,
+              purge_after = null,
+              draft_expires_at = $2,
+              updated_at = now()
         where id = $1 and lifecycle = 'trashed'
         returning *`,
-      [deckId],
+      [deckId, getPitchDraftExpiresAt()],
     );
     if (!rows.rows[0]) return null;
     await insertAudit(client, {
@@ -1596,6 +1611,7 @@ export async function restorePitchDeckFromTrash(deckId: string): Promise<StoredP
 
 export async function markExpiredPitchDecksDeleting(limit = 100): Promise<StoredPitchDeck[]> {
   return transaction(async (client) => {
+    // Restores used to leave an old date in draft_expires_at, so a recent one also counts as activity.
     const expired = await client.query<PitchDeckRow>(
       `update pitch_decks
           set lifecycle = 'trashed',
@@ -1607,12 +1623,19 @@ export async function markExpiredPitchDecksDeleting(limit = 100): Promise<Stored
            where lifecycle = 'active'
              and published_at is null
              and draft_expires_at <= now()
+             and not exists (
+               select 1 from pitch_audit_events event
+                where event.deck_id = pitch_decks.id
+                  and event.action in
+                    ('deck.restored', 'deck.trash.restored', 'deck.returned_to_draft')
+                  and event.created_at > now() - ($3 * interval '1 hour')
+             )
            order by draft_expires_at, id
            for update skip locked
            limit $1
         )
         returning *`,
-      [Math.min(500, Math.max(1, limit)), PITCH_TRASH_RETENTION_DAYS],
+      [Math.min(500, Math.max(1, limit)), PITCH_TRASH_RETENTION_DAYS, getPitchDraftTtlHours()],
     );
     for (const row of expired.rows) {
       await insertAudit(client, {

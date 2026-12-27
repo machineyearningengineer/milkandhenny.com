@@ -173,6 +173,9 @@ describe("ticket email", () => {
     expect(qrs).toHaveLength(1);
     expect(message.html).toContain("cid:ticketqr0");
     expect(message.text).not.toContain("Everyone scans their own code");
+    expect(message.html).toContain("You&#39;re in, Ada.");
+    expect(message.html).toContain("Apartment Life · Sat 12 Sept, 19:30");
+    expect(message.html).toContain(">open your ticket</a>");
   });
 
   it("caps a large order and says where the rest are", async () => {

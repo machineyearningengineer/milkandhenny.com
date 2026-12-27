@@ -3,7 +3,9 @@ import type { PersonalPitchSummary } from "@/features/things/pitches/types";
 import type { AchievementProgress } from "@/features/achievements/types";
 import type { AccountCredit } from "@/features/credits/types";
 
+import { rsvpEvents } from "@/features/invitation/types";
 export type AttendeeAccount = {
+  rsvps: Array<{ slug: string; title: string; href: string; waiting: boolean }>;
   name: string | null;
   gameHistory: PersonGameHistoryItem[];
   gameStats: PersonGameStats[];
@@ -64,8 +66,8 @@ export type AttendeeTicketOperation = {
 
 export type AttendeeTicketIdentity = {
   account: { name: string | null } | null;
-  personallyClaimed: boolean;
-  anotherClaimedTicketName?: string;
+  /** Theirs; bought with their email and nobody's yet; on someone else's account; or nobody's. */
+  standing: "yours" | "bought" | "taken" | "open";
 };
 
 export function safeReturnTo(value: unknown): string {
@@ -106,9 +108,12 @@ export function safeReturnTo(value: unknown): string {
     return "/my";
   }
   const allowed =
+    rsvpEvents.some((event) => decodedPathname === event.path) ||
+    decodedPathname === "/songs" ||
     decodedPathname === "/" ||
     [
       "/my",
+      "/action",
       "/upload",
       "/admin",
       "/events",
@@ -130,3 +135,5 @@ export function safeReturnTo(value: unknown): string {
 export function attendeeSignInHref(returnTo: unknown): string {
   return `/access?returnTo=${encodeURIComponent(safeReturnTo(returnTo))}`;
 }
+
+export const SONG_RETURN = "/songs?resume=1";

@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import type { ExcalidrawElement } from "@excalidraw/excalidraw/element/types";
 
-import { mergePitchDocuments } from "@/features/things/pitches/merge";
+import { mergePitchDocuments, pitchReplyNeedsMerge } from "@/features/things/pitches/merge";
 import {
   reconcileLocalPitchDraft,
   type LocalPitchDraft,
@@ -326,5 +326,17 @@ describe("pitch documents", () => {
       document: remote.document,
       pendingSync: false,
     });
+  });
+});
+
+describe("deciding whether a save reply needs merging", () => {
+  it.each([
+    ["a plain save", { merged: false, duplicate: false, version: 5 }, false],
+    ["a save the server merged", { merged: true, duplicate: false, version: 6 }, true],
+    ["a repeat of a plain save", { merged: false, duplicate: true, version: 5 }, false],
+    ["a repeat of a save that was merged", { merged: false, duplicate: true, version: 6 }, true],
+    ["a repeat after another device saved", { merged: true, duplicate: true, version: 6 }, true],
+  ])("%s", (_name, { version, ...reply }, expected) => {
+    expect(pitchReplyNeedsMerge(4, { ...reply, deck: { version } })).toBe(expected);
   });
 });

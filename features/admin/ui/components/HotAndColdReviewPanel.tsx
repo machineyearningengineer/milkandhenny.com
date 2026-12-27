@@ -15,10 +15,10 @@ function ReviewDetail({ review }: { review: HotAndColdUpcomingReview }) {
     <div className="space-y-8 border-t theme-border pt-6">
       <div className="flex flex-wrap items-baseline justify-between gap-3">
         <div>
-          <p className="font-mono text-micro font-bold uppercase tracking-widest theme-muted">
-            daily #{review.puzzle} · {review.date}
+          <p className="font-mono text-micro theme-muted">
+            daily #{review.puzzle}, {review.date}
           </p>
-          <h4 className="mt-1 font-serif text-2xl font-semibold">{review.target}</h4>
+          <h4 className="font-serif text-2xl font-semibold">{review.target}</h4>
         </div>
         <AdminStatus
           tone={review.approved ? "positive" : "attention"}
@@ -29,11 +29,8 @@ function ReviewDetail({ review }: { review: HotAndColdUpcomingReview }) {
       </div>
 
       <section aria-labelledby="hot-cold-hints-heading">
-        <h5
-          id="hot-cold-hints-heading"
-          className="font-mono text-micro font-bold uppercase tracking-widest theme-muted"
-        >
-          official hints · cooler to hotter
+        <h5 id="hot-cold-hints-heading" className="font-mono text-micro theme-muted">
+          official hints: cooler to hotter
         </h5>
         <ol className="mt-3 grid gap-3 sm:grid-cols-3">
           {review.hints.map((hint, index) => (
@@ -47,10 +44,7 @@ function ReviewDetail({ review }: { review: HotAndColdUpcomingReview }) {
 
       <section aria-labelledby="hot-cold-comparisons-heading">
         <div className="flex flex-wrap items-baseline justify-between gap-2">
-          <h5
-            id="hot-cold-comparisons-heading"
-            className="font-mono text-micro font-bold uppercase tracking-widest theme-muted"
-          >
+          <h5 id="hot-cold-comparisons-heading" className="font-mono text-micro theme-muted">
             expected comparisons
           </h5>
           <AdminStatus
@@ -63,7 +57,7 @@ function ReviewDetail({ review }: { review: HotAndColdUpcomingReview }) {
           </AdminStatus>
         </div>
         {review.comparisons.length > 0 ? (
-          <ul className="mt-3 divide-y theme-border border-y theme-border">
+          <ul className="mt-3 divide-y theme-divide border-y theme-border">
             {review.comparisons.map((comparison) => (
               <li
                 key={`${comparison.closer}:${comparison.farther}`}
@@ -82,10 +76,7 @@ function ReviewDetail({ review }: { review: HotAndColdUpcomingReview }) {
       </section>
 
       <section aria-labelledby="hot-cold-top-heading">
-        <h5
-          id="hot-cold-top-heading"
-          className="font-mono text-micro font-bold uppercase tracking-widest theme-muted"
-        >
+        <h5 id="hot-cold-top-heading" className="font-mono text-micro theme-muted">
           top 30 words
         </h5>
         <ol className="mt-3 grid grid-cols-2 gap-x-6 gap-y-2 sm:grid-cols-3">
@@ -100,10 +91,7 @@ function ReviewDetail({ review }: { review: HotAndColdUpcomingReview }) {
 
       <div className="grid gap-8 sm:grid-cols-2">
         <section aria-labelledby="hot-cold-suspicious-heading">
-          <h5
-            id="hot-cold-suspicious-heading"
-            className="font-mono text-micro font-bold uppercase tracking-widest theme-muted"
-          >
+          <h5 id="hot-cold-suspicious-heading" className="font-mono text-micro theme-muted">
             suspicious top words
           </h5>
           {review.suspicious.length > 0 ? (
@@ -113,7 +101,7 @@ function ReviewDetail({ review }: { review: HotAndColdUpcomingReview }) {
                   <span>
                     #{rank} {word}
                   </span>
-                  <span className="text-right theme-muted">{reasons.join(" · ")}</span>
+                  <span className="text-right theme-muted">{reasons.join(", ")}</span>
                 </li>
               ))}
             </ul>
@@ -123,10 +111,7 @@ function ReviewDetail({ review }: { review: HotAndColdUpcomingReview }) {
         </section>
 
         <section aria-labelledby="hot-cold-changes-heading">
-          <h5
-            id="hot-cold-changes-heading"
-            className="font-mono text-micro font-bold uppercase tracking-widest theme-muted"
-          >
+          <h5 id="hot-cold-changes-heading" className="font-mono text-micro theme-muted">
             biggest changes from 1.0.0
           </h5>
           <ul className="mt-3 space-y-2 font-mono text-xs">
@@ -167,10 +152,7 @@ export function HotAndColdReviewPanel({ onError }: { onError: (message: string) 
     <section aria-labelledby="hot-cold-quality-heading" className="space-y-6">
       <div className="flex flex-wrap items-end justify-between gap-4 border-b theme-border pb-5">
         <div>
-          <p className="font-mono text-micro font-bold uppercase tracking-widest theme-muted">
-            semantic judging
-          </p>
-          <h3 id="hot-cold-quality-heading" className="mt-1 font-serif text-2xl font-semibold">
+          <h3 id="hot-cold-quality-heading" className="font-serif text-2xl font-semibold">
             Hot and Cold quality window
           </h3>
           <p className="mt-2 max-w-xl font-mono text-xs leading-relaxed theme-muted">
@@ -227,7 +209,7 @@ export function HotAndColdReviewPanel({ onError }: { onError: (message: string) 
                   .filter((review) => !onlyBlocked || review.approved === false)
                   .map(({ approved, date, puzzle, target }) => ({
                     value: puzzle,
-                    label: `#${puzzle} · ${date} · ${target}${approved ? " · approved" : " · review"}`,
+                    label: `#${puzzle}, ${date}, ${target}${approved ? ", approved" : ", review"}`,
                   }))}
                 tone="theme"
                 variant="field"

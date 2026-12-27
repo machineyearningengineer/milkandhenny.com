@@ -26,6 +26,7 @@ import {
   cancelQueuedEmail,
   cleanupEmailOperations,
   correctTicketRecipientAndResend,
+  keepEmailSuppression,
   removeEmailSuppression,
   resendEmailFromLedger,
   retryEmailNow,
@@ -102,6 +103,7 @@ export class CommunicationsService extends Context.Service<
     readonly correctTicketRecipient: (
       ...input: Parameters<typeof correctTicketRecipientAndResend>
     ) => ReturnType<typeof operation<Awaited<ReturnType<typeof correctTicketRecipientAndResend>>>>;
+    readonly keepSuppression: (recipientHash: string) => ReturnType<typeof operation<void>>;
     readonly removeSuppression: (recipientHash: string) => ReturnType<typeof operation<void>>;
     readonly resendEmail: (
       ...input: Parameters<typeof resendEmailFromLedger>
@@ -168,6 +170,12 @@ export class CommunicationsService extends Context.Service<
           operation("queue_event_broadcast", () => queueEventBroadcast(input)),
         save: (input) =>
           operation("save_communication", () => saveCommunication(input), "mutation"),
+        keepSuppression: (recipientHash) =>
+          operation(
+            "keep_email_suppression",
+            () => keepEmailSuppression(recipientHash),
+            "mutation",
+          ),
         removeSuppression: (recipientHash) =>
           operation(
             "remove_email_suppression",

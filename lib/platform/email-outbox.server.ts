@@ -522,6 +522,8 @@ export async function describeEmailOutbox(): Promise<{
   processing: number;
   accepted: number;
   failed: number;
+  /** Gave up in the last two days, so somebody may still be waiting for it. */
+  recentlyFailed: number;
   cancelled: number;
   delivered: number;
   awaitingProviderFeedback: number;
@@ -536,6 +538,7 @@ export async function describeEmailOutbox(): Promise<{
       processing: 0,
       accepted: 0,
       failed: 0,
+      recentlyFailed: 0,
       cancelled: 0,
       delivered: 0,
       awaitingProviderFeedback: 0,
@@ -556,6 +559,7 @@ export async function describeEmailOutbox(): Promise<{
       processing: string;
       accepted: string;
       failed: string;
+      recently_failed: string;
       cancelled: string;
       delivered: string;
       awaiting_feedback: string;
@@ -567,6 +571,10 @@ export async function describeEmailOutbox(): Promise<{
          count(*) filter (where status = 'processing')::text as processing,
          count(*) filter (where status = 'accepted')::text as accepted,
          count(*) filter (where status = 'failed')::text as failed,
+         count(*) filter (
+           where status = 'failed' and failed_at > now() - interval '2 days'
+             and coalesce(provider_delivery_status, '') = ''
+         )::text as recently_failed,
          count(*) filter (where status = 'cancelled')::text as cancelled,
          count(*) filter (where provider_delivery_status = 'delivered')::text as delivered,
          count(*) filter (
@@ -584,6 +592,7 @@ export async function describeEmailOutbox(): Promise<{
       processing: Number(row?.processing ?? 0),
       accepted: Number(row?.accepted ?? 0),
       failed: Number(row?.failed ?? 0),
+      recentlyFailed: Number(row?.recently_failed ?? 0),
       cancelled: Number(row?.cancelled ?? 0),
       delivered: Number(row?.delivered ?? 0),
       awaitingProviderFeedback: Number(row?.awaiting_feedback ?? 0),
@@ -605,6 +614,7 @@ export async function describeEmailOutbox(): Promise<{
       processing: 0,
       accepted: 0,
       failed: 0,
+      recentlyFailed: 0,
       cancelled: 0,
       delivered: 0,
       awaitingProviderFeedback: 0,

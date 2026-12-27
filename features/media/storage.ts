@@ -149,6 +149,8 @@ function resolveWordContentRef(
   if (DISALLOWED_SCHEMES.some((scheme) => lower.startsWith(scheme))) {
     return "";
   }
+  // Links such as mailto: are not stored media.
+  if (/^[a-z][a-z0-9+.-]*:/i.test(trimmed)) return trimmed;
   if (trimmed.includes("..")) return "";
 
   const normalized = trimmed.replace(/^\/+/, "");

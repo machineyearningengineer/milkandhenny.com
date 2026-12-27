@@ -1,16 +1,20 @@
 "use client";
 
-import { Disclosure, DisclosureSummary } from "@/components/Disclosure";
+import { SITE_TIME_ZONE } from "@/lib/shared/config";
 import { useCallback, useEffect, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 
-import { AppSelect } from "@/components/AppSelect";
 import { copyText } from "@/lib/client/share";
 import { useActionDialog } from "@/hooks/useActionDialog";
 import { useAdminAutoRefresh } from "@/features/admin/ui/hooks/useAdminAutoRefresh";
 import type { UploadAccessDurationMinutes } from "@/features/auth/upload-access.server";
 import { adminUploadAccessQuery } from "@/features/auth/upload-access.queries";
-import { AdminStatus, adminToneBorderClass } from "./AdminStatus";
+import { DANGER, QUIET } from "./PersonParts";
+
+const DURATIONS: Array<{ minutes: UploadAccessDurationMinutes; label: string }> = [
+  { minutes: 15, label: "15 minutes" },
+  { minutes: 60, label: "an hour" },
+];
 
 type AuthFetch = (url: string, options?: RequestInit) => Promise<Response>;
 type EnsureStepUpToken = () => Promise<string | null>;
@@ -24,6 +28,7 @@ function formatDate(value: string | undefined): string {
     month: "short",
     hour: "2-digit",
     minute: "2-digit",
+    timeZone: SITE_TIME_ZONE,
   });
 }
 
@@ -41,7 +46,6 @@ export function UploadAccessPanel({
   const queryClient = useQueryClient();
   const accessQuery = useQuery(adminUploadAccessQuery);
   const status = accessQuery.data ?? null;
-  const [duration, setDuration] = useState<UploadAccessDurationMinutes>(15);
   const loading = accessQuery.isPending;
   const [busy, setBusy] = useState(false);
   const [copied, setCopied] = useState(false);
@@ -75,7 +79,7 @@ export function UploadAccessPanel({
     refresh: () => load(),
   });
 
-  const open = async () => {
+  const open = async (duration: UploadAccessDurationMinutes) => {
     setBusy(true);
     onError("");
     try {
@@ -91,7 +95,7 @@ export function UploadAccessPanel({
       });
       const data = (await response.json().catch(() => ({}))) as { error?: string };
       if (!response.ok) throw new Error(data.error || "Failed to open uploads");
-      onStatus(`Uploads open for ${duration} minutes. Tell people to visit /upload.`);
+      onStatus("Anyone can upload now. Send them the link");
       await queryClient.invalidateQueries({ queryKey: adminUploadAccessQuery.queryKey });
     } catch (error) {
       onError(error instanceof Error ? error.message : "Failed to open uploads");
@@ -102,11 +106,9 @@ export function UploadAccessPanel({
 
   const close = async () => {
     const confirmed = await confirmAction({
-      eyebrow: "upload access",
-      title: "Close guest uploads?",
-      description:
-        "The normal /upload page will require the passphrase again. Anyone using the temporary access window will stop working immediately.",
-      confirmLabel: "close and revoke all",
+      title: "Stop uploads?",
+      description: "Anyone still uploading is cut off.",
+      confirmLabel: "stop",
       intent: "danger",
     });
     if (!confirmed) return;
@@ -122,7 +124,7 @@ export function UploadAccessPanel({
       });
       const data = (await response.json().catch(() => ({}))) as { error?: string };
       if (!response.ok) throw new Error(data.error || "Failed to close uploads");
-      onStatus("Guest upload access closed and revoked.");
+      onStatus("Uploads are off");
       await queryClient.invalidateQueries({ queryKey: adminUploadAccessQuery.queryKey });
     } catch (error) {
       onError(error instanceof Error ? error.message : "Failed to close uploads");
@@ -142,101 +144,41 @@ export function UploadAccessPanel({
   };
 
   return (
-    <section aria-labelledby="upload-access-heading" className="border-t theme-border pt-8">
-      <div className="flex flex-wrap items-start justify-between gap-4">
-        <div>
-          <p className="font-mono text-micro font-bold uppercase tracking-widest theme-muted">
-            quick sharing
-          </p>
-          <h2 id="upload-access-heading" className="mt-2 font-serif text-2xl font-semibold">
-            Guest upload access
-          </h2>
-          <p className="mt-2 max-w-xl font-mono text-xs leading-relaxed theme-muted">
-            Temporarily open the normal /upload page. Guests can create private transfers, but they
-            cannot use admin tools or upload words media.
-          </p>
-        </div>
-        <span className="font-mono text-xs" role="status">
-          <AdminStatus tone={loading ? "attention" : status?.active ? "positive" : "neutral"}>
-            {loading ? "checking…" : status?.active ? "open" : "closed"}
-          </AdminStatus>
-        </span>
+    <section
+      aria-labelledby="upload-access-heading"
+      className="flex flex-wrap items-center justify-between gap-x-6 border-y theme-border py-2"
+    >
+      <h2 id="upload-access-heading" className="font-mono text-xs" role="status">
+        {loading
+          ? "checking…"
+          : status?.active
+            ? `Anyone can upload until ${formatDate(status.expiresAt)}`
+            : "Let anyone upload for"}
+      </h2>
+      <div className="flex gap-5">
+        {status?.active ? (
+          <>
+            <button type="button" onClick={() => void copyUploadPage()} className={QUIET}>
+              {copied ? "copied" : "copy link"}
+            </button>
+            <button type="button" disabled={busy} onClick={() => void close()} className={DANGER}>
+              stop
+            </button>
+          </>
+        ) : (
+          DURATIONS.map(({ minutes, label }) => (
+            <button
+              key={minutes}
+              type="button"
+              disabled={busy || loading}
+              onClick={() => void open(minutes)}
+              className={QUIET}
+            >
+              {label}
+            </button>
+          ))
+        )}
       </div>
-
-      {status?.active ? (
-        <div className="mt-5 rounded-md border theme-border p-4">
-          <div className={`border-l-2 pl-3 ${adminToneBorderClass("positive")}`}>
-            <p className="font-mono text-sm">
-              <AdminStatus tone="positive">guest access is open</AdminStatus>
-            </p>
-            <p className="mt-1 font-mono text-xs theme-muted">
-              closes {formatDate(status.expiresAt)} · anyone with the normal page can upload
-            </p>
-            <div className="mt-4 flex flex-wrap gap-2">
-              <button
-                type="button"
-                onClick={() => void copyUploadPage()}
-                className="min-h-11 rounded border theme-border-strong px-3 font-mono text-xs hover:opacity-70"
-              >
-                {copied ? "copied ✓" : "copy /upload"}
-              </button>
-              <button
-                type="button"
-                disabled={busy}
-                onClick={() => void close()}
-                className="min-h-11 rounded px-3 font-mono text-xs text-[var(--prose-hashtag)] hover:opacity-70 disabled:opacity-50"
-              >
-                close and revoke all
-              </button>
-            </div>
-          </div>
-        </div>
-      ) : (
-        <div className="mt-5 flex flex-wrap items-end gap-3">
-          <div>
-            <label htmlFor="upload-access-duration" className="font-mono text-xs theme-muted">
-              open for
-            </label>
-            <AppSelect
-              id="upload-access-duration"
-              value={duration}
-              onValueChange={(value) => setDuration(Number(value) as UploadAccessDurationMinutes)}
-              options={[
-                { value: 15, label: "15 minutes" },
-                { value: 60, label: "60 minutes" },
-              ]}
-              tone="theme"
-              variant="field"
-              ariaLabel="Open uploads for"
-              className="mt-2 min-w-44"
-            />
-          </div>
-          <button
-            type="button"
-            disabled={busy || loading}
-            onClick={() => void open()}
-            className="min-h-11 rounded bg-foreground px-4 font-mono text-xs text-background hover:opacity-90 disabled:opacity-50"
-          >
-            {busy ? "opening…" : "open uploads"}
-          </button>
-        </div>
-      )}
-
-      {status && status.audit.length > 0 ? (
-        <Disclosure className="mt-5 border-t theme-border pt-4">
-          <DisclosureSummary className="cursor-pointer font-mono text-xs theme-muted">
-            access history ({status.audit.length})
-          </DisclosureSummary>
-          <ul className="mt-3 space-y-2">
-            {status.audit.slice(0, 8).map((event) => (
-              <li key={`${event.id}-${event.action}`} className="font-mono text-xs theme-muted">
-                {event.action === "opened" ? "opened" : "closed"} · {formatDate(event.at)}
-                {event.durationMinutes ? ` · ${event.durationMinutes} minutes` : ""}
-              </li>
-            ))}
-          </ul>
-        </Disclosure>
-      ) : null}
       {dialog}
     </section>
   );

@@ -1,5 +1,6 @@
 "use client";
 
+import { SITE_TIME_ZONE } from "@/lib/shared/config";
 import { useCallback, useEffect } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 
@@ -33,6 +34,7 @@ function dateLabel(value: string | undefined): string {
     month: "short",
     hour: "2-digit",
     minute: "2-digit",
+    timeZone: SITE_TIME_ZONE,
   });
 }
 
@@ -64,14 +66,9 @@ export function EventWaitlistPanel({
     <section aria-labelledby="event-waitlist-heading">
       <div className="flex flex-wrap items-start justify-between gap-3">
         <div>
-          <p className="font-mono text-micro uppercase tracking-widest theme-muted">waitlist</p>
-          <h4 id="event-waitlist-heading" className="mt-1 font-serif text-2xl">
-            Availability alerts
-          </h4>
-          <p className="mt-2 max-w-xl font-mono text-micro leading-relaxed theme-muted">
-            Confirmed people are notified oldest first, up to the number of newly available places.
-            Each person gets one alert and tickets are never silently held.
-          </p>
+          <h3 id="event-waitlist-heading" className="sr-only">
+            Waitlist
+          </h3>
         </div>
         <button
           type="button"
@@ -119,7 +116,7 @@ export function EventWaitlistPanel({
           nobody has joined this waitlist yet
         </p>
       ) : (
-        <ul className="mt-6 divide-y theme-border border-y theme-border">
+        <ul className="mt-6 divide-y theme-divide border-y theme-border">
           {view.entries.map((entry) => (
             <li
               key={entry.id}
@@ -128,7 +125,7 @@ export function EventWaitlistPanel({
               <div className="min-w-0">
                 <p className="truncate font-mono text-xs text-foreground">{entry.email}</p>
                 <p className="mt-1 font-mono text-micro theme-muted">
-                  {entry.scopeLabel} · joined {dateLabel(entry.createdAt)}
+                  {entry.scopeLabel}, joined {dateLabel(entry.createdAt)}
                 </p>
                 {entry.notifiedAt ? (
                   <p className="mt-1 font-mono text-micro theme-faint">
@@ -138,8 +135,8 @@ export function EventWaitlistPanel({
                 {entry.convertedAt ? (
                   <p className="mt-1 font-mono text-micro theme-faint">
                     bought {dateLabel(entry.convertedAt)}
-                    {entry.convertedOrderId ? ` · order ${entry.convertedOrderId}` : ""}
-                    {entry.conversionOrderStatus ? ` · ${entry.conversionOrderStatus}` : ""}
+                    {entry.convertedOrderId ? `, order ${entry.convertedOrderId}` : ""}
+                    {entry.conversionOrderStatus ? `, ${entry.conversionOrderStatus}` : ""}
                   </p>
                 ) : null}
               </div>

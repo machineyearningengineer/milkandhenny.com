@@ -13,6 +13,7 @@ import {
   encryptTransferDeleteToken,
   verifyTransferDeleteToken,
 } from "./delete-token-postgres.server";
+import type { TransferMediaSource } from "./media-access";
 import { enqueuePostgresTransferMediaJob } from "./media-jobs-postgres.server";
 import type { TransferMediaJob } from "./media-queue.server";
 import type { AssetGroup, TransferData, TransferFile, TransferSummary } from "./types";
@@ -627,13 +628,12 @@ async function updatePostgresTransferGroupingInTransaction(
     transferId,
     offset,
   ]);
-  for (const [position, file] of files.entries()) {
-    await client.query("update transfer_files set position=$3 where transfer_id=$1 and id=$2", [
-      transferId,
-      file.id,
-      position,
-    ]);
-  }
+  await client.query(
+    `update transfer_files f set position=item.ordinality-1
+       from unnest($2::text[]) with ordinality as item(id,ordinality)
+      where f.transfer_id=$1 and f.id=item.id`,
+    [transferId, files.map((file) => file.id)],
+  );
   await client.query("delete from transfer_groups where transfer_id=$1", [transferId]);
   await insertGroups(client, transferId, groups);
   await client.query("update transfers set revision=revision+1 where id=$1", [transferId]);
@@ -985,6 +985,26 @@ export async function getPostgresTransfer(id: string): Promise<TransferData | nu
   return transaction((client) => readTransfer(client, id, true));
 }
 
+/** One live transfer with only the requested file, for signing a single media URL. */
+export async function getPostgresTransferMediaFile(
+  id: string,
+  fileId: string,
+): Promise<TransferMediaSource | null> {
+  const rows = await query<{ expires_at: Date } & (FileRow | { id: null })>(
+    `select t.expires_at,f.*
+       from transfers t left join transfer_files f on f.transfer_id=t.id and f.id=$2
+      where t.id=$1 and t.deleted_at is null and t.expires_at > clock_timestamp()`,
+    [id, fileId],
+  );
+  const row = rows[0];
+  if (!row) return null;
+  return {
+    id,
+    expiresAt: row.expires_at.toISOString(),
+    files: row.id === null ? [] : [toFile(row)],
+  };
+}
+
 /** Worker reads need no web authentication or token-decryption secret. */
 export async function getPostgresTransferForWorker(
   id: string,
@@ -1003,14 +1023,20 @@ export async function listPostgresTransferSummaries(
     created_at: Date;
     expires_at: Date;
     remaining_seconds: number;
+    total_bytes: string;
+    owner_person_id: string | null;
+    owner_name: string | null;
   }>(
     `select t.id,t.title,count(f.id)::integer as file_count,t.created_at,t.expires_at,
             greatest(0,floor(extract(epoch from (t.expires_at-clock_timestamp()))))::integer
-              as remaining_seconds
+              as remaining_seconds,
+            coalesce(sum(coalesce(f.stored_bytes,f.size_bytes)),0)::text as total_bytes,
+            t.owner_person_id,person.canonical_name as owner_name
        from transfers t left join transfer_files f on f.transfer_id=t.id
+       left join event_people person on person.id=t.owner_person_id
       where t.deleted_at is null and t.expires_at > clock_timestamp()
         and ($1::uuid is null or t.owner_person_id=$1)
-      group by t.id
+      group by t.id,person.id
       order by t.created_at desc,t.id desc`,
     [ownerPersonId ?? null],
   );
@@ -1021,5 +1047,9 @@ export async function listPostgresTransferSummaries(
     createdAt: row.created_at.toISOString(),
     expiresAt: row.expires_at.toISOString(),
     remainingSeconds: row.remaining_seconds,
+    totalBytes: Number(row.total_bytes),
+    ...(row.owner_person_id
+      ? { owner: { personId: row.owner_person_id, name: row.owner_name ?? "someone" } }
+      : {}),
   }));
 }

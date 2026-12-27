@@ -183,10 +183,12 @@ export function useMultiplayerWakeSocket(input: MultiplayerWakeSocketInput) {
     };
   }, [helloJson, input.path]);
 
+  /** Returns whether the hint was sent; it is dropped while the socket is not open. */
   const notify = useCallback(() => {
     const socket = socketRef.current;
-    if (socket?.readyState === WebSocket.OPEN)
-      socket.send(JSON.stringify({ type: "changed" } satisfies MultiplayerClientControlMessage));
+    if (socket?.readyState !== WebSocket.OPEN) return false;
+    socket.send(JSON.stringify({ type: "changed" } satisfies MultiplayerClientControlMessage));
+    return true;
   }, []);
   const sendEphemeral = useCallback((message: Record<string, unknown>) => {
     const socket = socketRef.current;

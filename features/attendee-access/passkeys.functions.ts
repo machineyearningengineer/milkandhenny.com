@@ -13,8 +13,8 @@ import {
 } from "./passkeys.server";
 
 export const beginPasskeyAuthenticationFn = createServerFn({ method: "POST" })
-  .validator((data: { returnTo?: string }) => data)
-  .handler(({ data }) => beginPasskeyAuthentication(getRequest(), data.returnTo));
+  .validator((data: { returnTo?: string; passkeyId?: string }) => data)
+  .handler(({ data }) => beginPasskeyAuthentication(getRequest(), data.returnTo, data.passkeyId));
 
 export const finishPasskeyAuthenticationFn = createServerFn({ method: "POST" })
   .validator((data: { ceremonyId: string; response: AuthenticationResponseJSON }) => data)

@@ -34,6 +34,10 @@ export type AppendLimits = {
   maxFiles?: number;
   /** Per-file byte cap within the multipart object limit. */
   maxFileBytes?: number;
+  /** Files the whole transfer can hold, when it's more than an ordinary one. */
+  maxAlbumFiles?: number;
+  /** Guests share one album, so its private delete link is not theirs to have. */
+  hideOwnerLink?: boolean;
   /** Total live bytes after this batch is recorded. */
   maxTotalBytes?: number;
 };
@@ -74,8 +78,13 @@ async function prepare(
 
   const transfer = await getTransfer(transferId);
   if (!transfer) return reject("Transfer not found or expired", 404);
-  if (transfer.files.length + rawFiles.length > MAX_TRANSFER_FILES) {
-    return reject(`A transfer can contain at most ${MAX_TRANSFER_FILES} files`, 409);
+  if (transfer.files.length + rawFiles.length > (limits.maxAlbumFiles ?? MAX_TRANSFER_FILES)) {
+    return reject(
+      limits.maxAlbumFiles
+        ? "The album is full. Tell the host."
+        : `A transfer can contain at most ${MAX_TRANSFER_FILES} files`,
+      409,
+    );
   }
 
   const remainingTtlSeconds = Math.floor(
@@ -186,7 +195,7 @@ export async function appendPresign(
           transferId,
           files,
           uploadUrlTtlSeconds,
-          maxFiles: MAX_TRANSFER_FILES,
+          maxFiles: limits.maxAlbumFiles ?? MAX_TRANSFER_FILES,
           maxTotalBytes: limits.maxTotalBytes,
         });
       }),
@@ -228,6 +237,20 @@ export async function appendPresign(
   }
 }
 
+/** The same files sent again after a lost reply: they are in, so say so rather than refuse them. */
+async function alreadySaved(transferId: string, rawFiles: unknown) {
+  if (!Array.isArray(rawFiles) || rawFiles.length === 0) return null;
+  const transfer = await getTransfer(transferId);
+  if (!transfer) return null;
+  const sizes = new Map(transfer.files.map((file) => [file.filename, file.size]));
+  return rawFiles.every(
+    (file: Partial<FileEntry> | null) =>
+      typeof file?.name === "string" && sizes.get(file.name) === file.size,
+  )
+    ? transfer
+    : null;
+}
+
 /** Phase two: record uploaded files on the transfer and queue processing. */
 export async function appendFinalize(
   request: Request,
@@ -235,6 +258,28 @@ export async function appendFinalize(
   rawFiles: unknown,
   limits: AppendLimits = {},
 ): Promise<Response> {
+  const saved = await alreadySaved(transferId, rawFiles);
+  if (saved)
+    return Response.json({
+      shareUrl: buildTransferUrl(getBaseUrlForRequest(request), transferId),
+      ...(limits.hideOwnerLink
+        ? {}
+        : {
+            adminUrl: buildTransferUrl(
+              getBaseUrlForRequest(request),
+              transferId,
+              saved.deleteToken,
+            ),
+          }),
+      transfer: {
+        id: transferId,
+        title: saved.title,
+        fileCount: saved.files.length,
+        expiresAt: saved.expiresAt,
+      },
+      addedCount: 0,
+      deduplicated: true,
+    });
   const prepared = await prepare(transferId, rawFiles, limits);
   if (!prepared.ok) return prepared.response;
   const { files, transfer } = prepared;
@@ -246,7 +291,7 @@ export async function appendFinalize(
         return yield* transfers.finalizeAppend({
           transferId,
           files,
-          maxFiles: MAX_TRANSFER_FILES,
+          maxFiles: limits.maxAlbumFiles ?? MAX_TRANSFER_FILES,
           maxTotalBytes: limits.maxTotalBytes,
         });
       }),
@@ -286,7 +331,15 @@ export async function appendFinalize(
 
     return Response.json({
       shareUrl: buildTransferUrl(getBaseUrlForRequest(request), transferId),
-      adminUrl: buildTransferUrl(getBaseUrlForRequest(request), transferId, transfer.deleteToken),
+      ...(limits.hideOwnerLink
+        ? {}
+        : {
+            adminUrl: buildTransferUrl(
+              getBaseUrlForRequest(request),
+              transferId,
+              transfer.deleteToken,
+            ),
+          }),
       transfer: {
         id: transferId,
         title: transfer.title,

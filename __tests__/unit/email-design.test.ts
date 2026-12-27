@@ -1,3 +1,4 @@
+import { existsSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 
 import { renderBrandedEmail } from "@/lib/shared/email-design";
@@ -15,11 +16,27 @@ describe("branded email design", () => {
     });
 
     expect(html).toContain('role="presentation"');
-    expect(html).toContain('src="https://milkandhenny.com/email-logo.png?v=2"');
-    expect(html).toContain('width="112" height="112"');
+    expect(html).toContain('src="https://milkandhenny.com/media/email/crest.png?v=1"');
+    expect(html).toContain('width="116" height="116"');
     expect(html).toContain('alt="milk &amp; henny"');
-    expect(html).toContain("open your pitch →");
+    expect(html).toContain(">open your pitch</a>");
     expect(html).not.toContain(".svg");
+    // One closing, and pictures and fonts that exist.
+    expect(html.match(/Abel/g)).toHaveLength(1);
+    const assets = [...html.matchAll(/https:\/\/milkandhenny\.com(\/(?:fonts|media)[^?']+)\?v=/g)];
+    expect(assets.length).toBeGreaterThan(4);
+    for (const [, path] of assets) expect(existsSync(`public${path}`), path).toBe(true);
+  });
+
+  it("keeps the paper texture away from clients that recolour text for dark mode", () => {
+    const html = renderBrandedEmail({
+      origin: "https://milkandhenny.com",
+      label: "one",
+      title: "Two",
+      contentHtml: "",
+    });
+    expect(html).toContain("@media (prefers-color-scheme:light){.paper{background-image");
+    expect(html.match(/background-image/g)).toHaveLength(1);
   });
 
   it("escapes customer-controlled headings and links", () => {

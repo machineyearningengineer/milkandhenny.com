@@ -4,13 +4,16 @@ process.env.AUTH_SECRET = "attendee-access-test-secret-32-characters";
 
 import {
   __attendeeAccessTesting,
+  accountTicketForEvent,
   attendeeAccount,
   attendeeEmailAddress,
   claimTicketForPerson,
+  inspectAttendeeAccessLink,
   managedOrderIdsForPerson,
   releaseOwnTicketClaim,
   verifyAttendeeAccess,
 } from "@/features/attendee-access/access.server";
+import { ticketAccessForReference } from "@/features/attendee-access/session.server";
 import { removePersonEmail } from "@/features/attendee-operations/identity-manager.server";
 import {
   acceptHeldScore,
@@ -121,6 +124,33 @@ describeWithDatabase("attendee person access", () => {
 
   afterAll(async () => {
     await closeDatabase();
+  });
+
+  it("remembers where a used or expired link was going, only for its holder", async () => {
+    await insertChallenge({ id: "live", email: BUYER_EMAIL, token: "live-token" });
+    await insertChallenge({
+      id: "old",
+      email: GUEST_EMAIL,
+      token: "old-token",
+      expires: "2020-01-01T00:00:00Z",
+    });
+    await query(`update event_person_login_challenges set return_to = '/ticket/abc'`);
+    expect(await inspectAttendeeAccessLink({ challengeId: "old", token: "old-token" })).toEqual({
+      available: false,
+      issue: "expired",
+      returnTo: "/ticket/abc",
+    });
+    expect(await inspectAttendeeAccessLink({ challengeId: "old", token: "wrong" })).toEqual({
+      available: false,
+      issue: "invalid",
+    });
+    const verified = await verify("live", "live-token", "session-a");
+    expect(await inspectAttendeeAccessLink({ challengeId: "live", token: "live-token" })).toEqual({
+      available: false,
+      issue: "used",
+      returnTo: "/ticket/abc",
+      consumedPersonId: verified.ok ? verified.value.personId : "",
+    });
   });
 
   it("adds the identity schema without changing an already sold ticket", async () => {
@@ -271,10 +301,10 @@ describeWithDatabase("attendee person access", () => {
     ]);
     expect([guestClaim.ok, rivalClaim.ok].filter(Boolean)).toHaveLength(1);
     const winningClaim = [guestClaim, rivalClaim].find((result) => result.ok);
-    expect(winningClaim?.ok && winningClaim.value.publicTicketId).not.toBe(CHILD);
-    expect((await getTicket(CHILD))?.accessReference).toBe(
-      winningClaim?.ok ? winningClaim.value.publicTicketId : undefined,
-    );
+    expect(winningClaim?.ok).toBe(true);
+    // The code in their photos has to keep working at the door.
+    expect((await getTicket(CHILD))?.accessReference).toBeUndefined();
+    expect(await ticketAccessForReference(CHILD)).toMatchObject({ participantId: participant!.id });
     expect([guestClaim, rivalClaim].find((result) => !result.ok)).toMatchObject({
       ok: false,
       status: 409,
@@ -303,6 +333,85 @@ describeWithDatabase("attendee person access", () => {
         )[0]?.count,
       ).toBe("1");
     }
+  });
+
+  it("shows a ticket bought after they signed in, without saving it", async () => {
+    const buyer = await createVerifiedPerson("person_buyer", BUYER_EMAIL);
+
+    expect(await managedOrderIdsForPerson(buyer.personId)).toEqual(["ord_identitytest1"]);
+    expect(await managedOrderIdsForPerson(buyer.personId)).toHaveLength(1);
+    expect((await attendeeAccount(buyer.personId))?.tickets.map(({ id }) => id).sort()).toEqual([
+      PRIMARY,
+      CHILD,
+    ]);
+
+    const stranger = await createVerifiedPerson("person_stranger", "stranger@example.com");
+    expect(await managedOrderIdsForPerson(stranger.personId)).toEqual([]);
+  });
+
+  it("only guesses their ticket for an event when there is one answer", async () => {
+    const buyer = await createVerifiedPerson("person_two_tickets", BUYER_EMAIL);
+    expect(await accountTicketForEvent(buyer.personId, EVENT)).toBeNull();
+
+    const participant = await participantForTicket(CHILD);
+    await claimTicketForPerson({
+      personId: buyer.personId,
+      verifiedEmailHash: buyer.emailHash,
+      ticketId: CHILD,
+      permittedParticipantId: participant!.id,
+    });
+    expect(await accountTicketForEvent(buyer.personId, EVENT)).toEqual({
+      ticketId: CHILD,
+      participantId: participant!.id,
+    });
+  });
+
+  it("counts a night for the buyer once they are in, when it is clear which ticket was theirs", async () => {
+    const buyer = await createVerifiedPerson("person_attended", BUYER_EMAIL);
+    const attend = (id: string) =>
+      query(
+        `with scanned as (update tickets set redeemed_at = now() where id = $1)
+         update event_participants set checked_in_at = now() where ticket_id = $1`,
+        [id],
+      );
+    const present = async () =>
+      (await attendeeAccount(buyer.personId))?.achievements.find(({ key }) => key === "present")
+        ?.unlockedAt;
+
+    await attend(PRIMARY);
+    // Either ticket could still be theirs.
+    expect(await present()).toBeUndefined();
+    expect((await participantForTicket(PRIMARY))?.personId).toBeUndefined();
+
+    const guest = await createVerifiedPerson("person_attended_guest", GUEST_EMAIL);
+    await claimTicketForPerson({
+      personId: guest.personId,
+      verifiedEmailHash: guest.emailHash,
+      ticketId: CHILD,
+      permittedParticipantId: (await participantForTicket(CHILD))!.id,
+    });
+    expect(await present()).toBeDefined();
+    expect((await participantForTicket(PRIMARY))?.personId).toBe(buyer.personId);
+    expect((await participantForTicket(CHILD))?.personId).toBe(guest.personId);
+  });
+
+  it("leaves a bought ticket unclaimed until it is used, so it can still be sent on", async () => {
+    const buyer = await createVerifiedPerson("person_not_yet", BUYER_EMAIL);
+    await query(`update tickets set status = 'void' where id = $1`, [CHILD]);
+    await attendeeAccount(buyer.personId);
+    expect((await participantForTicket(PRIMARY))?.personId).toBeUndefined();
+  });
+
+  it("opens a ticket only from its current link", async () => {
+    expect(await ticketAccessForReference(SPARE)).toMatchObject({ ticketId: SPARE });
+    await query(`update tickets set access_reference = $2 where id = $1`, [
+      SPARE,
+      "01ARZ3NDEKTSV4RD",
+    ]);
+    expect(await ticketAccessForReference(SPARE)).toBeNull();
+    expect(await ticketAccessForReference("01ARZ3NDEKTSV4RD")).toMatchObject({ ticketId: SPARE });
+    await query(`update tickets set status = 'void' where id = $1`, [SPARE]);
+    expect(await ticketAccessForReference("01ARZ3NDEKTSV4RD")).toBeNull();
   });
 
   it("keeps the account ticket projection independent from the scoring ledger", async () => {

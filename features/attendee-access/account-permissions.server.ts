@@ -111,3 +111,44 @@ export async function setAccountPermission(input: {
     return { ok: true, value: { enabled: input.enabled } };
   });
 }
+
+/** The most this person may put in one transfer, when an admin has set one. */
+export async function accountUploadLimit(personId: string): Promise<number | undefined> {
+  const rows = await query<{ max_total_bytes: string | null }>(
+    `select max_total_bytes from account_permission_grants
+      where person_id = $1 and permission = 'create_transfers'`,
+    [personId],
+  );
+  const limit = rows[0]?.max_total_bytes;
+  return limit ? Number(limit) : undefined;
+}
+
+export async function setAccountUploadLimit(input: {
+  personId: string;
+  maxTotalBytes: number;
+  actorId: string;
+  actorType: "admin" | "root-owner";
+  reason: string;
+}): Promise<{ ok: true } | { ok: false; status: 404; error: string }> {
+  return transaction(async (client) => {
+    const changed = await client.query(
+      `update account_permission_grants set max_total_bytes = $2
+        where person_id = $1 and permission = 'create_transfers'`,
+      [input.personId, input.maxTotalBytes],
+    );
+    if (!changed.rowCount) return { ok: false, status: 404, error: "They can't send files yet" };
+    await client.query(
+      `insert into attendee_operations_audit_events
+         (action,actor_type,actor_id,entity_type,entity_id,reason,after_state)
+       values ('account.upload-limit.changed',$1,$2,'person',$3,$4,$5::jsonb)`,
+      [
+        input.actorType,
+        input.actorId,
+        input.personId,
+        input.reason,
+        JSON.stringify({ maxTotalBytes: input.maxTotalBytes }),
+      ],
+    );
+    return { ok: true };
+  });
+}

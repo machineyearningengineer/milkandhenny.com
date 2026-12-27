@@ -15,3 +15,14 @@ export function testDatabaseUrl(): string {
   assertTestDatabaseName(decodeURIComponent(url.pathname.slice(1)));
   return connectionString;
 }
+
+/** The migrated, empty database that every test file starts from a copy of. */
+export const TEMPLATE_DATABASE = "mah_test_template";
+
+/** The same server, pointed at another disposable database. */
+export function testDatabaseNamed(database: string): string {
+  assertTestDatabaseName(database);
+  const url = new URL(testDatabaseUrl());
+  url.pathname = `/${database}`;
+  return url.toString();
+}

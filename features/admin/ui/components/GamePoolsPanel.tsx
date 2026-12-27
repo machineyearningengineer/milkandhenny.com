@@ -1,3 +1,4 @@
+import { SITE_TIME_ZONE } from "@/lib/shared/config";
 import { Disclosure, DisclosureSummary } from "@/components/Disclosure";
 import { useCallback, useEffect, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
@@ -22,7 +23,8 @@ import type {
 } from "@/features/things/pool/types";
 import { GamePoolSettingsTransfer } from "./GamePoolSettingsTransfer";
 import { adminGamePoolsQuery } from "@/features/things/pool/admin.queries";
-import { AdminStatus, adminToneForStatus } from "./AdminStatus";
+import { InlineEdit } from "./InlineEdit";
+import { AdminStatus, adminToneForStatus, type AdminStatusTone } from "./AdminStatus";
 import { AdminLoadError, AdminLoading } from "./AdminLoadState";
 
 type AuthFetch = (url: string, options?: RequestInit) => Promise<Response>;
@@ -49,19 +51,19 @@ function EntranceQr({ entrance }: { entrance: GamePoolEntrance }) {
   const url = origin ? `${origin}/play/${entrance.token}` : "";
   const { dataUrl, failed } = useQrCode(url || null, 320);
   return (
-    <div className="mt-4 border-t theme-border pt-4">
+    <div>
       {dataUrl ? (
         <AppImage
           src={dataUrl}
           alt={`QR code for ${entrance.label}`}
           width={320}
           height={320}
-          className="size-48"
+          className="size-56 rounded bg-white p-2"
         />
       ) : null}
       {failed ? (
         <p className="font-mono text-xs theme-muted">
-          QR generation failed. Copy the link instead.
+          The QR couldn't be made. Copy the link instead.
         </p>
       ) : null}
       <div className="mt-3 flex flex-wrap gap-4">
@@ -70,17 +72,17 @@ function EntranceQr({ entrance }: { entrance: GamePoolEntrance }) {
           disabled={!url}
           onClick={() => {
             if (!navigator.clipboard) {
-              setCopyMessage("Copy is unavailable. Use the downloaded QR instead.");
+              setCopyMessage("Copying doesn't work here. Download the QR instead.");
               return;
             }
             void navigator.clipboard
               .writeText(url)
-              .then(() => setCopyMessage("Player link copied."))
-              .catch(() => setCopyMessage("Copy failed. Use the downloaded QR instead."));
+              .then(() => setCopyMessage("Link copied."))
+              .catch(() => setCopyMessage("That didn't copy. Download the QR instead."));
           }}
           className="min-h-11 font-mono text-xs underline disabled:opacity-40"
         >
-          copy player link
+          copy link
         </button>
         {dataUrl ? (
           <a
@@ -94,7 +96,7 @@ function EntranceQr({ entrance }: { entrance: GamePoolEntrance }) {
       </div>
       {copyMessage ? (
         <p className="mt-2 font-mono text-xs" role="status">
-          <AdminStatus tone={copyMessage === "Player link copied." ? "positive" : "danger"}>
+          <AdminStatus tone={copyMessage === "Link copied." ? "positive" : "danger"}>
             {copyMessage}
           </AdminStatus>
         </p>
@@ -290,10 +292,10 @@ function PoolScheduleField({
       <input
         type="datetime-local"
         step={60}
-        value={isoToEventLocalInput(value ?? undefined, "Europe/London")}
+        value={isoToEventLocalInput(value ?? undefined, SITE_TIME_ZONE)}
         onChange={(event) =>
           onChange(
-            event.target.value ? eventLocalInputToIso(event.target.value, "Europe/London") : null,
+            event.target.value ? eventLocalInputToIso(event.target.value, SITE_TIME_ZONE) : null,
           )
         }
         className="mt-1 min-h-11 w-full border-b theme-border bg-transparent text-[var(--foreground)]"
@@ -303,6 +305,8 @@ function PoolScheduleField({
 }
 
 export function GamePoolsPanel({
+  expanded,
+  onExpand,
   authFetch,
   onError,
   onStatus,
@@ -310,6 +314,8 @@ export function GamePoolsPanel({
   authFetch: AuthFetch;
   onError: (message: string) => void;
   onStatus: (message: string) => void;
+  expanded?: string;
+  onExpand: (id?: string) => void;
 }) {
   const queryClient = useQueryClient();
   const poolsQuery = useQuery(adminGamePoolsQuery);
@@ -318,9 +324,8 @@ export function GamePoolsPanel({
   const loading = poolsQuery.isFetching || busy;
   const loadError = poolsQuery.error?.message ?? null;
   const [game, setGame] = useState<GamePoolGame>("same-brain");
-  const [label, setLabel] = useState("");
   const [duration, setDuration] = useState(240);
-  const [expanded, setExpanded] = useState<string | null>(null);
+  const [adding, setAdding] = useState(false);
   const [drafts, setDrafts] = useState<Record<string, GamePoolEntrance>>({});
   const [operatorLinks, setOperatorLinks] = useState<Record<string, string>>({});
   const { confirm, dialog } = useActionDialog();
@@ -352,14 +357,18 @@ export function GamePoolsPanel({
           actionId,
         }),
       });
-      const data = (await response.json().catch(() => ({}))) as { error?: string };
-      if (!response.ok) throw new Error(data.error || "Failed to create game entrance");
+      const data = (await response.json().catch(() => ({}))) as {
+        entrance?: GamePoolEntrance;
+        error?: string;
+      };
+      if (!response.ok) throw new Error(data.error || "The game couldn't be added");
       sessionStorage.removeItem(actionStorageKey);
-      setLabel("");
-      onStatus("Game entrance created with a new permanent QR.");
+      onStatus(`${bundle.label} added. Open it when you're ready`);
       await refresh();
+      setAdding(false);
+      if (data.entrance) onExpand(data.entrance.id);
     } catch (error) {
-      onError(error instanceof Error ? error.message : "Failed to create game entrance");
+      onError(error instanceof Error ? error.message : "The game couldn't be added");
     } finally {
       setBusy(false);
     }
@@ -367,7 +376,7 @@ export function GamePoolsPanel({
 
   const create = () =>
     createEntrance(
-      recommendedGamePoolSettingsBundle(game, label.trim() || GAME_POOL_DEFAULTS[game].label),
+      recommendedGamePoolSettingsBundle(game, GAME_POOL_DEFAULTS[game].label),
       "manual",
     );
 
@@ -415,17 +424,26 @@ export function GamePoolsPanel({
         entrance?: GamePoolEntrance;
         error?: string;
       };
-      if (!response.ok) throw new Error(data.error || "Failed to control game entrance");
+      if (!response.ok) throw new Error(data.error || "That didn't work");
       sessionStorage.removeItem(actionStorageKey);
       if (action === "open" && data.entrance?.operatorToken)
         setOperatorLinks((current) => ({
           ...current,
           [id]: `${window.location.origin}/organize/${data.entrance?.operatorToken}`,
         }));
-      onStatus(action === "open" ? "Game entrance opened." : `Game entrance ${action}d.`);
+      const name = entrances.find((entrance) => entrance.id === id)?.label ?? "Game";
+      onStatus(
+        {
+          open: `${name} is open`,
+          pause: `Nobody new can join ${name}`,
+          resume: `${name} is open again`,
+          close: `${name} is closed`,
+          "close-room": "Nobody new can join that room",
+        }[action],
+      );
       await refresh();
     } catch (error) {
-      onError(error instanceof Error ? error.message : "Failed to control game entrance");
+      onError(error instanceof Error ? error.message : "That didn't work");
     } finally {
       setBusy(false);
     }
@@ -457,7 +475,7 @@ export function GamePoolsPanel({
         entrance?: GamePoolEntrance;
         error?: string;
       };
-      if (!response.ok) throw new Error(data.error || "Failed to save game entrance");
+      if (!response.ok) throw new Error(data.error || "That couldn't be saved");
       const savedEntrance = data.entrance;
       if (savedEntrance) {
         queryClient.setQueryData<GamePoolEntrance[]>(adminGamePoolsQuery.queryKey, (current) =>
@@ -469,12 +487,30 @@ export function GamePoolsPanel({
         delete next[id];
         return next;
       });
-      onStatus("Settings saved. Existing rooms keep their settings; the next room uses these.");
+      onStatus("Saved. Rooms already playing don't change");
       await refresh();
     } catch (error) {
-      onError(error instanceof Error ? error.message : "Failed to save game entrance");
+      onError(error instanceof Error ? error.message : "That couldn't be saved");
     } finally {
       setBusy(false);
+    }
+  };
+
+  const rename = async (id: string, label: string) => {
+    onError("");
+    try {
+      const response = await authFetch(`/api/admin/game-pools/${encodeURIComponent(id)}`, {
+        method: "PATCH",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ label }),
+      });
+      const data = (await response.json().catch(() => ({}))) as { error?: string };
+      if (!response.ok) throw new Error(data.error || "The name couldn't be saved");
+      setDrafts((all) => (all[id] ? { ...all, [id]: { ...all[id], label } } : all));
+      await refresh();
+      onStatus(`Now called ${label}`);
+    } catch (error) {
+      onError(error instanceof Error ? error.message : "The name couldn't be saved");
     }
   };
 
@@ -488,11 +524,11 @@ export function GamePoolsPanel({
         body: JSON.stringify({ isDefault: true }),
       });
       const data = (await response.json().catch(() => ({}))) as { error?: string };
-      if (!response.ok) throw new Error(data.error || "Failed to change the public default");
-      onStatus("This entrance is now the public default for its game.");
+      if (!response.ok) throw new Error(data.error || "That couldn't be changed");
+      onStatus("This is now the one the website uses");
       await refresh();
     } catch (error) {
-      onError(error instanceof Error ? error.message : "Failed to change the public default");
+      onError(error instanceof Error ? error.message : "That couldn't be changed");
     } finally {
       setBusy(false);
     }
@@ -508,436 +544,479 @@ export function GamePoolsPanel({
         body: JSON.stringify(change),
       });
       const data = (await response.json().catch(() => ({}))) as { error?: string };
-      if (!response.ok) throw new Error(data.error || "Failed to change the player link");
-      onStatus(change.rotateToken ? "A new permanent QR link is ready." : "Game entrance retired.");
+      if (!response.ok) throw new Error(data.error || "That couldn't be changed");
+      onStatus(change.rotateToken ? "The new QR is ready" : "Game removed");
       await refresh();
     } catch (error) {
-      onError(error instanceof Error ? error.message : "Failed to change the player link");
+      onError(error instanceof Error ? error.message : "That couldn't be changed");
     } finally {
       setBusy(false);
     }
   };
 
-  return (
-    <div>
-      <div className="flex flex-wrap items-start justify-between gap-3">
-        <p className="font-mono text-xs leading-relaxed theme-muted">
-          One permanent QR fills and creates game rooms for your guests.
-        </p>
+  const chosen = entrances.find((entrance) => entrance.id === expanded);
+  const current = entrances.filter((entrance) => !entrance.retiredAt);
+  const removed = entrances.filter((entrance) => entrance.retiredAt);
+
+  if (chosen) {
+    const entrance = chosen;
+    const draft = drafts[entrance.id] ?? editableEntrance(entrance);
+    const run = entrance.run;
+    const status = entranceStatus(entrance);
+    return (
+      <article aria-labelledby="game-heading" className="max-w-2xl">
         <button
           type="button"
-          disabled={loading}
-          onClick={() => void refresh()}
-          className="min-h-11 font-mono text-xs theme-muted underline underline-offset-4 disabled:opacity-50"
+          onClick={() => onExpand(undefined)}
+          className="min-h-11 font-mono text-xs theme-muted hover:text-foreground"
         >
-          {loading ? "refreshing…" : "refresh entrances"}
+          ‹ all games
         </button>
-      </div>
-      <div className="grid gap-4 border-b theme-border py-6 sm:grid-cols-[1fr_1fr_auto]">
-        <label className="font-mono text-xs theme-muted">
-          game
-          <AppSelect
-            value={game}
-            onValueChange={(value) => setGame(value as GamePoolGame)}
-            options={Object.entries(GAME_POOL_DEFAULTS).map(([value, defaults]) => ({
-              value,
-              label: defaults.label,
-            }))}
-            tone="theme"
-            variant="field"
-            ariaLabel="Game"
-            className="mt-2"
-          />
-        </label>
-        <label className="font-mono text-xs theme-muted">
-          label
-          <input
-            value={label}
-            maxLength={80}
-            placeholder={GAME_POOL_DEFAULTS[game].label}
-            onChange={(event) => setLabel(event.target.value)}
-            className="mt-1 min-h-11 w-full border-b theme-border bg-transparent text-[var(--foreground)]"
-          />
-        </label>
-        <button
-          type="button"
-          disabled={loading}
-          onClick={() => void create()}
-          className="min-h-11 self-end rounded-full bg-[var(--foreground)] px-5 font-mono text-xs text-[var(--background)] disabled:opacity-50"
-        >
-          create entrance
-        </button>
-      </div>
-      <Disclosure className="mt-2 font-mono text-xs theme-muted">
-        <DisclosureSummary className="min-h-11 cursor-pointer py-3">
-          How entrances work
-        </DisclosureSummary>
-        <p className="pb-3 leading-relaxed">
-          Entrances arrange players into rooms. Results stay in the room and do not change tickets,
-          teams, or attendee accounts. For one fixed room, use the game’s own launch screen.
+        <h2 id="game-heading" className="font-serif text-3xl">
+          {entrance.retiredAt ? (
+            entrance.label
+          ) : (
+            <InlineEdit
+              label="Name of this game"
+              value={entrance.label}
+              maxLength={80}
+              onSave={(label) => rename(entrance.id, label)}
+            />
+          )}
+        </h2>
+        <p className="mt-1 font-mono text-xs">
+          <AdminStatus tone={status.tone}>{status.text}</AdminStatus>
         </p>
-      </Disclosure>
-      <label className="mt-5 block max-w-40 font-mono text-xs theme-muted">
-        open for minutes
-        <input
-          type="number"
-          min={15}
-          max={1440}
-          value={duration}
-          onChange={(event) => setDuration(Number(event.target.value))}
-          className="mt-1 min-h-11 w-full border-b theme-border bg-transparent text-[var(--foreground)]"
-        />
-      </label>
-      {loadError ? (
-        <div className="mt-6">
-          <AdminLoadError message={loadError} retry={() => void refresh()} retrying={loading} />
-        </div>
-      ) : loading && entrances.length === 0 ? (
-        <div className="mt-6">
-          <AdminLoading label="Loading game entrances…" />
-        </div>
-      ) : entrances.length === 0 ? (
-        <p className="mt-8 font-mono text-xs theme-muted">No game entrances yet.</p>
-      ) : (
-        <ul className="mt-6 divide-y theme-border">
-          {entrances.map((entrance) => {
-            const draft = drafts[entrance.id] ?? editableEntrance(entrance);
-            const run = entrance.run;
-            const isExpanded = expanded === entrance.id;
-            return (
-              <li key={entrance.id} className="py-5">
-                <div className="flex items-start justify-between gap-4">
-                  <div>
-                    <p className="font-serif text-xl font-semibold">{entrance.label}</p>
-                    <div className="mt-1 flex flex-wrap items-center gap-x-2 font-mono text-xs theme-muted">
-                      <span>
-                        {entrance.game}
-                        {entrance.isDefault ? " · public default" : ""}
-                      </span>
-                      <span aria-hidden="true">·</span>
-                      <AdminStatus
-                        tone={adminToneForStatus(
-                          entrance.retiredAt ? "retired" : (run?.status ?? "closed"),
-                        )}
+        {entrance.retiredAt ? null : (
+          <>
+            {run ? null : (
+              <div
+                role="group"
+                aria-label="Close by itself after"
+                className="mt-3 flex flex-wrap items-center gap-x-4 font-mono text-xs theme-muted"
+              >
+                open for
+                {[120, 240, 480].map((minutes) => (
+                  <button
+                    key={minutes}
+                    type="button"
+                    aria-pressed={duration === minutes}
+                    onClick={() => setDuration(minutes)}
+                    className={`min-h-11 hover:opacity-70 ${duration === minutes ? "font-bold text-foreground underline decoration-[var(--prose-hashtag)] decoration-2 underline-offset-8" : ""}`}
+                  >
+                    {minutes / 60} hours
+                  </button>
+                ))}
+              </div>
+            )}
+            <div className="mt-3 flex flex-wrap items-center gap-5">
+              <GameButton
+                entrance={entrance}
+                disabled={loading}
+                onControl={(action) => void control(entrance.id, action)}
+              />
+              {run ? (
+                <button
+                  type="button"
+                  disabled={loading}
+                  onClick={() => void control(entrance.id, "close")}
+                  className="min-h-11 font-mono text-xs text-[var(--status-danger)] underline underline-offset-4 disabled:opacity-50"
+                >
+                  close it
+                </button>
+              ) : null}
+              {operatorLinks[entrance.id] ? (
+                <button
+                  type="button"
+                  onClick={() =>
+                    void navigator.clipboard
+                      .writeText(operatorLinks[entrance.id] ?? "")
+                      .then(() => onStatus("Link copied. Send it to whoever is running this"))
+                      .catch(() => onError("That didn't copy"))
+                  }
+                  className="min-h-11 font-mono text-xs underline underline-offset-4"
+                >
+                  copy a link for whoever runs it
+                </button>
+              ) : null}
+            </div>
+            <div className="mt-6">
+              <EntranceQr entrance={entrance} />
+            </div>
+            {run ? (
+              <section className="mt-6">
+                <h3 className="font-serif text-xl">Rooms</h3>
+                {entrance.rooms?.length ? (
+                  <ul className="mt-2 divide-y theme-divide font-mono text-xs">
+                    {entrance.rooms.map((room) => (
+                      <li
+                        key={room.roomId}
+                        className="flex items-center justify-between gap-3 py-2"
                       >
-                        {entrance.retiredAt
-                          ? "retired"
-                          : run
-                            ? `${run.status} since ${new Date(run.openedAt).toLocaleTimeString("en-GB", { hour: "2-digit", minute: "2-digit" })}`
-                            : "closed"}
-                      </AdminStatus>
+                        <span className="flex flex-wrap items-center gap-x-2">
+                          <span>{room.label}</span>
+                          <AdminStatus
+                            tone={
+                              room.status === "open" || room.status === "started"
+                                ? "positive"
+                                : adminToneForStatus(room.status)
+                            }
+                          >
+                            {room.status}
+                          </AdminStatus>
+                        </span>
+                        <span className="flex items-center gap-3 theme-muted">
+                          {room.playerCount}/{room.capacity}
+                          {room.status === "closed" ? null : (
+                            <button
+                              type="button"
+                              disabled={loading}
+                              onClick={() => void control(entrance.id, "close-room", room.roomId)}
+                              className="min-h-11 underline"
+                            >
+                              stop filling
+                            </button>
+                          )}
+                        </span>
+                      </li>
+                    ))}
+                  </ul>
+                ) : (
+                  <p className="mt-2 font-mono text-xs theme-muted">
+                    Nobody yet. Rooms fill as people scan.
+                  </p>
+                )}
+              </section>
+            ) : null}
+            <div className="mt-8 divide-y theme-divide border-y theme-border">
+              <Disclosure>
+                <DisclosureSummary className={FOLD}>settings</DisclosureSummary>
+                <div className="space-y-5 pb-5">
+                  <div className="grid gap-4 sm:grid-cols-2">
+                    <label className="font-mono text-xs theme-muted">
+                      people in a room
+                      <input
+                        type="number"
+                        min={2}
+                        max={GAME_POOL_DEFAULTS[entrance.game].capacity}
+                        value={draft.targetSize}
+                        onChange={(event) =>
+                          setDrafts((current) => ({
+                            ...current,
+                            [entrance.id]: { ...draft, targetSize: Number(event.target.value) },
+                          }))
+                        }
+                        className="mt-1 min-h-11 w-full border-b theme-border bg-transparent text-[var(--foreground)]"
+                      />
+                    </label>
+                    <label className="font-mono text-xs theme-muted">
+                      how names show
+                      <AppSelect
+                        value={draft.nameVisibility}
+                        onValueChange={(value) =>
+                          setDrafts((current) => ({
+                            ...current,
+                            [entrance.id]: {
+                              ...draft,
+                              nameVisibility: value as GamePoolNameVisibility,
+                            },
+                          }))
+                        }
+                        options={[
+                          { value: "first-names", label: "first names" },
+                          { value: "initials", label: "initials" },
+                          { value: "counts", label: "just how many" },
+                        ]}
+                        tone="theme"
+                        variant="field"
+                        ariaLabel="How names show"
+                        className="mt-2"
+                      />
+                    </label>
+                    <div>
+                      <label className="flex min-h-11 items-center gap-3 font-mono text-xs theme-muted">
+                        <input
+                          type="radio"
+                          name={`default-pool-${entrance.game}`}
+                          checked={draft.isDefault}
+                          disabled={loading || Boolean(entrance.retiredAt)}
+                          onChange={() => void makeDefault(entrance.id)}
+                        />
+                        use this one on the website
+                      </label>
+
+                      <PoolCheck
+                        label="let players choose a room"
+                        checked={draft.allowRoomChoice}
+                        onChange={(allowRoomChoice) =>
+                          setDrafts((current) => ({
+                            ...current,
+                            [entrance.id]: { ...draft, allowRoomChoice },
+                          }))
+                        }
+                      />
+                      <PoolCheck
+                        label="let players start another room"
+                        checked={draft.allowNewRooms}
+                        onChange={(allowNewRooms) =>
+                          setDrafts((current) => ({
+                            ...current,
+                            [entrance.id]: { ...draft, allowNewRooms },
+                          }))
+                        }
+                      />
                     </div>
                   </div>
-                  <button
-                    type="button"
-                    aria-expanded={isExpanded}
-                    onClick={() => setExpanded(isExpanded ? null : entrance.id)}
-                    className="min-h-11 px-2 font-mono text-xs underline"
-                  >
-                    {isExpanded ? "hide" : "manage"}
-                  </button>
-                </div>
-                {isExpanded ? (
-                  <div className="mt-5 space-y-5">
-                    <div className="flex flex-wrap gap-3">
-                      {entrance.retiredAt ? null : !run ? (
-                        <button
-                          type="button"
-                          disabled={loading}
-                          onClick={() => void control(entrance.id, "open")}
-                          className="min-h-11 rounded-full bg-[var(--foreground)] px-5 font-mono text-xs text-[var(--background)]"
-                        >
-                          open now
-                        </button>
-                      ) : run.status === "paused" ? (
-                        <button
-                          type="button"
-                          onClick={() => void control(entrance.id, "resume")}
-                          className="min-h-11 rounded-full border theme-border px-5 font-mono text-xs"
-                        >
-                          resume joins
-                        </button>
-                      ) : (
-                        <button
-                          type="button"
-                          onClick={() => void control(entrance.id, "pause")}
-                          className="min-h-11 rounded-full border theme-border px-5 font-mono text-xs"
-                        >
-                          pause joins
-                        </button>
-                      )}
-                      {run ? (
-                        <button
-                          type="button"
-                          onClick={() => void control(entrance.id, "close")}
-                          className="min-h-11 px-3 font-mono text-xs text-[var(--prose-hashtag)] underline"
-                        >
-                          close tonight
-                        </button>
-                      ) : null}
-                    </div>
-                    {operatorLinks[entrance.id] ? (
-                      <button
-                        type="button"
-                        onClick={() =>
-                          void navigator.clipboard.writeText(operatorLinks[entrance.id] ?? "")
-                        }
-                        className="min-h-11 font-mono text-xs underline"
-                      >
-                        copy tonight’s organizer link
-                      </button>
-                    ) : null}
-                    {run ? (
-                      <div className="border-t theme-border pt-4">
-                        <p className="font-mono text-xs theme-muted">current rooms</p>
-                        {entrance.rooms?.length ? (
-                          <ul className="mt-2 divide-y theme-border font-mono text-xs">
-                            {entrance.rooms.map((room) => (
-                              <li
-                                key={room.roomId}
-                                className="flex items-center justify-between gap-3 py-2"
-                              >
-                                <span className="flex flex-wrap items-center gap-x-2">
-                                  <span>{room.label}</span>
-                                  <span aria-hidden="true">·</span>
-                                  <AdminStatus
-                                    tone={
-                                      room.status === "open" || room.status === "started"
-                                        ? "positive"
-                                        : adminToneForStatus(room.status)
-                                    }
-                                  >
-                                    {room.status}
-                                  </AdminStatus>
-                                </span>
-                                <span className="flex items-center gap-3 theme-muted">
-                                  {room.playerCount}/{room.capacity}
-                                  {room.status === "closed" ? null : (
-                                    <button
-                                      type="button"
-                                      disabled={loading}
-                                      onClick={() =>
-                                        void control(entrance.id, "close-room", room.roomId)
-                                      }
-                                      className="min-h-11 underline"
-                                    >
-                                      stop filling
-                                    </button>
-                                  )}
-                                </span>
-                              </li>
-                            ))}
-                          </ul>
-                        ) : (
-                          <p className="mt-2 font-mono text-xs theme-faint">No rooms yet.</p>
-                        )}
-                      </div>
-                    ) : null}
-                    <p className="font-mono text-xs leading-relaxed theme-muted">
-                      {run
-                        ? "These are tonight’s locked settings. Saving changes the next room and future joins; rooms that already exist keep their game settings."
-                        : "These defaults are copied into the next activation when you open it."}
-                    </p>
-                    <div className="border-y theme-border py-4">
-                      <p className="font-mono text-xs font-semibold">optional schedule override</p>
-                      <p className="mt-1 font-mono text-micro leading-relaxed theme-muted">
-                        Leave both blank to inherit the event Night Schedule. Overrides use
-                        Europe/London time.
-                      </p>
-                      <div className="mt-4 grid gap-4 sm:grid-cols-2">
-                        <PoolScheduleField
-                          label="games open override"
-                          value={draft.scheduledOpenAt}
-                          onChange={(scheduledOpenAt) =>
-                            setDrafts((current) => ({
-                              ...current,
-                              [entrance.id]: { ...draft, scheduledOpenAt },
-                            }))
-                          }
-                        />
-                        <PoolScheduleField
-                          label="games close override"
-                          value={draft.scheduledCloseAt}
-                          onChange={(scheduledCloseAt) =>
-                            setDrafts((current) => ({
-                              ...current,
-                              [entrance.id]: { ...draft, scheduledCloseAt },
-                            }))
-                          }
-                        />
-                      </div>
-                    </div>
-                    <div className="grid gap-4 sm:grid-cols-2">
-                      <label className="font-mono text-xs theme-muted">
-                        label
-                        <input
-                          value={draft.label}
-                          onChange={(event) =>
-                            setDrafts((current) => ({
-                              ...current,
-                              [entrance.id]: { ...draft, label: event.target.value },
-                            }))
-                          }
-                          className="mt-1 min-h-11 w-full border-b theme-border bg-transparent text-[var(--foreground)]"
-                        />
-                      </label>
-                      <label className="font-mono text-xs theme-muted">
-                        target room size
-                        <input
-                          type="number"
-                          min={2}
-                          max={GAME_POOL_DEFAULTS[entrance.game].capacity}
-                          value={draft.targetSize}
-                          onChange={(event) =>
-                            setDrafts((current) => ({
-                              ...current,
-                              [entrance.id]: { ...draft, targetSize: Number(event.target.value) },
-                            }))
-                          }
-                          className="mt-1 min-h-11 w-full border-b theme-border bg-transparent text-[var(--foreground)]"
-                        />
-                      </label>
-                      <label className="font-mono text-xs theme-muted">
-                        names in room list
-                        <AppSelect
-                          value={draft.nameVisibility}
-                          onValueChange={(value) =>
-                            setDrafts((current) => ({
-                              ...current,
-                              [entrance.id]: {
-                                ...draft,
-                                nameVisibility: value as GamePoolNameVisibility,
-                              },
-                            }))
-                          }
-                          options={[
-                            { value: "first-names", label: "first names" },
-                            { value: "initials", label: "initials" },
-                            { value: "counts", label: "counts only" },
-                          ]}
-                          tone="theme"
-                          variant="field"
-                          ariaLabel="Names in room list"
-                          className="mt-2"
-                        />
-                      </label>
-                      <div>
-                        <label className="flex min-h-11 items-center gap-3 font-mono text-xs theme-muted">
-                          <input
-                            type="radio"
-                            name={`default-pool-${entrance.game}`}
-                            checked={draft.isDefault}
-                            disabled={loading || Boolean(entrance.retiredAt)}
-                            onChange={() => void makeDefault(entrance.id)}
-                          />
-                          use as this game’s public default
-                        </label>
-
-                        <PoolCheck
-                          label="let players choose a room"
-                          checked={draft.allowRoomChoice}
-                          onChange={(allowRoomChoice) =>
-                            setDrafts((current) => ({
-                              ...current,
-                              [entrance.id]: { ...draft, allowRoomChoice },
-                            }))
-                          }
-                        />
-                        <PoolCheck
-                          label="let players start another room"
-                          checked={draft.allowNewRooms}
-                          onChange={(allowNewRooms) =>
-                            setDrafts((current) => ({
-                              ...current,
-                              [entrance.id]: { ...draft, allowNewRooms },
-                            }))
-                          }
-                        />
-                      </div>
-                    </div>
-                    <GameSettingsFields
-                      settings={draft.gameSettings.settings}
-                      onChange={(settings) =>
+                  <GameSettingsFields
+                    settings={draft.gameSettings.settings}
+                    onChange={(settings) =>
+                      setDrafts((current) => ({
+                        ...current,
+                        [entrance.id]: {
+                          ...draft,
+                          gameSettings: gameSettingsDocument(entrance.game, settings),
+                        },
+                      }))
+                    }
+                  />
+                  <div className="grid gap-4 sm:grid-cols-2">
+                    <PoolScheduleField
+                      label="open by itself at"
+                      value={draft.scheduledOpenAt}
+                      onChange={(scheduledOpenAt) =>
                         setDrafts((current) => ({
                           ...current,
-                          [entrance.id]: {
-                            ...draft,
-                            gameSettings: gameSettingsDocument(entrance.game, settings),
-                          },
+                          [entrance.id]: { ...draft, scheduledOpenAt },
                         }))
                       }
                     />
+                    <PoolScheduleField
+                      label="close by itself at"
+                      value={draft.scheduledCloseAt}
+                      onChange={(scheduledCloseAt) =>
+                        setDrafts((current) => ({
+                          ...current,
+                          [entrance.id]: { ...draft, scheduledCloseAt },
+                        }))
+                      }
+                    />
+                  </div>
+                  <p className="font-mono text-micro theme-muted">
+                    Leave the times empty to follow the event. Rooms already playing don&apos;t
+                    change.
+                  </p>
+                  <button
+                    type="button"
+                    disabled={loading}
+                    onClick={() => void save(entrance.id)}
+                    className={MAIN}
+                  >
+                    save
+                  </button>
+                </div>
+              </Disclosure>
+              <Disclosure>
+                <DisclosureSummary className={FOLD}>copy or move these settings</DisclosureSummary>
+                <div className="pb-5">
+                  <GamePoolSettingsTransfer
+                    entrance={entrance}
+                    draft={draft}
+                    disabled={loading}
+                    onApply={(bundle) => applyBundle(entrance.id, bundle)}
+                    onCreate={createFromBundle}
+                    onError={onError}
+                    onStatus={onStatus}
+                  />
+                </div>
+              </Disclosure>
+              {run ? null : (
+                <Disclosure>
+                  <DisclosureSummary className={FOLD}>
+                    new QR, or remove this game
+                  </DisclosureSummary>
+                  <div className="flex flex-wrap gap-5 pb-3">
                     <button
                       type="button"
                       disabled={loading}
-                      onClick={() => void save(entrance.id)}
-                      className="min-h-11 rounded-full border theme-border px-5 font-mono text-xs"
+                      onClick={async () => {
+                        const confirmed = await confirm({
+                          title: "Make a new QR?",
+                          description: "The old one stops working, including any you've printed.",
+                          confirmLabel: "make a new QR",
+                        });
+                        if (confirmed) await changeLink(entrance.id, { rotateToken: true });
+                      }}
+                      className="min-h-11 font-mono text-xs underline"
                     >
-                      {run ? "save for the next room" : "save defaults"}
+                      make a new QR
                     </button>
-                    <GamePoolSettingsTransfer
-                      entrance={entrance}
-                      draft={draft}
+                    <button
+                      type="button"
                       disabled={loading}
-                      onApply={(bundle) => applyBundle(entrance.id, bundle)}
-                      onCreate={createFromBundle}
-                      onError={onError}
-                      onStatus={onStatus}
-                    />
-                    {!entrance.retiredAt ? (
-                      <EntranceQr entrance={entrance} />
-                    ) : (
-                      <div className="border-t theme-border pt-4">
-                        <AdminStatus tone="neutral" className="font-mono text-xs">
-                          This entrance and its QR code are retired
-                        </AdminStatus>
-                      </div>
-                    )}
-                    {!run && !entrance.retiredAt ? (
-                      <div className="flex flex-wrap gap-4 border-t theme-border pt-4">
-                        <button
-                          type="button"
-                          disabled={loading}
-                          onClick={async () => {
-                            const confirmed = await confirm({
-                              eyebrow: "game entrance",
-                              title: "Replace this player link?",
-                              description: "The old QR code will stop working.",
-                              confirmLabel: "replace link",
-                            });
-                            if (confirmed) await changeLink(entrance.id, { rotateToken: true });
-                          }}
-                          className="min-h-11 font-mono text-xs underline"
-                        >
-                          replace QR link
-                        </button>
-                        <button
-                          type="button"
-                          disabled={loading}
-                          onClick={async () => {
-                            const confirmed = await confirm({
-                              eyebrow: "game entrance",
-                              title: "Retire this entrance?",
-                              description: "Its QR code will stop working permanently.",
-                              confirmLabel: "retire entrance",
-                              intent: "danger",
-                            });
-                            if (confirmed) await changeLink(entrance.id, { retire: true });
-                          }}
-                          className="min-h-11 font-mono text-xs text-[var(--prose-hashtag)] underline"
-                        >
-                          retire entrance
-                        </button>
-                      </div>
-                    ) : null}
+                      onClick={async () => {
+                        const confirmed = await confirm({
+                          title: "Remove this game?",
+                          description: "Its QR stops working for good.",
+                          confirmLabel: "remove game",
+                          intent: "danger",
+                        });
+                        if (confirmed) await changeLink(entrance.id, { retire: true });
+                      }}
+                      className="min-h-11 font-mono text-xs text-[var(--status-danger)] underline"
+                    >
+                      remove game
+                    </button>
                   </div>
-                ) : null}
+                </Disclosure>
+              )}
+            </div>
+          </>
+        )}
+        {dialog}
+      </article>
+    );
+  }
+
+  return (
+    <div className="max-w-2xl">
+      {loadError ? (
+        <AdminLoadError message={loadError} retry={() => void refresh()} retrying={loading} />
+      ) : loading && entrances.length === 0 ? (
+        <AdminLoading label="Loading games…" />
+      ) : current.length === 0 ? (
+        <p className="font-serif text-lg">
+          No games yet. Add one, and guests scan its QR to join a room.
+        </p>
+      ) : (
+        <ul className="divide-y theme-divide">
+          {current.map((entrance) => {
+            const status = entranceStatus(entrance);
+            return (
+              <li key={entrance.id} className="flex min-h-16 items-center gap-4">
+                <button
+                  type="button"
+                  onClick={() => onExpand(entrance.id)}
+                  className="min-h-14 min-w-0 flex-1 py-2 text-left hover:opacity-70"
+                >
+                  <span className="block truncate font-serif text-lg">{entrance.label}</span>
+                  <span className="font-mono text-micro">
+                    <AdminStatus tone={status.tone}>{status.text}</AdminStatus>
+                  </span>
+                </button>
+                <GameButton
+                  entrance={entrance}
+                  disabled={loading}
+                  onControl={(action) => void control(entrance.id, action)}
+                />
+                <span aria-hidden="true" className="theme-muted">
+                  ›
+                </span>
               </li>
             );
           })}
         </ul>
       )}
+      {adding ? (
+        <div className="mt-6 flex max-w-xl items-end gap-3">
+          <div className="min-w-0 flex-1">
+            <AppSelect
+              value={game}
+              onValueChange={(value) => setGame(value as GamePoolGame)}
+              options={Object.entries(GAME_POOL_DEFAULTS).map(([value, defaults]) => ({
+                value,
+                label: defaults.label,
+              }))}
+              tone="theme"
+              variant="field"
+              ariaLabel="Game"
+            />
+          </div>
+          <button type="button" disabled={loading} onClick={() => void create()} className={MAIN}>
+            add
+          </button>
+          <button
+            type="button"
+            onClick={() => setAdding(false)}
+            className="min-h-11 font-mono text-xs underline underline-offset-4"
+          >
+            cancel
+          </button>
+        </div>
+      ) : (
+        <button
+          type="button"
+          onClick={() => setAdding(true)}
+          className="mt-4 min-h-11 font-mono text-xs underline underline-offset-4 hover:opacity-70"
+        >
+          + new game
+        </button>
+      )}
+      {removed.length ? (
+        <Disclosure className="mt-4">
+          <DisclosureSummary className={`${FOLD} theme-muted`}>
+            removed games ({removed.length})
+          </DisclosureSummary>
+          <ul className="pb-3 font-mono text-xs theme-muted">
+            {removed.map((entrance) => (
+              <li key={entrance.id} className="py-1">
+                {entrance.label}
+              </li>
+            ))}
+          </ul>
+        </Disclosure>
+      ) : null}
       {dialog}
     </div>
+  );
+}
+
+const MAIN =
+  "min-h-11 shrink-0 rounded bg-foreground px-4 font-mono text-xs text-background hover:opacity-80 disabled:opacity-50";
+const FOLD = "flex min-h-12 cursor-pointer items-center font-mono text-xs";
+
+function entranceStatus(entrance: GamePoolEntrance): { text: string; tone: AdminStatusTone } {
+  if (entrance.retiredAt) return { text: "removed", tone: "neutral" };
+  const run = entrance.run;
+  if (!run || run.status === "closed") return { text: "closed", tone: "neutral" };
+  const players = (entrance.rooms ?? []).reduce((sum, room) => sum + room.playerCount, 0);
+  const playing = players ? `, ${players} playing` : "";
+  if (run.status === "paused") return { text: `nobody new can join${playing}`, tone: "attention" };
+  const until = run.closesAt
+    ? ` until ${new Date(run.closesAt).toLocaleTimeString("en-GB", { hour: "2-digit", minute: "2-digit", timeZone: SITE_TIME_ZONE })}`
+    : "";
+  return { text: `open${until}${playing}`, tone: "positive" };
+}
+
+/** The one thing to do next: open it, or stop and restart people joining. */
+function GameButton({
+  entrance,
+  disabled,
+  onControl,
+}: {
+  entrance: GamePoolEntrance;
+  disabled: boolean;
+  onControl: (action: "open" | "pause" | "resume") => void;
+}) {
+  const status = entrance.run?.status;
+  const [action, label] =
+    status === "open"
+      ? (["pause", "stop joining"] as const)
+      : status === "paused"
+        ? (["resume", "let people join"] as const)
+        : (["open", "open"] as const);
+  return (
+    <button
+      type="button"
+      disabled={disabled}
+      aria-label={`${label}: ${entrance.label}`}
+      onClick={() => onControl(action)}
+      className={
+        action === "pause"
+          ? "min-h-11 shrink-0 rounded border theme-border px-4 font-mono text-xs hover:opacity-70 disabled:opacity-50"
+          : MAIN
+      }
+    >
+      {label}
+    </button>
   );
 }

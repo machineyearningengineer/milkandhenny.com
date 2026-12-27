@@ -47,7 +47,8 @@ export default defineRailway(() => {
       ],
     },
     healthcheck: "/api/health",
-    healthcheckTimeout: 60,
+    // Long enough to wait for `migrate` when a change updates the database.
+    healthcheckTimeout: 300,
     replicas: { "europe-west4-drams3a": 1 },
     deploy: {
       // Restart on failure is Railway's default policy, so it is not declared:
@@ -61,6 +62,20 @@ export default defineRailway(() => {
     domains: ["milkandhenny.com", "www.milkandhenny.com"],
   });
   const mediaWorker = service("media-worker", app);
+
+  // Updates the database when a change needs it, then exits. The only service that holds the
+  // administrator URL, and it serves nothing. web and media-worker wait for it to finish.
+  const migrate = service("migrate", {
+    source: repo,
+    build: {
+      buildEnvironment: "V3",
+      builder: "DOCKERFILE",
+      dockerfilePath: "Dockerfile",
+      watchPatterns: ["lib/platform/migration*", "scripts/migrate-database.ts"],
+    },
+    replicas: { "europe-west4-drams3a": 1 },
+    deploy: { startCommand: "node .output/migrate/index.mjs", restartPolicyType: "NEVER" },
+  });
 
   // Nightly pg_dump to R2. Deployed with `railway up` from backup/, so it has
   // no repository source. See docs/backups.md.
@@ -76,6 +91,6 @@ export default defineRailway(() => {
 
   return project("milkandhenny", {
     variables: { managed: false },
-    resources: [web, mediaWorker, postgresBackup],
+    resources: [web, mediaWorker, migrate, postgresBackup],
   });
 });

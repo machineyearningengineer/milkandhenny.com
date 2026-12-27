@@ -1,3 +1,6 @@
+import { SONG_RETURN } from "./types";
+import { accountRsvps } from "@/features/invitation/active.server";
+import { managedEvent, INVITATION_EVENT_SLUG } from "@/features/invitation/types";
 import {
   createHash,
   createHmac,
@@ -15,9 +18,12 @@ import { reserveRateLimit as reserveSharedRateLimit } from "@/lib/platform/rate-
 import { query, queryOne, transaction } from "@/lib/platform/postgres.server";
 import { describeEmailCapability, sendEmail } from "@/lib/platform/email.server";
 import { buildAppUrl } from "@/lib/shared/app-url";
-import { escapeEmailHtml, renderBrandedEmail } from "@/lib/shared/email-design";
+import { invitationDesigns } from "@/features/invitation/store.server";
+import { renderEventFrame } from "@/features/invitation/email-frame.server";
+import type { InvitationDesign } from "@/features/invitation/types";
+import { emailCode } from "@/lib/shared/email-design";
 import { isValidEmail, normaliseEmail } from "@/lib/shared/email-address";
-import { generateTicketId, hashEmail as hashTicketEmail } from "@/features/tickets/qr.server";
+import { hashEmail as hashTicketEmail } from "@/features/tickets/qr.server";
 import { ticketOperationsForPerson } from "@/features/attendee-operations/ticket-operations.server";
 import { removePersonEmail } from "@/features/attendee-operations/identity-manager.server";
 import { personGameHistory, personGameStats } from "@/features/person-games/history.server";
@@ -133,6 +139,10 @@ async function reserveRateLimit(key: string, maximum: number): Promise<boolean> 
 }
 
 function accessEmail(input: {
+  manage: boolean;
+  song: boolean;
+  design?: InvitationDesign;
+  adding: boolean;
   email: string;
   origin: string;
   challengeId: string;
@@ -142,8 +152,16 @@ function accessEmail(input: {
   const link = buildAppUrl(input.origin, "/access/verify", {
     fragment: { challenge: input.challengeId, token: input.token },
   });
+  const intro = input.adding
+    ? "Only continue if you asked to add this address to your Milk & Henny account. It will be able to sign in to that account."
+    : input.song
+      ? "Use this private link to return to the song cloud and confirm your request."
+      : input.manage
+        ? "Use this private link to manage your RSVP."
+        : "Use this private, one-time link to see and manage your tickets on this device.";
   const text = [
     "Your milk & henny sign-in",
+    intro,
     "",
     `Continue: ${link}`,
     "",
@@ -151,16 +169,22 @@ function accessEmail(input: {
     "",
     "This expires in 15 minutes and works once. If you did not request it, ignore this email.",
     "",
+    "Abel",
     "— milk & henny",
   ].join("\n");
-  const html = renderBrandedEmail({
-    origin: input.origin,
-    label: "your sign-in",
-    title: "Pick up where you left off",
-    contentHtml: `<p style="margin:0">Use this private, one-time link to see and manage your tickets on this device.</p><p style="margin:18px 0 0">Or enter <strong style="font:600 20px/1.5 ui-monospace,SFMono-Regular,Menlo,monospace;letter-spacing:.12em">${escapeEmailHtml(input.code)}</strong></p>`,
-    action: { label: "continue securely", url: link },
-    note: "This expires in 15 minutes and works once. If you did not request it, you can ignore this email.",
-  });
+  const html = renderEventFrame(
+    {
+      origin: input.origin,
+      label: "your sign-in",
+      title: "Pick up where you left off",
+      contentHtml: `<p style="margin:0">${intro}</p>`,
+      alternativeHtml: `<p style="margin:24px 0 0">Or enter this code</p>${emailCode(input.code)}`,
+      preheader: "Your private link and code. They expire in 15 minutes.",
+      action: { label: "sign in", url: link },
+      note: "This expires in 15 minutes and works once. If you did not request it, you can ignore this email.",
+    },
+    input.design,
+  );
   return { link, text, html };
 }
 
@@ -238,12 +262,32 @@ export async function requestAttendeeAccess(input: {
     );
   });
 
-  const rendered = accessEmail({ email, origin: input.origin, challengeId, token, code });
+  const event = managedEvent(input.returnTo);
+  const song = purpose === "sign-in" && input.returnTo === SONG_RETURN;
+  const designs = await invitationDesigns(song ? INVITATION_EVENT_SLUG : event?.slug, [email]);
+  const rendered = accessEmail({
+    design: designs.get(email),
+    manage: !!event,
+    song,
+    adding: purpose === "add-email",
+    email,
+    origin: input.origin,
+    challengeId,
+    token,
+    code,
+  });
   const sent = await sendEmail(
     {
       channel: "access",
       to: email,
-      subject: "Your milk & henny sign-in",
+      subject:
+        purpose === "add-email"
+          ? "Confirm your additional Milk & Henny sign-in address"
+          : song
+            ? "Confirm your Shiny Shokoto song request"
+            : event
+              ? "Manage your RSVP"
+              : "Your milk & henny sign-in",
       text: rendered.text,
       html: rendered.html,
     },
@@ -397,6 +441,7 @@ export async function verifyAttendeeAccess(input: {
     personId: string;
     emailHash: string;
     returnTo: string;
+    identifierId: string;
     purpose: "sign-in" | "add-email";
   }>
 > {
@@ -427,11 +472,22 @@ export async function verifyAttendeeAccess(input: {
     if (!challenge)
       return { ok: false, status: 400, error: "That access link or code is not valid" };
     if (challenge.consumed_at) {
-      return challenge.consumed_person_id && challenge.consumed_session_hash === sessionHash
+      const again =
+        challenge.consumed_person_id && challenge.consumed_session_hash === sessionHash
+          ? (
+              await client.query<{ id: string; person_id: string }>(
+                `select id::text,person_id::text from event_person_identifiers
+                  where person_id = $1 and kind = 'email' and value_hash = $2`,
+                [challenge.consumed_person_id, challenge.email_hash],
+              )
+            ).rows[0]
+          : undefined;
+      return again
         ? {
             ok: true,
             value: {
-              personId: challenge.consumed_person_id,
+              personId: again.person_id,
+              identifierId: again.id,
               emailHash: challenge.email_hash,
               returnTo: challenge.return_to,
               purpose: challenge.purpose,
@@ -475,6 +531,7 @@ export async function verifyAttendeeAccess(input: {
       ok: true,
       value: {
         personId: resolved.value.personId,
+        identifierId: resolved.value.identifierId,
         emailHash: challenge.email_hash,
         returnTo: challenge.return_to,
         purpose: challenge.purpose,
@@ -486,25 +543,41 @@ export async function verifyAttendeeAccess(input: {
 export async function inspectAttendeeAccessLink(input: {
   challengeId?: string;
   token?: string;
-}): Promise<{ available: boolean; issue?: "invalid" | "expired" | "used" }> {
+}): Promise<{
+  available: boolean;
+  issue?: "invalid" | "expired" | "used";
+  /** Where the request started. Only given to someone holding the genuine link. */
+  returnTo?: string;
+  consumedPersonId?: string;
+}> {
   if (!input.challengeId || !input.token) return { available: false, issue: "invalid" };
   const challenge = await queryOne<{
     token_hash: string;
     expires_at: Date;
     consumed_at: Date | null;
+    consumed_person_id: string | null;
+    return_to: string;
   }>(
-    `select token_hash,expires_at,consumed_at
+    `select token_hash,expires_at,consumed_at,consumed_person_id::text,return_to
        from event_person_login_challenges where id = $1`,
     [input.challengeId],
   );
   if (!challenge || !safeEquals(challenge.token_hash, sha256(input.token))) {
     return { available: false, issue: "invalid" };
   }
-  if (challenge.consumed_at) return { available: false, issue: "used" };
-  if (challenge.expires_at.getTime() <= Date.now()) {
-    return { available: false, issue: "expired" };
+  const returnTo = safeReturnTo(challenge.return_to);
+  if (challenge.consumed_at) {
+    return {
+      available: false,
+      issue: "used",
+      returnTo,
+      consumedPersonId: challenge.consumed_person_id ?? undefined,
+    };
   }
-  return { available: true };
+  if (challenge.expires_at.getTime() <= Date.now()) {
+    return { available: false, issue: "expired", returnTo };
+  }
+  return { available: true, returnTo };
 }
 
 export async function claimTicketForPerson(input: {
@@ -512,7 +585,7 @@ export async function claimTicketForPerson(input: {
   verifiedEmailHash: string;
   ticketId: string;
   permittedParticipantId: string;
-}): Promise<AccessResult<{ claimed: true; participantId: string; publicTicketId: string }>> {
+}): Promise<AccessResult<{ claimed: true; participantId: string }>> {
   return transaction(async (client) => {
     const identifier = await client.query<{ id: string }>(
       `select id from event_person_identifiers
@@ -527,10 +600,9 @@ export async function claimTicketForPerson(input: {
       holder_name: string;
       ticket_status: string;
       person_id: string | null;
-      access_reference: string | null;
     }>(
       `select p.id as participant_id, p.event_slug, p.person_id,
-              t.holder_name, t.status as ticket_status,t.access_reference
+              t.holder_name, t.status as ticket_status
          from event_participants p
          join tickets t on t.id = p.ticket_id
         where t.id = $1
@@ -594,21 +666,8 @@ export async function claimTicketForPerson(input: {
         ],
       );
     }
-    const publicTicketId = claimInserted?.rows[0]
-      ? generateTicketId()
-      : (row.access_reference ?? input.ticketId);
-    if (claimInserted?.rows[0]) {
-      await client.query(
-        `update tickets
-            set access_reference = $2,authority_version = authority_version + 1
-          where id = $1`,
-        [input.ticketId, publicTicketId],
-      );
-    }
-    return {
-      ok: true,
-      value: { claimed: true, participantId: row.participant_id, publicTicketId },
-    };
+    // The link and QR stay as they are: they may already be in their photos. Only a transfer replaces them.
+    return { ok: true, value: { claimed: true, participantId: row.participant_id } };
   });
 }
 
@@ -667,7 +726,66 @@ export async function releaseOwnTicketClaim(input: {
   });
 }
 
+/** Orders bought with one of their emails since they last signed in, so a new ticket is simply there. */
+async function connectPurchases(personId: string): Promise<void> {
+  const emails = await query<{ id: string; email_address: string }>(
+    `select id::text, email_address from event_person_identifiers
+      where person_id = $1 and kind = 'email' and verified_at is not null
+        and historical_until is null and email_address is not null`,
+    [personId],
+  );
+  if (!emails.length) return;
+  await query(
+    `insert into event_order_managers
+       (id,event_slug,order_id,person_id,identifier_id,role,source)
+     select distinct on (t.order_id)
+       'ordmgr_' || substr(md5(t.order_id || $1::text || random()::text), 1, 24),
+       t.event_slug, t.order_id, $1::uuid, mine.id, 'owner', 'verified-purchaser-email'
+       from unnest($2::uuid[], $3::text[]) as mine(id, email_hash)
+       join tickets t on t.email_hash = mine.email_hash
+      where not exists (
+        select 1 from event_order_managers known
+         where known.order_id = t.order_id and known.person_id = $1::uuid)
+      order by t.order_id
+     on conflict (order_id, person_id) where status = 'active' do nothing`,
+    [personId, emails.map(({ id }) => id), emails.map((row) => hashTicketEmail(row.email_address))],
+  );
+}
+
+/**
+ * Once they are through the door, the one ticket they bought for an event and nobody else took is theirs, so the
+ * night counts towards their achievements. Before that it stays unclaimed, because they may still send it on.
+ */
+async function claimAttendedPurchases(personId: string): Promise<void> {
+  const rows = await query<{ ticket_id: string; participant_id: string; email_hash: string }>(
+    `select min(t.id) as ticket_id, min(p.id) as participant_id, min(mine.value_hash) as email_hash
+       from event_order_managers om
+       join event_person_identifiers mine
+         on mine.id = om.identifier_id and mine.person_id = om.person_id
+        and mine.verified_at is not null
+       join tickets t on t.order_id = om.order_id and t.status = 'valid'
+       join event_participants p
+         on p.ticket_id = t.id and p.status = 'active' and p.person_id is null
+      where om.person_id = $1 and om.status = 'active'
+        and not exists (
+          select 1 from event_participants own
+           where own.event_slug = t.event_slug and own.person_id = $1 and own.status = 'active')
+      group by t.event_slug
+     having count(*) = 1 and bool_and(t.redeemed_at is not null)`,
+    [personId],
+  );
+  for (const row of rows) {
+    await claimTicketForPerson({
+      personId,
+      verifiedEmailHash: row.email_hash,
+      ticketId: row.ticket_id,
+      permittedParticipantId: row.participant_id,
+    });
+  }
+}
+
 export async function managedOrderIdsForPerson(personId: string): Promise<string[]> {
+  await connectPurchases(personId);
   const rows = await query<{ order_id: string }>(
     `select order_id from event_order_managers
       where person_id = $1 and status = 'active' order by created_at desc`,
@@ -676,7 +794,7 @@ export async function managedOrderIdsForPerson(personId: string): Promise<string
   return rows.map((row) => row.order_id);
 }
 
-function maskedEmail(email: string): string {
+export function maskedEmail(email: string): string {
   const [local = "", domain = ""] = email.split("@");
   return `${local.slice(0, 1)}${local.length > 1 ? "•••" : ""}@${domain}`;
 }
@@ -687,10 +805,13 @@ export async function attendeeAccount(personId: string): Promise<AttendeeAccount
     [personId],
   );
   if (!person) return null;
+  await connectPurchases(personId);
+  await claimAttendedPurchases(personId);
   const [
     emails,
     pitches,
     tickets,
+    rsvps,
     ticketOperations,
     globalAccess,
     eventAccess,
@@ -747,6 +868,7 @@ export async function attendeeAccount(personId: string): Promise<AttendeeAccount
         order by t.id, t.issued_at desc`,
       [personId],
     ),
+    accountRsvps(personId),
     ticketOperationsForPerson(personId),
     query<{ role_preset: string; status: string; expires_at: Date | null }>(
       `select role_preset,status,expires_at from global_admin_grants
@@ -797,6 +919,7 @@ export async function attendeeAccount(personId: string): Promise<AttendeeAccount
   }
   return {
     name: person.canonical_name,
+    rsvps,
     pitches,
     gameHistory,
     gameStats,
@@ -956,36 +1079,51 @@ export async function currentAttendeeAccountStatus(): Promise<boolean> {
 
 export async function currentAttendeeTicketIdentity(
   ticketId: string,
-  eventSlug: string,
+  managesOrder: boolean,
 ): Promise<AttendeeTicketIdentity> {
   const session = await getAttendeeSession();
-  if (!session?.personId) {
-    return { account: null, personallyClaimed: false };
-  }
+  if (!session?.personId) return { account: null, standing: "open" };
 
-  const [person, claimedTickets] = await Promise.all([
+  const [person, holder] = await Promise.all([
     queryOne<{ canonical_name: string | null }>(
       "select canonical_name from event_people where id = $1",
       [session.personId],
     ),
-    query<{ id: string; holder_name: string }>(
-      `select t.id,t.holder_name
-         from event_participants p
-         join tickets t on t.id = p.ticket_id
-        where p.person_id = $1 and p.event_slug = $2 and p.status = 'active'
-        order by p.created_at asc,p.id asc`,
-      [session.personId, eventSlug],
+    queryOne<{ person_id: string | null }>(
+      "select person_id from event_participants where ticket_id = $1",
+      [ticketId],
     ),
   ]);
-  if (!person) return { account: null, personallyClaimed: false };
-
-  const personallyClaimed = claimedTickets.some((ticket) => ticket.id === ticketId);
-  const anotherClaimedTicket = claimedTickets.find((ticket) => ticket.id !== ticketId);
+  if (!person) return { account: null, standing: "open" };
   return {
     account: { name: person.canonical_name },
-    personallyClaimed,
-    ...(anotherClaimedTicket ? { anotherClaimedTicketName: anotherClaimedTicket.holder_name } : {}),
+    standing:
+      holder?.person_id === session.personId
+        ? "yours"
+        : holder?.person_id
+          ? "taken"
+          : managesOrder
+            ? "bought"
+            : "open",
   };
+}
+
+/** Their ticket for an event when there is no doubt which: the one that is theirs, or the only one they bought. */
+export async function accountTicketForEvent(
+  personId: string,
+  eventSlug: string,
+): Promise<{ ticketId: string; participantId: string } | null> {
+  const orders = await managedOrderIdsForPerson(personId);
+  const rows = await query<{ ticket_id: string; participant_id: string; yours: boolean }>(
+    `select t.id as ticket_id, p.id as participant_id, p.person_id is not null as yours
+       from tickets t join event_participants p on p.ticket_id = t.id
+      where t.event_slug = $1 and t.status = 'valid' and p.status = 'active'
+        and (p.person_id = $2 or (p.person_id is null and t.order_id = any($3::text[])))
+      order by p.created_at, p.id`,
+    [eventSlug, personId, orders],
+  );
+  const row = rows.find(({ yours }) => yours) ?? (rows.length === 1 ? rows[0] : undefined);
+  return row ? { ticketId: row.ticket_id, participantId: row.participant_id } : null;
 }
 
 export async function cleanupExpiredAccessChallenges(): Promise<{ deleted: number }> {

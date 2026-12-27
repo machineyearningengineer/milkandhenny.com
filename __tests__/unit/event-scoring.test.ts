@@ -1,4 +1,4 @@
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { describe, expect, it } from "vitest";
 
 import {
   canAcceptScore,
@@ -12,49 +12,18 @@ import {
   normalizeDiscoveryCode,
   poolAvailable,
   rankScores,
-  reconcileCommands,
   reservePoolPoints,
   scoreRuleBalanceError,
   SCORE_ECONOMY,
   type ScorePool,
 } from "@/features/event-scoring/types";
-import {
-  createScoreRequestDeadline,
-  hasRememberedScoreSession,
-  nextRetryDelayMs,
-  reconcileSnapshot,
-  rememberScoreSession,
-  scoreSnapshotFromResponse,
-  shouldRetryScoreResponse,
-} from "@/features/event-scoring/client-sync";
 import { discoveryCredential } from "@/features/event-scoring/discoveries.server";
-import { simulateScoreClaim, TEST_SCENARIOS } from "@/features/event-scoring/test-mode";
-import { formatDiscoveryCooldown } from "@/features/event-scoring/ui/useDiscoveryCooldown";
 import {
   parseScoreRealtimeEvent,
   scoreRealtimePayload,
 } from "@/features/event-scoring/score-realtime";
 
 describe("event scoring rules", () => {
-  afterEach(() => {
-    vi.useRealTimers();
-    vi.unstubAllGlobals();
-  });
-
-  it("keeps score sync usable when browser marker storage is blocked", () => {
-    vi.stubGlobal("localStorage", {
-      getItem: vi.fn(() => {
-        throw new DOMException("Blocked", "SecurityError");
-      }),
-      setItem: vi.fn(() => {
-        throw new DOMException("Blocked", "SecurityError");
-      }),
-    });
-
-    expect(() => rememberScoreSession()).not.toThrow();
-    expect(hasRememberedScoreSession()).toBe(false);
-  });
-
   it("validates score wake-ups before delivering them to ticket streams", () => {
     expect(
       parseScoreRealtimeEvent({
@@ -86,15 +55,6 @@ describe("event scoring rules", () => {
 
     expect(new TextEncoder().encode(payload).byteLength).toBeLessThan(7_900);
     expect(JSON.parse(payload)).toEqual({ eventSlug: "summer-night", transactionId: "score-1" });
-  });
-
-  it("aborts a score refresh that exceeds its request deadline", () => {
-    vi.useFakeTimers();
-    const deadline = createScoreRequestDeadline(10_000);
-
-    expect(deadline.signal.aborted).toBe(false);
-    vi.advanceTimersByTime(10_000);
-    expect(deadline.signal.aborted).toBe(true);
   });
 
   it("keeps scoring off until an explicit live state", () => {
@@ -173,7 +133,6 @@ describe("event scoring rules", () => {
         false,
       ),
     ).toBe(5);
-    expect(formatDiscoveryCooldown(272)).toBe("04:32");
   });
 
   it("keeps printed discovery credentials stable per replacement revision", () => {
@@ -202,59 +161,5 @@ describe("event scoring rules", () => {
     expect(leaderboardNameFor("canonical", { ...participant, canonicalName: undefined })).toBe(
       "guest-1234",
     );
-  });
-
-  it("reconciles by command id and never replaces a newer snapshot with an older one", () => {
-    const commands = [{ id: "a", state: "pending" as const, localSequence: 1 }];
-    expect(reconcileCommands(commands, new Map([["a", "accepted" as const]]))[0]?.state).toBe(
-      "accepted",
-    );
-    const current = {
-      eventSlug: "party",
-      participantId: "p",
-      balance: 9,
-      revision: 2,
-      synchronizedAt: "later",
-    };
-    expect(
-      reconcileSnapshot(current, { ...current, balance: 1, revision: 1, synchronizedAt: "older" })
-        .balance,
-    ).toBe(9);
-    expect(shouldRetryScoreResponse(400, 0)).toBe(false);
-    expect(shouldRetryScoreResponse(503, 0)).toBe(true);
-    expect(nextRetryDelayMs(2, 0)).toBe(1500);
-    expect(
-      scoreSnapshotFromResponse("party", {
-        participant: {
-          id: "p",
-          balance: 9,
-          revision: 2,
-          teamName: "Sage",
-          teamColourKey: "sage",
-        },
-      }),
-    ).toMatchObject({ teamName: "Sage", teamColourKey: "sage" });
-  });
-
-  it("rehearses every test mode outcome without a live mutation", () => {
-    const outcomes = TEST_SCENARIOS.map((scenario) =>
-      simulateScoreClaim({
-        scenario,
-        status: "live",
-        rule: { mode: "fixed", fixedPoints: 5, repeat: "once", requiresCheckIn: false },
-        previewPoints: 5,
-      }),
-    );
-    expect(outcomes.map((outcome) => outcome.state)).toEqual([
-      "accepted",
-      "rejected",
-      "rejected",
-      "rejected",
-      "held",
-      "held",
-    ]);
-    expect(outcomes.every((outcome) => outcome.ledgerWrites === 0)).toBe(true);
-    expect(outcomes.every((outcome) => outcome.poolChange === 0)).toBe(true);
-    expect(outcomes.every((outcome) => outcome.rankChange === 0)).toBe(true);
   });
 });

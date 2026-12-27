@@ -116,10 +116,11 @@ export async function inviteNamedAdmin(input: {
       error: "This identity cannot receive new admin permissions. Existing access is unchanged.",
     };
   }
-  const expiresAt = input.expiresAt
-    ? new Date(input.expiresAt)
-    : new Date(Date.now() + 72 * 60 * 60_000);
-  if (!Number.isFinite(expiresAt.getTime()) || expiresAt <= new Date())
+  // The link always runs out. The access it gives only ends if somebody chose a date.
+  const accessEndsAt = input.expiresAt ? new Date(input.expiresAt) : null;
+  const linkEndsAt = new Date(Date.now() + 72 * 60 * 60_000);
+  const expiresAt = accessEndsAt && accessEndsAt < linkEndsAt ? accessEndsAt : linkEndsAt;
+  if (accessEndsAt && !(accessEndsAt > new Date()))
     return { ok: false, status: 400, error: "Invitation expiry must be in the future" };
 
   const created = await transaction(async (client) => {
@@ -169,7 +170,7 @@ export async function inviteNamedAdmin(input: {
         person.personId,
         input.rolePreset,
         JSON.stringify(input.overrides ?? {}),
-        expiresAt,
+        accessEndsAt,
         input.actorType,
         input.actorId,
         link.id,

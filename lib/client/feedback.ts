@@ -6,7 +6,9 @@
  */
 
 /** Trigger haptic feedback on supported devices */
-export function hapticFeedback(type: "light" | "medium" | "success" | "reveal" | "celebration") {
+export function hapticFeedback(
+  type: "light" | "medium" | "success" | "reveal" | "celebration" | "refused",
+) {
   if (typeof window === "undefined" || !navigator.vibrate) return;
 
   switch (type) {
@@ -27,6 +29,9 @@ export function hapticFeedback(type: "light" | "medium" | "success" | "reveal" |
     case "celebration":
       // Celebratory pattern for voting
       navigator.vibrate([30, 80, 30, 80, 50]);
+      break;
+    case "refused":
+      navigator.vibrate(300);
       break;
   }
 }
@@ -52,6 +57,13 @@ function getAudioContext(): AudioContext | null {
   }
 
   return audioContext;
+}
+
+/** iPhones only let a page make sound after a tap, so anything that plays without one asks here first. */
+export function primeFeedback(): void {
+  void getAudioContext()
+    ?.resume()
+    .catch(() => undefined);
 }
 
 /**
@@ -106,7 +118,7 @@ function playToneInternal(ctx: AudioContext, frequency: number, duration: number
 }
 
 /** Combined audio and haptic feedback */
-export function playFeedback(type: "check-in" | "check-out" | "vote" | "reveal") {
+export function playFeedback(type: "check-in" | "check-out" | "vote" | "reveal" | "refused") {
   // Haptic feedback (works on Android, limited on iOS)
   switch (type) {
     case "check-in":
@@ -116,6 +128,12 @@ export function playFeedback(type: "check-in" | "check-out" | "vote" | "reveal")
     case "check-out":
       hapticFeedback("light");
       playTone(400, 0.08, 0.06); // Lower tone
+      break;
+    case "refused":
+      // Two low notes, so it can't be mistaken for a check-in without looking.
+      hapticFeedback("refused");
+      playTone(220, 0.16, 0.14);
+      setTimeout(() => playTone(165, 0.24, 0.14), 170);
       break;
     case "vote":
       hapticFeedback("celebration");

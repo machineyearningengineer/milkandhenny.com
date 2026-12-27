@@ -184,7 +184,7 @@ export function CentreRoom({
           if (!quiet) setMessage(result.error);
           if (result.ok && result.errorCode === "players_not_ready" && result.snapshot) {
             const removable = result.snapshot.players.filter(
-              ({ id, ready }) => !ready && id !== credentials.playerId,
+              ({ id, ready, withdrawn }) => !ready && !withdrawn && id !== credentials.playerId,
             );
             if (result.snapshot.ready && removable.length > 0) {
               const ids = removable.map(({ id }) => id);
@@ -229,10 +229,21 @@ export function CentreRoom({
     void send({ type: "race.retire", courseHash, route }, true);
   }, [courseHash, me?.elapsedMs, me?.retired, route, send, snapshotPhase]);
 
-  const everyoneReady = snapshot?.players.every(({ ready }) => ready) ?? true;
+  const everyoneReady =
+    snapshot?.players.every(({ ready, withdrawn }) => ready || withdrawn) ?? true;
+  const canControl = snapshot?.canControl ?? false;
   useEffect(() => {
-    if (snapshotPhase !== "lobby" || everyoneReady) setNudgedIds(null);
-  }, [everyoneReady, snapshotPhase]);
+    if (snapshotPhase !== "lobby" || everyoneReady || !canControl) setNudgedIds(null);
+  }, [canControl, everyoneReady, snapshotPhase]);
+
+  const playersToRemove =
+    snapshot?.players.filter(
+      ({ id, ready, withdrawn }) => !ready && !withdrawn && removePlayerIds?.includes(id),
+    ) ?? [];
+  const canRemove = snapshotPhase === "lobby" && canControl && playersToRemove.length > 0;
+  useEffect(() => {
+    if (!canRemove) setRemovePlayerIds(null);
+  }, [canRemove]);
 
   const startRequestId = snapshot?.startRequestId ?? null;
   useEffect(() => {
@@ -365,6 +376,25 @@ export function CentreRoom({
 
   if (!snapshot) return <RoomLoadingState gamePath="/things/centre" />;
 
+  const startDialog =
+    canRemove && removePlayerIds ? (
+      <GameActionDialog
+        tone="dark"
+        eyebrow="players not ready"
+        title="Start without them?"
+        description={`${playersToRemove.map(({ name }) => name).join(" and ")} will leave this race.`}
+        cancelLabel="keep waiting"
+        confirmLabel="remove & start"
+        pending={pending}
+        pendingLabel="starting…"
+        onCancel={() => setRemovePlayerIds(null)}
+        onConfirm={() => {
+          setPending(true);
+          void send({ type: "game.start", removePlayerIds }).finally(() => setPending(false));
+        }}
+      />
+    ) : null;
+
   if (snapshot.phase === "lobby") {
     const token = sessionStorage.getItem(centreBrowserKeys.invite(roomId));
     const invite = snapshot.managed
@@ -408,6 +438,7 @@ export function CentreRoom({
           onLeave={leaveRoom}
         />
         {dialog}
+        {startDialog}
       </>
     );
   }
@@ -423,9 +454,7 @@ export function CentreRoom({
         <main id="main" className="centre-finished">
           <p className="centre-eyebrow">race complete</p>
           <h1 className="centre-title">
-            {snapshot.players.toSorted((left, right) => (left.place ?? 99) - (right.place ?? 99))[0]
-              ?.name ?? "No one"}{" "}
-            found the centre.
+            {snapshot.players.find(({ place }) => place === 1)?.name ?? "No one"} found the centre.
           </h1>
           {replayPlayers ? (
             <CentreReplay maze={maze} players={replayPlayers} />
@@ -470,6 +499,10 @@ export function CentreRoom({
 
   const localStartsAt = course?.startsAt ? course.startsAt - live.clockOffset : null;
   const ownDone = me.elapsedMs !== null || me.retired;
+  const sittingOut = me.retired && !me.armed;
+  const notArmed = snapshot.players.filter(({ armed, withdrawn }) => !armed && !withdrawn);
+  const canSkip =
+    snapshot.phase === "arming" && snapshot.canControl && me.armed && notArmed.length > 0;
   const rivalPoints = snapshot.delayedRivals
     ? Object.entries(live.presence).flatMap(([playerId, point]) => {
         const player = snapshot.players.find(({ id }) => id === playerId);
@@ -491,25 +524,33 @@ export function CentreRoom({
           <div className="centre-race-copy">
             <p className="centre-eyebrow">
               {ownDone
-                ? "your race is done"
+                ? sittingOut
+                  ? "the race started without you"
+                  : "your race is done"
                 : `${snapshot.players.filter(({ armed, withdrawn }) => armed && !withdrawn).length} of ${snapshot.players.filter(({ withdrawn }) => !withdrawn).length} on the line`}
             </p>
             <h1 className="centre-race-title">
               {snapshot.phase === "arming"
                 ? "Tap your entrance."
-                : snapshot.phase === "countdown"
-                  ? "Get set."
-                  : ownDone
-                    ? me.retired
-                      ? "Gave up."
-                      : "Finished."
-                    : `${(elapsed / 1_000).toFixed(1)}s`}
+                : sittingOut
+                  ? "Sitting out."
+                  : snapshot.phase === "countdown"
+                    ? "Get set."
+                    : ownDone
+                      ? me.retired
+                        ? "Gave up."
+                        : "Finished."
+                      : `${(elapsed / 1_000).toFixed(1)}s`}
             </h1>
             {ownDone ? (
               <div className="centre-own-finish" role="status">
                 <strong>{me.retired ? "DNF" : `${(me.elapsedMs! / 1_000).toFixed(2)}s`}</strong>
                 <span>
-                  {me.retired ? "you gave up · watch the others" : "your time · watch the others"}
+                  {sittingOut
+                    ? "you can join the next race"
+                    : me.retired
+                      ? "you gave up · watch the others"
+                      : "your time · watch the others"}
                 </span>
               </div>
             ) : null}
@@ -517,6 +558,20 @@ export function CentreRoom({
               <p className="centre-round-timer" role="timer">
                 round ends in {(finishRemaining / 1_000).toFixed(1)}s
               </p>
+            ) : null}
+            {canSkip ? (
+              <button
+                type="button"
+                disabled={pending}
+                className="centre-button centre-button--go"
+                onClick={() => {
+                  setPending(true);
+                  void send({ type: "arming.skip" }).finally(() => setPending(false));
+                }}
+              >
+                start without{" "}
+                {notArmed.length === 1 ? notArmed[0].name : `${notArmed.length} players`}
+              </button>
             ) : null}
           </div>
           <ul className="centre-live-players" aria-label="Race progress">
@@ -528,7 +583,9 @@ export function CentreRoom({
                   {player.elapsedMs !== null
                     ? `${player.id === credentials.playerId ? "done · " : ""}${(player.elapsedMs / 1_000).toFixed(2)}s`
                     : player.retired
-                      ? "gave up"
+                      ? player.armed
+                        ? "gave up"
+                        : "sitting out"
                       : player.withdrawn
                         ? "left the race"
                         : player.armed
@@ -543,7 +600,7 @@ export function CentreRoom({
           <MazeBoard
             maze={maze}
             entranceIndex={me.entranceIndex}
-            phase={ownDone ? "finished" : snapshot.phase}
+            phase={ownDone && snapshot.phase !== "countdown" ? "finished" : snapshot.phase}
             startsAt={localStartsAt}
             route={route}
             playerColour={me.colour}
@@ -629,6 +686,16 @@ export function CentreRoom({
             <button type="button" aria-pressed={sound.effects} onClick={() => sound.cycle()}>
               {sound.effects ? "sound on" : "sound off"}
             </button>
+            {snapshot.canControl &&
+            (snapshot.phase === "racing" || snapshot.phase === "finishing") ? (
+              <CentreEndRaceButton
+                key={course!.hash}
+                onEnd={async () => {
+                  const result = await send({ type: "race.end", courseHash: course!.hash }, true);
+                  return Boolean(result?.ok && result.accepted);
+                }}
+              />
+            ) : null}
           </div>
           <p role="status" className="centre-message">
             {live.message}
@@ -636,26 +703,7 @@ export function CentreRoom({
           <CentreReportButton phase={snapshot.phase} roomId={roomId} />
         </main>
       </GameFrame>
-      {removePlayerIds ? (
-        <GameActionDialog
-          tone="dark"
-          eyebrow="players not ready"
-          title="Start without them?"
-          description={`${snapshot.players
-            .filter(({ id }) => removePlayerIds.includes(id))
-            .map(({ name }) => name)
-            .join(" and ")} will leave this race.`}
-          cancelLabel="keep waiting"
-          confirmLabel="remove & start"
-          pending={pending}
-          pendingLabel="starting…"
-          onCancel={() => setRemovePlayerIds(null)}
-          onConfirm={() => {
-            setPending(true);
-            void send({ type: "game.start", removePlayerIds }).finally(() => setPending(false));
-          }}
-        />
-      ) : null}
+      {startDialog}
     </>
   );
 }
@@ -717,10 +765,10 @@ function CentreLobby({
               <button type="button" className="centre-button centre-button--go" onClick={onStart}>
                 {nudged
                   ? `start without ${snapshot.players
-                      .filter(({ ready, id }) => !ready && id !== playerId)
+                      .filter(({ id, ready, withdrawn }) => !ready && !withdrawn && id !== playerId)
                       .map(({ name }) => name)
                       .join(" and ")}`
-                  : `start · ${snapshot.players.length} racing`}
+                  : `start · ${snapshot.players.filter(({ withdrawn }) => !withdrawn).length} racing`}
               </button>
             ) : (
               <p className="centre-note">waiting for the host</p>
@@ -780,6 +828,52 @@ function CentreLobby({
         </p>
       </main>
     </GameFrame>
+  );
+}
+
+function CentreEndRaceButton({ onEnd }: { onEnd: () => Promise<boolean> }) {
+  const [open, setOpen] = useState(false);
+  const [pending, setPending] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  return (
+    <>
+      <button
+        type="button"
+        onClick={() => {
+          setError(null);
+          setOpen(true);
+        }}
+        aria-haspopup="dialog"
+      >
+        end race
+      </button>
+      {open ? (
+        <GameActionDialog
+          tone="dark"
+          eyebrow="end race"
+          title="End the race for everyone?"
+          description="Anyone who has not reached the centre will not get a time. Finished times stay."
+          error={error}
+          cancelLabel="keep racing"
+          confirmLabel="end race"
+          pending={pending}
+          pendingLabel="ending…"
+          onCancel={() => {
+            setError(null);
+            setOpen(false);
+          }}
+          onConfirm={() => {
+            setError(null);
+            setPending(true);
+            void onEnd().then((ended) => {
+              setPending(false);
+              if (ended) setOpen(false);
+              else setError("Couldn’t end the race. Try again.");
+            });
+          }}
+        />
+      ) : null}
+    </>
   );
 }
 

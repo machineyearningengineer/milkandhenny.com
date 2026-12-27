@@ -10,7 +10,7 @@ export const getAdminWaitlistFn = createServerFn({ method: "GET" })
   .handler(async ({ data }) => {
     const request = getRequest();
     const access = await getAdminWorkspaceAccess(request);
-    if (!access.ok || !access.permissions.viewOperations)
+    if (!access.ok || !access.permissions.manageEvents)
       throw new Error("Event operations access required");
     return runEventsEffect(
       Effect.gen(function* () {

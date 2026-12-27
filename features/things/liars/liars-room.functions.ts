@@ -7,7 +7,13 @@ import {
   multiplayerSequence,
   multiplayerText,
 } from "../shared/multiplayer-validation";
-import { LIARS_GRAVEYARD_NOTE_LENGTH, LIARS_LAST_WORDS_LENGTH, LIARS_ROLES } from "./liars-rules";
+import {
+  LIARS_GRAVEYARD_NOTE_LENGTH,
+  LIARS_LAST_WORDS_LENGTH,
+  LIARS_ROLES,
+  liarsDefaultLineup,
+  liarsLineupTotal,
+} from "./liars-rules";
 import {
   applyLiarsHostAction,
   applyLiarsPlayerAction,
@@ -225,16 +231,32 @@ function playerAction(value: unknown): LiarsPlayerAction {
   throw new Error("Invalid action");
 }
 
+/**
+ * Setup sends the lineup for the number of people the host expects, and only its imposter count can
+ * outlive the first join. The usual count for that size is left out, so it still grows with the room.
+ */
+function chosenImposterCount(gameMode: LiarsMode, value: unknown) {
+  if (gameMode !== "imposter" || value === undefined) return undefined;
+  const chosen = lineup(value);
+  const usual = liarsDefaultLineup(gameMode, liarsLineupTotal(chosen));
+  return chosen.roles.imposter === usual.roles.imposter ? undefined : chosen.roles.imposter;
+}
+
+/** Exported for the same reason as the player action parser: a dropped field never reaches a room. */
+export function parseLiarsCreateInput(value: unknown) {
+  const data = record(value);
+  const gameMode = mode(data.mode);
+  return {
+    mode: gameMode,
+    roomMode: roomMode(data.roomMode ?? "same-room"),
+    toggles: data.toggles === undefined ? undefined : toggles(data.toggles),
+    timings: data.timings === undefined ? undefined : timings(data.timings),
+    imposterCount: chosenImposterCount(gameMode, data.lineup),
+  };
+}
+
 export const createLiarsRoomFn = createServerFn({ method: "POST" })
-  .validator((value: unknown) => {
-    const data = record(value);
-    return {
-      mode: mode(data.mode),
-      roomMode: roomMode(data.roomMode ?? "same-room"),
-      toggles: data.toggles === undefined ? undefined : toggles(data.toggles),
-      timings: data.timings === undefined ? undefined : timings(data.timings),
-    };
-  })
+  .validator(parseLiarsCreateInput)
   .handler(({ data }) => createLiarsRoom(data));
 
 export const joinLiarsRoomFn = createServerFn({ method: "POST" })

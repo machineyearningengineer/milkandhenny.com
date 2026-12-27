@@ -84,6 +84,8 @@ function applyPlayerAction(input: Parameters<typeof engine.applyPlayerAction>[0]
   return multiplayerCommand(
     { game: "spelling-party", operation: "apply_player_action", wakeRoomId: input.roomId },
     (_signal, context) => engine.applyPlayerAction(input, context),
+    // Nobody else sees a draft, so it must not make every phone read the room again.
+    () => input.action.type !== "draft.update",
   );
 }
 

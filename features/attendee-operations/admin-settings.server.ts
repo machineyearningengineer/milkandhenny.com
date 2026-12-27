@@ -22,6 +22,7 @@ export async function getAdminOperationsSettings() {
       slug: event.slug,
       title: event.title,
       status: event.status,
+      startsAt: event.startsAt,
       policy: policies[index]!,
       effective: Object.fromEntries(
         ATTENDEE_CAPABILITIES.map((capability) => [

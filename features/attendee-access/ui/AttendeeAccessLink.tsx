@@ -1,12 +1,28 @@
 import { Link, useNavigate, useRouterState } from "@tanstack/react-router";
 import { useEffect, useRef, useState } from "react";
 
+/** Playing something, working the door, or holding up a ticket: nobody there is looking for their account. */
+const HIDDEN = /^\/(admin|ticket|present|scan)(\/|$)|^\/things\//;
+const ACCOUNT = /^\/(my|access)(\/|$)/;
+
+/** A page they opened the account from as a whole document, such as their invitation, which the router never saw. */
+function cameFrom(): string | null {
+  const from = URL.canParse(document.referrer) ? new URL(document.referrer) : null;
+  return from?.origin === window.location.origin && !ACCOUNT.test(from.pathname) ? from.href : null;
+}
+
+/** The second cord. One pull opens their account and it stays down. The next puts them back where they were. */
 export function AttendeeAccessLink() {
   const pathname = useRouterState({ select: (state) => state.location.pathname });
+  const href = useRouterState({ select: (state) => state.location.href });
+  const open = ACCOUNT.test(pathname);
+  const before = useRef<string | null>(null);
+  useEffect(() => {
+    if (!open) before.current = href;
+  }, [open, href]);
   const navigate = useNavigate();
   const [pulled, setPulled] = useState(false);
   const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
-  const returnPath = useRef("/");
   useEffect(() => {
     setPulled(false);
     return () => {
@@ -14,32 +30,34 @@ export function AttendeeAccessLink() {
       timer.current = null;
     };
   }, [pathname]);
-  const hiddenSurface = pathname.startsWith("/admin") || pathname.startsWith("/things/");
-  if (hiddenSurface) return null;
+  if (HIDDEN.test(pathname)) return null;
   const photo = pathname.split("/").filter(Boolean).length === 3 && pathname.startsWith("/pics/");
-  const accountOpen = pathname === "/my" || pathname.startsWith("/access");
-  const destination = accountOpen ? returnPath.current : "/my";
-  const cord = accountOpen ? 20 : (pathname === "/" ? 40 : 44) + 20;
+  const cord = (pathname === "/" ? 40 : 44) + (open ? 40 : 20);
   return (
     <Link
-      to={destination}
-      aria-label={accountOpen ? "back to site" : "account"}
-      title={accountOpen ? "Back to site" : "Account"}
+      to={open ? "/" : "/my"}
+      aria-label={open ? "back to where you were" : "account"}
+      title={open ? "Back to where you were" : "Account"}
+      data-open={open || undefined}
+      data-pulled={pulled || undefined}
       className={`lamp-toggle account-pull ${photo ? "account-pull--photo" : ""}`}
       onClick={(event) => {
         if (event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey)
           return;
         event.preventDefault();
         if (timer.current) return;
-        if (!accountOpen) returnPath.current = pathname;
         const reduced = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
         setPulled(true);
         timer.current = setTimeout(
           () => {
             timer.current = null;
             setPulled(false);
+            const document = open && !before.current ? cameFrom() : null;
+            if (document) return window.location.assign(document);
             void navigate({
-              to: destination,
+              to: open ? "/" : "/my",
+              // With everything after the path, so a filter or an open photo is still there.
+              href: open ? (before.current ?? undefined) : undefined,
               viewTransition: reduced ? false : { types: ["account-pull"] },
             });
           },
@@ -59,11 +77,8 @@ export function AttendeeAccessLink() {
           strokeLinecap="round"
           strokeLinejoin="round"
         >
-          <path
-            d="M9.5 3h5l.5 3 2.1 1.2 2.8-1.1 2.5 4.3-2.3 1.9v2.4l2.3 1.9-2.5 4.3-2.8-1.1-2.1 1.2-.5 3h-5l-.5-3-2.1-1.2-2.8 1.1-2.5-4.3 2.3-1.9v-2.4l-2.3-1.9 2.5-4.3 2.8 1.1L9 6z"
-            transform="translate(0 -1.5) scale(1 .92)"
-          />
-          <circle cx="12" cy="12" r="3" />
+          <circle cx="12" cy="8" r="4" />
+          <path d="M4.5 20.5a7.5 7.5 0 0 1 15 0" />
         </svg>
       </span>
     </Link>

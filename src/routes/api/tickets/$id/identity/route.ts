@@ -6,7 +6,7 @@ import {
 } from "@/features/attendee-access/access.server";
 import {
   getAttendeeSession,
-  openedTicketForReference,
+  ticketAccessForReference,
 } from "@/features/attendee-access/session.server";
 import { getTicketByCurrentReference } from "@/features/tickets/store.server";
 import { apiErrorFromRequest } from "@/lib/platform/api-error";
@@ -16,14 +16,13 @@ async function handlePOST(request: Request, ticketId: string): Promise<Response>
     const session = await getAttendeeSession();
     if (!session?.personId || !session.verifiedEmailHash)
       return Response.json({ error: "Verify your email first" }, { status: 401 });
-    const ticket = await getTicketByCurrentReference(ticketId);
-    const access = await openedTicketForReference(ticketId);
+    const access = await ticketAccessForReference(ticketId);
     if (!access)
-      return Response.json({ error: "Open this ticket on this device first" }, { status: 403 });
+      return Response.json({ error: "Open this ticket from its latest link" }, { status: 403 });
     const result = await claimTicketForPerson({
       personId: session.personId,
       verifiedEmailHash: session.verifiedEmailHash,
-      ticketId: ticket?.id ?? ticketId,
+      ticketId: access.ticketId,
       permittedParticipantId: access.participantId,
     });
     return result.ok

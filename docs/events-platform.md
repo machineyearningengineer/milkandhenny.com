@@ -117,9 +117,39 @@ for current verification.
 
 ## Door and event-night verification
 
+Anyone can be put on the door by pointing their phone at the QR on the event's door page. That QR is a
+scanner link: it needs no app or account, works on any number of phones, shows names but never emails
+or payments, stops when the event ends, and can be turned off at once. "Door team" is the shared one;
+adding a name makes another, so one person can be stopped without stopping the rest. People who need
+to do more, or whose actions should carry their own name, are invited by email instead. That email's
+link lasts 72 hours; the access it gives has no end unless one was chosen.
+
+Guest album photos are sent and saved one at a time, so a dropped connection loses only the photo in
+hand and sending it again is safe. Guests never receive the shared album's private delete link.
+It holds 3,000 files, and Today says so once when it's 80% full.
+
 The scanner is QR-first with manual search or entry as a recovery path. Offline admission may use a
 signed, privacy-bounded manifest and queue, but the server redemption transaction remains the only
 authoritative way to detect a duplicate across devices.
+
+One scan lets in one person. The guest's name comes from the list already on the phone, so it shows before
+the server answers; if the server takes over 3.5 seconds, the phone decides from that list and sends the
+check-in later. Under the name is everyone who came with them, joined through the invitation's +1s, with
+**let in too** for a +1 whose own phone is dead. Tickets bought in one order still ask who has arrived.
+Several +1s also get **let them all in**. A +1's own ticket shows them, with
+whoever invited them first underneath. The card stays on the first guest while their +1s come in. Tapping a
+name in the search does exactly what scanning them does. **undo**, in the corner of the card, takes a check-in back for ten minutes.
+A check-in with nobody left outside clears after 8 seconds. One with a +1 still to come, a repeat or a
+refusal stays until the next scan. The guest list sits under the search
+and is filtered by it. **+** in the search box adds a new name, or asks for it on a helper's link.
+
+The first time a phone opens a scanner it practises: the same screens with made-up guests, one thing at a
+time, and never talking to the server. **?** opens it again and **exit** leaves at any point. A change to what
+the scanner shows belongs in `ScannerPractice.tsx` too.
+
+A code counts once however long it is held up, and counts again after 1.5 seconds out of the picture. The
+camera looks ten times a second, keeps the screen awake while it runs, rests after a minute without a
+code or when the page is hidden, and comes back with one tap. A check-in and a refusal sound different.
 
 Software tests cannot prove camera focus, battery life, venue Wi-Fi behavior, printer output, or a
 human escalation runbook. Re-run the software and physical checks in

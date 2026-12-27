@@ -13,6 +13,7 @@ import {
 } from "@/features/transfers/store.server";
 import { isValidEventSlug, type EventAlbumView } from "./types";
 import { getEvent } from "./store.server";
+import { emitDomainEvent } from "@/features/attendee-operations/notifications.server";
 import { isCapabilityEffective } from "@/features/attendee-operations/capabilities.server";
 
 type EventDropResult<T> = { ok: true; value: T } | { ok: false; status: number; error: string };
@@ -326,6 +327,32 @@ export type ResolvedDrop = {
   expiresAt: string;
   fileCount: number;
 };
+
+/** Room for everyone at a party to put in a good few each. */
+export const GUEST_ALBUM_FILES = 3_000;
+
+/** Tells the host once, while there's still time to make room. Never costs a guest their photo. */
+export async function warnAlbumFilling(
+  drop: Pick<ResolvedDrop, "eventSlug" | "eventTitle" | "transferId">,
+  files: number,
+): Promise<void> {
+  if (files < GUEST_ALBUM_FILES * 0.8) return;
+  await emitDomainEvent({
+    kind: "event.album_filling",
+    deduplicationKey: `event-album:${drop.transferId}:filling`,
+    actorType: "system",
+    eventSlug: drop.eventSlug,
+    entityRefs: { transferId: drop.transferId },
+    severity: "warning",
+    admin: {
+      title: "The guest album is nearly full",
+      body: `${drop.eventTitle} has ${files.toLocaleString("en-GB")} of ${GUEST_ALBUM_FILES.toLocaleString("en-GB")}. Download it, then delete what you don't need.`,
+      deepLink: `/admin?view=events&event=${encodeURIComponent(drop.eventSlug)}&tab=photos`,
+    },
+  }).catch((error: unknown) =>
+    log.error("event-drop.filling", "Host not warned", { slug: drop.eventSlug }, error),
+  );
+}
 
 /** A presented token resolves only while the drop is live. */
 export async function resolveDropToken(token: string): Promise<ResolvedDrop | null> {

@@ -34,6 +34,7 @@ import {
   orderSourceFilesForRecovery,
   saveLastTransferResult,
   saveTransferUploadRecovery,
+  updateTransferUploadRecoveryFiles,
   type SavedTransferResult,
   type TransferUploadRecovery,
 } from "./recovery";
@@ -273,6 +274,7 @@ export function UploadDashboard({
   /* Refs */
   const fileInputRef = useRef<HTMLInputElement>(null);
   const uploadControllerRef = useRef<AbortController | null>(null);
+  const activeTransferIdRef = useRef<string | null>(null);
   const recoveryCheckControllerRef = useRef<AbortController | null>(null);
   const deferredFiles = useDeferredValue(files);
   const fileSelectionDisabled =
@@ -458,6 +460,11 @@ export function UploadDashboard({
         setRecoveryUploadedNames(uploadedNames);
         const storageState = getRecoveryStorageState(uploadedNames.length, resumeData.urls.length);
         if (storageState === "empty") {
+          // Started or continued on this page: the files are still selected, so keep it resumable.
+          if (activeTransferIdRef.current === recovery.transferId) {
+            setRecoveryCheckStatus("available");
+            return;
+          }
           await releaseEmptyRecovery();
           return;
         }
@@ -969,6 +976,8 @@ export function UploadDashboard({
       setRecoveryUploadedNames([]);
     }
 
+    activeTransferIdRef.current = transferId;
+
     // 2. Upload files directly to R2 (bounded parallelism for faster uploads)
     const preparedByName = new Map(preparedFiles.map((file) => [file.uploadName, file]));
     const finalizeByName = new Map(finalizeFiles.map((file) => [file.name, file]));
@@ -992,7 +1001,9 @@ export function UploadDashboard({
           contentType: entry.contentType,
           onComplete: (completion: MultipartUploadCompletion | undefined) => {
             const file = finalizeByName.get(entry.name);
-            if (file && completion) file.multipart = completion;
+            if (!file || !completion) return;
+            file.multipart = completion;
+            updateTransferUploadRecoveryFiles(transferId, finalizeFiles);
           },
         },
         ...(prepared.originalFile && entry.archivedOriginalUrl

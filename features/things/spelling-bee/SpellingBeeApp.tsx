@@ -664,6 +664,11 @@ function SpellingBeeExperience({ remoteSession }: { remoteSession?: RemotePlayer
     cancelLocalSpeech();
   }, [paused]);
 
+  // The microphone is only on while the word is being spelled, not while paused or being judged.
+  useEffect(() => {
+    if (wordState.status !== "active") stopAssistant();
+  }, [stopAssistant, wordState.status]);
+
   useEffect(() => {
     if (
       phase !== "playing" ||

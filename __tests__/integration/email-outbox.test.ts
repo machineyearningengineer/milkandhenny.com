@@ -16,12 +16,15 @@ import { communicationLinkKey } from "@/features/communications/email.server";
 import {
   cleanupEmailOperations,
   correctTicketRecipientAndResend,
+  keepEmailSuppression,
   listEmailLedger,
   removeEmailSuppression,
   revealEmailLedgerRecipient,
 } from "@/features/email-operations/email-operations.server";
-import { recordEmailDeliveryFeedback } from "@/features/email-operations/delivery-feedback.server";
-import { updateAdminNotification } from "@/features/attendee-operations/notifications.server";
+import {
+  reconcileEmailDeliveryAttention,
+  recordEmailDeliveryFeedback,
+} from "@/features/email-operations/delivery-feedback.server";
 import { query, transaction } from "@/lib/platform/postgres.server";
 import { __migrationsForTesting } from "@/lib/platform/migrations.server";
 import { applySchema, closeDatabase, describeWithDatabase, truncateAll } from "../helpers/postgres";
@@ -234,15 +237,6 @@ describeWithDatabase("email outbox (postgres)", () => {
       "/admin?view=communications&communicationTab=delivery&emailQuery=",
     );
     await expect(
-      updateAdminNotification({
-        id: notices[0]?.id ?? "",
-        status: "resolved",
-        actorId: "root-owner",
-        actorType: "root-owner",
-        reason: "done",
-      }),
-    ).rejects.toThrow("Resolve the delivery block before closing this notification");
-    await expect(
       enqueueEmail(message, {
         idempotencyKey: "tickets:issued:order-2",
         kind: "ticket-issued",
@@ -289,6 +283,80 @@ describeWithDatabase("email outbox (postgres)", () => {
     expect([first.deduplicated, repeated.deduplicated].filter(Boolean)).toHaveLength(1);
     const rows = await query<{ count: string }>(`select count(*)::text as count from email_outbox`);
     expect(rows[0]?.count).toBe("1");
+  });
+
+  it("settles a bounce once the corrected address gets the email, and keeps the old one blocked", async () => {
+    const [first, second, right, fake, moaner] = ["one", "two", "right", "fake", "moaner"].map(
+      (name) => `${name}@example.com`,
+    );
+    let minute = 0;
+    const sent = async (to: string, replaces?: string) => {
+      minute += 1;
+      await query(
+        `insert into email_outbox
+           (id,idempotency_key,channel,recipient_hash,status,kind,source,context,
+            recipient_hint,subject_hint,provider_message_id,accepted_at,created_at)
+         values ($1,$2,'tickets',$3,'accepted','invitation','system',$4::jsonb,'x','Hi',$2,now(),
+                 now() - interval '1 hour' + $5 * interval '1 minute')`,
+        [
+          randomUUID(),
+          `to-${to}`,
+          hashEmailRecipient(to),
+          JSON.stringify(replaces ? { replacesRecipient: hashEmailRecipient(replaces) } : {}),
+          minute,
+        ],
+      );
+    };
+    const report = (to: string, type: "bounced" | "complained" | "delivered") =>
+      recordEmailDeliveryFeedback({
+        eventId: `${type}-${to}`,
+        type,
+        occurredAt: new Date(),
+        providerMessageId: `to-${to}`,
+        recipients: [to],
+        suppressRecipient: type !== "delivered",
+      });
+    const open = async () =>
+      (
+        await query<{ hash: string }>(
+          `select domain.entity_refs->>'recipientHash' as hash from admin_notifications notification
+             join attendee_domain_events domain on domain.id = notification.source_event_id
+            where notification.status = 'new'`,
+        )
+      )
+        .map(({ hash }) => hash)
+        .sort();
+    const hashes = (...list: string[]) => list.map((to) => hashEmailRecipient(to)).sort();
+
+    await sent(first);
+    await sent(second, first);
+    await sent(right, second);
+    await sent(fake);
+    await sent(moaner);
+    await report(first, "bounced");
+    await report(fake, "bounced");
+    await report(moaner, "complained");
+    expect(await open()).toEqual(hashes(first, fake, moaner));
+
+    // Mistyped twice, and the second bounce turns up late.
+    await report(right, "delivered");
+    await report(second, "bounced");
+    expect(await open()).toEqual(hashes(fake, moaner));
+
+    await keepEmailSuppression(hashEmailRecipient(fake));
+    expect(await open()).toEqual(hashes(moaner));
+    await reconcileEmailDeliveryAttention();
+    expect(await open()).toEqual(hashes(moaner));
+
+    const { overview } = await listEmailLedger({ page: 1, limit: 10, sort: "newest" });
+    expect(
+      Object.fromEntries(overview.suppressions.map((s) => [s.recipientHash, s.reviewed])),
+    ).toEqual({
+      [hashEmailRecipient(first)]: true,
+      [hashEmailRecipient(second)]: true,
+      [hashEmailRecipient(fake)]: true,
+      [hashEmailRecipient(moaner)]: false,
+    });
   });
 
   it("self-heals a bounce only after newer confirmed delivery and never auto-clears complaints", async () => {

@@ -4,9 +4,11 @@ import { FILE_KINDS } from "@/features/media/file-kinds";
 import type { AssetGroup, TransferData, TransferFile, TransferSummary } from "./types";
 import {
   getPostgresTransfer,
+  getPostgresTransferMediaFile,
   listPostgresTransferSummaries,
   validatePostgresTransferDeleteToken,
 } from "./catalogue-postgres.server";
+import type { TransferMediaSource } from "./media-access";
 import { postgresTransferCatalogueSelected } from "./store-selection.server";
 
 /* ─── Constants ─── */
@@ -415,6 +417,16 @@ async function getTransfer(id: string): Promise<TransferData | null> {
   return allowInMemoryTransferStore() ? (memoryTransfers.get(key) ?? null) : null;
 }
 
+/** A live transfer for signing one file. Postgres reads only that file's row. */
+async function getTransferForMedia(
+  id: string,
+  fileId: string,
+): Promise<TransferMediaSource | null> {
+  return postgresTransferCatalogueSelected()
+    ? getPostgresTransferMediaFile(id, fileId)
+    : getTransfer(id);
+}
+
 /** List all active (non-expired) transfers */
 /**
  * Every live transfer, in one pipelined round trip.
@@ -574,6 +586,7 @@ export {
   updateTransferGrouping,
   createTransfer,
   getTransfer,
+  getTransferForMedia,
   listTransfers,
   listTransfersForOwner,
   listTransferData,

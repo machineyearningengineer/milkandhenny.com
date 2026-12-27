@@ -3,7 +3,15 @@
 import { useCallback, useMemo, useRef, useState } from "react";
 
 import { CameraFeed } from "./CameraFeed";
-import { ScannerHeader, ScannerMatches, ScannerResult, ScannerSearch } from "./ScannerChrome";
+import { ScannerPractice, usePractice } from "./ScannerPractice";
+import {
+  ScannerHeader,
+  ScannerMatches,
+  ScannerResult,
+  ScannerSearch,
+  ScannerSlot,
+  ScannerUndo,
+} from "./ScannerChrome";
 import { checkpointScanFn, checkpointUndoFn } from "../scanner.functions";
 import type { CheckpointDirectoryTicket } from "../scanner.functions";
 import { searchDoorTickets } from "../door-search";
@@ -46,7 +54,6 @@ export function CheckpointScanner({
   token,
   eventSlug,
   eventTitle,
-  label,
   checkpoint,
   initialSummary,
   initialTickets,
@@ -55,7 +62,6 @@ export function CheckpointScanner({
   token?: string;
   eventSlug: string;
   eventTitle: string;
-  label: string;
   checkpoint: CheckpointRecord;
   initialSummary: { unitsUsed: number; ticketsServed: number };
   initialTickets: CheckpointDirectoryTicket[];
@@ -65,7 +71,6 @@ export function CheckpointScanner({
   const [tickets, setTickets] = useState(initialTickets);
   const [busy, setBusy] = useState(false);
   const [manualId, setManualId] = useState("");
-  const [cameraOpen, setCameraOpen] = useState(false);
   /** How many the next "give" hands out — the scanner's +/- control. */
   const [giveCount, setGiveCount] = useState(1);
   const lastScanRef = useRef<{ value: string; at: number } | null>(null);
@@ -235,102 +240,88 @@ export function CheckpointScanner({
       : null;
   const remaining = activeTicket ? Math.max(0, activeTicket.allowance - activeTicket.used) : 0;
 
+  const practice = usePractice("checkpoint");
+  if (practice.open) return <ScannerPractice station="checkpoint" onClose={practice.close} />;
+
   return (
     <div className="min-h-dvh bg-background">
       <main id="main" className="mx-auto max-w-lg px-5 pb-16 pt-6 sm:px-6 sm:pt-10">
         <ScannerHeader
-          mode="checkpoint"
           title={checkpoint.name}
           eventTitle={eventTitle}
-          helperLabel={label}
-          status={
-            <>
-              <span className="block text-lg leading-none">{summary.unitsUsed}</span>
-              <span className="mt-1 block text-micro theme-muted">given out</span>
-            </>
-          }
+          status={`${summary.unitsUsed} given out`}
+          action={practice.button}
         />
 
-        <form
-          onSubmit={(event) => {
-            event.preventDefault();
-            if (matches.length === 1) {
-              void scan(matches[0].id, 1);
-              setManualId("");
-            } else if (manualId.trim().length === 16) {
-              void scan(manualId.trim(), 1);
-              setManualId("");
-            }
-          }}
-          className="mt-6"
-        >
-          <ScannerSearch
-            id="checkpoint-search"
-            value={manualId}
-            onChange={setManualId}
-            cameraOpen={cameraOpen}
-            onCameraToggle={() => setCameraOpen((current) => !current)}
-          />
-        </form>
+        <div className="mt-4">
+          <CameraFeed onCode={(raw) => void scan(raw, 1)} paused={busy} startResting />
+        </div>
 
-        {cameraOpen && (
-          <div id="checkpoint-search-camera" className="mt-4">
-            <CameraFeed onCode={(raw) => void scan(raw, 1)} paused={busy} />
-          </div>
-        )}
-
-        {verdict.kind !== "idle" &&
-          (() => {
-            if (verdict.kind === "rejected") {
+        <ScannerSlot>
+          {!manualId.trim() &&
+            verdict.kind !== "idle" &&
+            (() => {
+              if (verdict.kind === "rejected") {
+                return (
+                  <ScannerResult
+                    tone="danger"
+                    label="nothing given out"
+                    title={verdict.title}
+                    detail={verdict.detail}
+                  />
+                );
+              }
+              const left = remaining === 0 ? "None left" : `${remaining} left`;
+              const detail =
+                verdict.kind === "ok"
+                  ? left
+                  : verdict.kind === "spent"
+                    ? verdict.lastUsedAt
+                      ? `Last one at ${new Date(verdict.lastUsedAt).toLocaleTimeString("en-GB", { hour: "2-digit", minute: "2-digit" })}`
+                      : "None left"
+                    : `Their ticket doesn't come with this`;
               return (
                 <ScannerResult
-                  tone="danger"
-                  label="nothing given out"
-                  title={verdict.title}
-                  detail={verdict.detail}
-                />
+                  tone={verdict.kind === "ok" ? "positive" : "attention"}
+                  label={
+                    verdict.kind === "ok"
+                      ? verdict.consumed > 1
+                        ? `${verdict.consumed} given`
+                        : verdict.consumed === 0
+                          ? "undone"
+                          : "given"
+                      : verdict.kind === "spent"
+                        ? "none left"
+                        : "not included"
+                  }
+                  title={verdict.ticket.holderName}
+                  action={
+                    verdict.ticket.used > 0 ? (
+                      <ScannerUndo
+                        disabled={busy}
+                        onUndo={() => void undo(verdict.ticket.ticketId)}
+                      />
+                    ) : null
+                  }
+                  detail={detail}
+                >
+                  {(verdict.kind === "ok" || verdict.kind === "spent") &&
+                    verdict.group &&
+                    verdict.group.otherTickets > 0 && (
+                      <p className="mt-3 border-t border-current/20 pt-3 font-mono text-xs font-medium text-foreground">
+                        {verdict.group.othersLeft > 0
+                          ? `${verdict.group.othersLeft} left for the rest of their group`
+                          : "None left for the rest of their group"}
+                      </p>
+                    )}
+                </ScannerResult>
               );
-            }
-            const detail =
-              verdict.kind === "ok"
-                ? verdict.consumed > 0
-                  ? `${verdict.consumed} given · ${remaining} of ${verdict.ticket.allowance} left`
-                  : `${remaining} of ${verdict.ticket.allowance} left`
-                : verdict.kind === "spent"
-                  ? `All ${verdict.ticket.allowance} already used${
-                      verdict.lastUsedAt
-                        ? ` · last at ${new Date(verdict.lastUsedAt).toLocaleTimeString("en-GB", { hour: "2-digit", minute: "2-digit" })}`
-                        : ""
-                    }`
-                  : `${verdict.ticket.ticketTypeName} doesn't include this`;
-            return (
-              <ScannerResult
-                tone={verdict.kind === "ok" ? "positive" : "attention"}
-                label={
-                  verdict.kind === "ok"
-                    ? "allowance recorded"
-                    : verdict.kind === "spent"
-                      ? "already used"
-                      : "not included"
-                }
-                title={verdict.ticket.holderName}
-                detail={detail}
-              >
-                {(verdict.kind === "ok" || verdict.kind === "spent") &&
-                  verdict.group &&
-                  verdict.group.otherTickets > 0 && (
-                    <p className="mt-3 border-t border-current/20 pt-3 font-mono text-xs font-medium text-foreground">
-                      {verdict.group.othersLeft > 0
-                        ? `${verdict.group.othersLeft} still available on ${verdict.group.otherTickets === 1 ? "another ticket" : "their other tickets"}`
-                        : "No allowance left on their other tickets"}
-                    </p>
-                  )}
-              </ScannerResult>
-            );
-          })()}
+            })()}
+        </ScannerSlot>
 
-        {/* Follow-up for the ticket on screen: how many more, and undo. */}
+        {/* Only when the ticket on screen has more to give. */}
         {activeTicket &&
+          remaining > 0 &&
           (() => {
             const nextGive = Math.max(1, Math.min(giveCount, Math.max(1, remaining)));
             return (
@@ -360,32 +351,38 @@ export function CheckpointScanner({
                     </button>
                   </div>
                 )}
-                <button
-                  type="button"
-                  disabled={busy || remaining === 0}
-                  onClick={() => {
-                    setGiveCount(1);
-                    void scan(activeTicket.ticketId, nextGive, true);
-                  }}
-                  className="min-h-12 flex-1 rounded-lg bg-foreground px-4 font-mono text-xs text-background disabled:opacity-40"
-                >
-                  {remaining === 0
-                    ? "none left on this ticket"
-                    : nextGive === 1
-                      ? `give 1 more (${remaining} left)`
-                      : `give ${nextGive} (${remaining} left)`}
-                </button>
-                <button
-                  type="button"
-                  disabled={busy || activeTicket.used === 0}
-                  onClick={() => void undo(activeTicket.ticketId)}
-                  className="min-h-12 shrink-0 rounded-lg border theme-border-strong px-4 font-mono text-xs text-foreground disabled:opacity-40"
-                >
-                  undo 1
-                </button>
+                {remaining > 0 && (
+                  <button
+                    type="button"
+                    disabled={busy}
+                    onClick={() => {
+                      setGiveCount(1);
+                      void scan(activeTicket.ticketId, nextGive, true);
+                    }}
+                    className="min-h-12 flex-1 rounded-lg bg-foreground px-4 font-mono text-xs text-background disabled:opacity-40"
+                  >
+                    {nextGive === 1 ? "give 1 more" : `give ${nextGive} more`}
+                  </button>
+                )}
               </div>
             );
           })()}
+
+        <form
+          onSubmit={(event) => {
+            event.preventDefault();
+            if (matches.length === 1) {
+              void scan(matches[0].id, 1);
+              setManualId("");
+            } else if (manualId.trim().length === 16) {
+              void scan(manualId.trim(), 1);
+              setManualId("");
+            }
+          }}
+          className="mt-4"
+        >
+          <ScannerSearch id="checkpoint-search" value={manualId} onChange={setManualId} />
+        </form>
 
         {matches.length > 0 && (
           <section className="mt-4" aria-label="Matching guests">
@@ -408,14 +405,15 @@ export function CheckpointScanner({
                           {ticket.holderName}
                         </span>
                         <span className="block font-mono text-micro theme-muted">
-                          {ticket.ticketTypeName} ·{" "}
                           {ticket.allowance === 0
                             ? "not included"
-                            : `${left} of ${ticket.allowance} left`}
+                            : left === 0
+                              ? "none left"
+                              : `${left} left`}
                         </span>
                       </span>
                       <span className="shrink-0 font-mono text-xs text-foreground">
-                        {ticket.allowance === 0 ? "check →" : left === 0 ? "check →" : "give 1 →"}
+                        {ticket.allowance === 0 ? "see →" : left === 0 ? "see →" : "give 1 →"}
                       </span>
                     </button>
                   </li>
@@ -424,10 +422,6 @@ export function CheckpointScanner({
             </ScannerMatches>
           </section>
         )}
-
-        <p className="mt-8 border-t theme-border pt-4 text-center font-mono text-micro theme-faint">
-          This station records {checkpoint.name.toLowerCase()} only. It never checks a guest in.
-        </p>
       </main>
     </div>
   );

@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import {
   browserSupportsWebAuthn,
   browserSupportsWebAuthnAutofill,
@@ -7,13 +7,7 @@ import {
 } from "@simplewebauthn/browser";
 
 import { beginPasskeyAuthenticationFn, finishPasskeyAuthenticationFn } from "../passkeys.functions";
-
-function passkeyError(error: unknown): string {
-  if (error instanceof DOMException && error.name === "NotAllowedError") {
-    return "Passkey sign-in was cancelled or no matching passkey was available.";
-  }
-  return error instanceof Error ? error.message : "Passkey sign-in could not be completed.";
-}
+import { passkeyProblem, rememberPasskeyHere } from "./passkey-device";
 
 export function PasskeySignIn({
   returnTo,
@@ -21,21 +15,27 @@ export function PasskeySignIn({
   label = "sign in with a passkey",
   conditional = true,
   className = "mt-10",
+  secondary = false,
 }: {
   returnTo: string;
   onAuthenticated: (destination: string) => Promise<void>;
   label?: string;
   conditional?: boolean;
   className?: string;
+  secondary?: boolean;
 }) {
-  const [supported, setSupported] = useState(false);
+  // Unknown until the page is running. It keeps its place till then, so nothing below it jumps.
+  const [supported, setSupported] = useState<boolean>();
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState("");
+  const pressed = useRef(false);
 
   const authenticate = useCallback(
     async (conditional: boolean) => {
       const begun = await beginPasskeyAuthenticationFn({ data: { returnTo } });
       if (!begun.ok) throw new Error(begun.error);
+      // Starting the email box's prompt now would cancel the one they have just asked for.
+      if (conditional && pressed.current) return;
       const response = await startAuthentication({
         optionsJSON: begun.value.options,
         useBrowserAutofill: conditional,
@@ -44,6 +44,7 @@ export function PasskeySignIn({
         data: { ceremonyId: begun.value.ceremonyId, response },
       });
       if (!finished.ok) throw new Error(finished.error);
+      rememberPasskeyHere();
       await onAuthenticated(finished.value.returnTo);
     },
     [onAuthenticated, returnTo],
@@ -58,19 +59,8 @@ export function PasskeySignIn({
     void browserSupportsWebAuthnAutofill().then(async (autofill) => {
       if (!active || !autofill) return;
       started = true;
-      try {
-        await authenticate(true);
-      } catch (error) {
-        if (
-          active &&
-          !(
-            error instanceof DOMException &&
-            (error.name === "AbortError" || error.name === "NotAllowedError")
-          )
-        ) {
-          setMessage(passkeyError(error));
-        }
-      }
+      // Nobody pressed anything, so a fault here is not theirs to read about. The button still works.
+      await authenticate(true).catch(() => {});
     });
     return () => {
       active = false;
@@ -78,10 +68,13 @@ export function PasskeySignIn({
     };
   }, [authenticate, conditional]);
 
-  if (!supported) return null;
+  if (supported === false) return null;
 
   return (
-    <section aria-labelledby="passkey-sign-in-heading">
+    <section
+      aria-labelledby="passkey-sign-in-heading"
+      className={supported ? undefined : "invisible"}
+    >
       <h2 id="passkey-sign-in-heading" className="sr-only">
         Passkey sign-in
       </h2>
@@ -90,15 +83,16 @@ export function PasskeySignIn({
         disabled={busy}
         aria-busy={busy}
         onClick={() => {
+          pressed.current = true;
           setBusy(true);
           setMessage("");
           void authenticate(false)
-            .catch((error: unknown) => setMessage(passkeyError(error)))
+            .catch((error: unknown) => setMessage(passkeyProblem(error)))
             .finally(() => setBusy(false));
         }}
-        className={`mh-action mh-action--primary w-full justify-between disabled:opacity-45 ${className}`}
+        className={`mh-action ${secondary ? "mh-action--secondary" : "mh-action--primary"} w-full justify-between disabled:opacity-45 ${className}`}
       >
-        <span>{busy ? "checking passkey…" : label}</span>
+        <span>{busy ? "one sec…" : label}</span>
         <span aria-hidden="true" className="mh-action__cue">
           →
         </span>

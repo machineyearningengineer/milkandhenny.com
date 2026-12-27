@@ -58,19 +58,28 @@ function fromRow(row: Record<string, unknown>): PollRecord {
   };
 }
 
-async function resultsForPoll(poll: PollRecord): Promise<PollResult[]> {
-  const rows = await query<{ option_id: string; votes: string | number }>(
-    `select selection as option_id, count(*) as votes
+async function resultsForPolls(polls: PollRecord[]): Promise<PollResult[][]> {
+  if (!polls.length) return [];
+  const rows = await query<{ poll_id: string; option_id: string; votes: string | number }>(
+    `select poll_id, selection as option_id, count(*) as votes
        from poll_votes, unnest(selections) as selection
-      where poll_id = $1
-      group by selection`,
-    [poll.id],
+      where poll_id = any($1::uuid[])
+      group by poll_id, selection`,
+    [polls.map((poll) => poll.id)],
   );
-  return buildPollResults(
-    poll.options,
-    Object.fromEntries(rows.map((row) => [row.option_id, Number(row.votes) || 0])),
-    poll.responseCount,
+  const votes = new Map<string, Record<string, number>>();
+  for (const row of rows) {
+    const counts = votes.get(row.poll_id) ?? {};
+    counts[row.option_id] = Number(row.votes) || 0;
+    votes.set(row.poll_id, counts);
+  }
+  return polls.map((poll) =>
+    buildPollResults(poll.options, votes.get(poll.id) ?? {}, poll.responseCount),
   );
+}
+
+async function resultsForPoll(poll: PollRecord): Promise<PollResult[]> {
+  return (await resultsForPolls([poll]))[0];
 }
 
 export async function reservePollSubmission(slug: string, sourceIp: string) {
@@ -88,14 +97,11 @@ export async function listPolls(): Promise<AdminPoll[]> {
   const rows = await query<Record<string, unknown>>(
     `select id, slug, event_slug, title, intro, question, options, selection_mode,
             result_visibility, show_percentages, status, response_count, created_at, updated_at
-       from polls where status <> 'archived' order by updated_at desc`,
+       from polls where status <> 'archived' order by updated_at desc limit 100`,
   );
-  return Promise.all(
-    rows.map(async (row) => {
-      const poll = fromRow(row);
-      return { ...poll, results: await resultsForPoll(poll) };
-    }),
-  );
+  const polls = rows.map(fromRow);
+  const results = await resultsForPolls(polls);
+  return polls.map((poll, index) => ({ ...poll, results: results[index] }));
 }
 
 export async function getPoll(slug: string, includeDraft = false): Promise<PollRecord | null> {

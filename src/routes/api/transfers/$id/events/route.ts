@@ -35,6 +35,7 @@ async function handleGET(request: Request, context: RouteContext) {
   const encoder = new TextEncoder();
   let unsubscribe: (() => void) | null = null;
   let keepalive: ReturnType<typeof setInterval> | null = null;
+  let cleanup = () => {};
 
   const stream = new ReadableStream<Uint8Array>({
     async start(controller) {
@@ -45,11 +46,11 @@ async function handleGET(request: Request, context: RouteContext) {
         try {
           controller.enqueue(encoder.encode(chunk));
         } catch {
-          closed = true;
+          cleanup();
         }
       };
 
-      const cleanup = () => {
+      cleanup = () => {
         if (closed) return;
         closed = true;
         unsubscribe?.();
@@ -64,11 +65,12 @@ async function handleGET(request: Request, context: RouteContext) {
       };
 
       request.signal.addEventListener("abort", cleanup);
+      if (request.signal.aborted) return cleanup();
 
       send(": connected\n\n");
 
       try {
-        unsubscribe = await subscribeToTransferMediaEvents(id, (event) => {
+        const stop = await subscribeToTransferMediaEvents(id, (event) => {
           send(
             `event: file\ndata: ${JSON.stringify({
               file: toPublicTransferFile(event.file),
@@ -76,6 +78,8 @@ async function handleGET(request: Request, context: RouteContext) {
             })}\n\n`,
           );
         });
+        if (closed) return stop();
+        unsubscribe = stop;
       } catch {
         // Without a backplane there is nothing to stream. Close cleanly and let
         // the client fall back to reloading the transfer.
@@ -105,16 +109,12 @@ async function handleGET(request: Request, context: RouteContext) {
         return;
       }
 
+      if (closed) return;
       keepalive = setInterval(() => send(": keepalive\n\n"), KEEPALIVE_INTERVAL_MS);
       keepalive.unref?.();
-
-      if (request.signal.aborted) cleanup();
     },
     cancel() {
-      unsubscribe?.();
-      unsubscribe = null;
-      if (keepalive) clearInterval(keepalive);
-      keepalive = null;
+      cleanup();
     },
   });
 

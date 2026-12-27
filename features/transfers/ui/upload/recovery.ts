@@ -161,6 +161,21 @@ export function saveTransferUploadRecovery(
   return saved;
 }
 
+/** Record finished uploads without restarting the checkpoint's age or reviving a discarded one. */
+export function updateTransferUploadRecoveryFiles(
+  transferId: string,
+  files: TransferUploadFileInput[],
+  storage: Storage = window.sessionStorage,
+): void {
+  const saved = readTransferUploadRecovery(storage);
+  if (saved?.transferId !== transferId) return;
+  try {
+    storage.setItem(RECOVERY_KEY, JSON.stringify({ ...saved, files }));
+  } catch {
+    // Same-page pause and retry still work when browser storage is unavailable.
+  }
+}
+
 export function clearTransferUploadRecovery(storage: Storage = window.sessionStorage): void {
   try {
     storage.removeItem(RECOVERY_KEY);

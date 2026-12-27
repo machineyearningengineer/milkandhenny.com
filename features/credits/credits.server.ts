@@ -349,10 +349,23 @@ export async function listCreditGrants(campaignId: string): Promise<CreditGrant[
 }
 
 export async function listCreditRedemptionEvents(): Promise<
-  Array<{ slug: string; title: string; startsAt: string }>
+  Array<{
+    slug: string;
+    title: string;
+    startsAt: string;
+    ticketTypes: Array<{ id: string; name: string }>;
+  }>
 > {
-  const rows = await query<{ slug: string; title: string; starts_at: Date }>(
-    `select slug,title,starts_at from events
+  const rows = await query<{
+    slug: string;
+    title: string;
+    starts_at: Date;
+    ticket_types: Array<{ id: string; name: string }>;
+  }>(
+    `select slug,title,starts_at,
+            coalesce((select json_agg(json_build_object('id',type.id,'name',type.name) order by type.position)
+                        from ticket_types type where type.event_slug = events.slug),'[]') as ticket_types
+       from events
       where status in ('draft','published','sold_out')
       order by starts_at desc limit 100`,
   );
@@ -360,6 +373,7 @@ export async function listCreditRedemptionEvents(): Promise<
     slug: row.slug,
     title: row.title,
     startsAt: row.starts_at.toISOString(),
+    ticketTypes: row.ticket_types,
   }));
 }
 

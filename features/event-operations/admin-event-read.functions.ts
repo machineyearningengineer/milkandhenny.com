@@ -1,7 +1,7 @@
 import { createServerFn } from "@tanstack/react-start";
 import { getRequest } from "@tanstack/react-start/server";
 import { getAdminWorkspaceAccess } from "@/features/auth/auth.server";
-import { readAdminEventOperations } from "./admin-event-read.server";
+import { adminTicketsFor, readAdminEventOperations } from "./admin-event-read.server";
 
 export const getAdminEventOperationsFn = createServerFn({ method: "GET" })
   .validator((data: { slug: string }) => ({ slug: data.slug.trim().slice(0, 160) }))
@@ -13,5 +13,5 @@ export const getAdminEventOperationsFn = createServerFn({ method: "GET" })
     const result = await readAdminEventOperations(data.slug, request.signal);
     if (!result.ok) throw new Error(result.error);
     if (!result.value.tickets) throw new Error("Event not found");
-    return result.value.tickets;
+    return adminTicketsFor(result.value.tickets, access.permissions);
   });

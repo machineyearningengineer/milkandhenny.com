@@ -1,9 +1,11 @@
+import { waitingNames } from "@/features/invitation/store.server";
+import { INVITATION_EVENT_SLUG } from "@/features/invitation/types";
 import { randomUUID } from "node:crypto";
 
 import { sendEmail } from "@/lib/platform/email.server";
 import { query, transaction } from "@/lib/platform/postgres.server";
 import { buildAppUrl } from "@/lib/shared/app-url";
-import { escapeEmailHtml, renderBrandedEmail } from "@/lib/shared/email-design";
+import { emailList, escapeEmailHtml, renderBrandedEmail } from "@/lib/shared/email-design";
 import { actionEmailHash, maskActionEmail } from "./action-links.server";
 import { resolveAdminNotificationDeepLink } from "./notification-destination";
 import { isValidEmail, normaliseEmail } from "@/lib/shared/email-address";
@@ -150,11 +152,18 @@ export async function emitDomainEvent(
   return result;
 }
 
-export async function hasActiveAdminNotification(category: string): Promise<boolean> {
+/** With `kind`, only notifications raised by that domain event kind count. */
+export async function hasActiveAdminNotification(
+  category: string,
+  kind?: string,
+): Promise<boolean> {
   const rows = await query<{ id: string }>(
     `select id from admin_notifications
-      where category = $1 and status in ('new','in-progress') limit 1`,
-    [category],
+      where category = $1 and status in ('new','in-progress')
+        and ($2::text is null or source_event_id in
+             (select id from attendee_domain_events where kind = $2))
+      limit 1`,
+    [category, kind ?? null],
   );
   return rows.length > 0;
 }
@@ -162,14 +171,17 @@ export async function hasActiveAdminNotification(category: string): Promise<bool
 export async function resolveAdminNotificationsByCategory(
   category: string,
   reason: string,
+  kinds?: string[],
 ): Promise<number> {
   return transaction(async (client) => {
     const rows = await client.query<{ id: string; case_id: string | null }>(
       `update admin_notifications
           set status = 'resolved',updated_at = now(),resolved_at = now()
         where category = $1 and status in ('new','in-progress')
+          and ($2::text[] is null or source_event_id in
+               (select id from attendee_domain_events where kind = any($2)))
       returning id,case_id`,
-      [category],
+      [category, kinds ?? null],
     );
     const caseIds = rows.rows.flatMap((row) => (row.case_id ? [row.case_id] : []));
     if (caseIds.length > 0) {
@@ -234,7 +246,7 @@ async function deliverImmediateAlerts(input: {
           origin,
           label: "operations alert",
           title: input.title,
-          contentHtml: `<p>${escapeEmailHtml(input.body)}</p>`,
+          contentHtml: `<p style="margin:0">${escapeEmailHtml(input.body)}</p>`,
           action: { label: "open in admin", url: actionUrl },
           note: "Personal details are kept in the authorised admin record, not this email.",
         }),
@@ -365,7 +377,8 @@ export async function sendTestAlert(input: {
         origin: appOrigin,
         label: "operations alert test",
         title: "Your alerts are configured",
-        contentHtml: "<p>This test confirms the durable operations email route is available.</p>",
+        contentHtml:
+          '<p style="margin:0">This test confirms the durable operations email route is available.</p>',
         action: {
           label: "open operations inbox",
           url: buildAppUrl(appOrigin, "/admin?view=operations"),
@@ -521,15 +534,23 @@ export async function sendOperationsDigests(now = new Date()): Promise<{
     id: string;
     email_address: string;
     digest_hour: number | null;
+    wants_rsvps: boolean;
   }>(
-    `select id,email_address,digest_hour from admin_alert_recipients
+    `select id,email_address,digest_hour,
+            (cardinality(event_slugs) = 0 or $1 = any(event_slugs))
+              and (fallback or categories && array['all','rsvps-waiting']) as wants_rsvps
+       from admin_alert_recipients
       where status = 'active' and cadence = 'digest'`,
+    [INVITATION_EVENT_SLUG],
   );
   let queued = 0;
   let skipped = 0;
   const hour = now.getUTCHours();
   const windowStart = new Date(now.getTime() - 24 * 60 * 60_000);
   const origin = process.env.APP_BASE_URL?.trim() || process.env.VITE_BASE_URL?.trim();
+  const waiting = recipients.some((recipient) => recipient.digest_hour === hour)
+    ? await waitingNames()
+    : [];
   for (const recipient of recipients) {
     if (recipient.digest_hour !== hour || !origin) {
       skipped += 1;
@@ -547,29 +568,49 @@ export async function sendOperationsDigests(now = new Date()): Promise<{
         order by notification.created_at desc limit 50`,
       [recipient.id, windowStart],
     );
-    if (!items.length) {
+    const people = recipient.wants_rsvps ? waiting.length : 0;
+    if (!items.length && !people) {
       skipped += 1;
       continue;
     }
-    const inboxUrl = buildAppUrl(origin, "/admin?view=operations");
+    const peopleTitle = `${people} waiting for your yes`;
+    const onlyPeople = items.length === 0;
+    if (people) items.unshift({ title: peopleTitle, body: waiting.join(", "), deep_link: "" });
+    const inboxUrl = buildAppUrl(
+      origin,
+      onlyPeople
+        ? `/admin?view=events&event=${INVITATION_EVENT_SLUG}&tab=invitation`
+        : "/admin?view=operations",
+    );
+    const heading = onlyPeople
+      ? peopleTitle
+      : `${items.length} operations item${items.length === 1 ? "" : "s"} to review`;
     const text = [
       "Operations digest",
       "",
       ...items.flatMap((item) => [`• ${item.title}`, item.body, ""]),
-      `Open the inbox: ${inboxUrl}`,
+      `Open: ${inboxUrl}`,
     ].join("\n");
     const delivery = await sendEmail(
       {
         channel: "operations",
         to: recipient.email_address,
-        subject: `${items.length} operations item${items.length === 1 ? "" : "s"} to review`,
+        subject: heading,
         text,
         html: renderBrandedEmail({
           origin,
           label: "operations digest",
-          title: `${items.length} item${items.length === 1 ? "" : "s"} to review`,
-          contentHtml: `<ul>${items.map((item) => `<li><strong>${escapeEmailHtml(item.title)}</strong><br>${escapeEmailHtml(item.body)}</li>`).join("")}</ul>`,
-          action: { label: "open operations inbox", url: inboxUrl },
+          title: heading,
+          contentHtml: emailList(
+            items.map(
+              (item) =>
+                `<strong>${escapeEmailHtml(item.title)}</strong><br>${escapeEmailHtml(item.body)}`,
+            ),
+          ),
+          action: {
+            label: onlyPeople ? "see who they are" : "open operations inbox",
+            url: inboxUrl,
+          },
         }),
       },
       {
@@ -757,34 +798,15 @@ export async function updateAdminNotification(input: {
     const selected = await client.query<{
       case_id: string | null;
       status: string;
-      category: string;
-      related_entities: Record<string, unknown> | null;
     }>(
-      `select notification.case_id,notification.status,notification.category,
-              attention.related_entities
+      `select notification.case_id,notification.status
          from admin_notifications notification
-         left join admin_attention_cases attention on attention.id = notification.case_id
         where notification.id = $1
         for update of notification`,
       [input.id],
     );
     const before = selected.rows[0];
     if (!before) return false;
-    if (
-      before.category === "email-delivery" &&
-      (input.status === "resolved" || input.status === "dismissed")
-    ) {
-      const recipientHash = before.related_entities?.recipientHash;
-      if (typeof recipientHash === "string") {
-        const activeBlock = await client.query(
-          `select 1 from email_suppressions where recipient_hash = $1`,
-          [recipientHash],
-        );
-        if (activeBlock.rowCount) {
-          throw new Error("Resolve the delivery block before closing this notification");
-        }
-      }
-    }
     const rows = await client.query<{ case_id: string | null }>(
       `update admin_notifications
           set status = $2, updated_at = now(),

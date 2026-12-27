@@ -105,12 +105,16 @@ async function handlePOST(request: Request) {
       const result = await runCommunication(request, (service) => service.cleanupEmail);
       return Response.json({ ok: true, ...result });
     }
-    if (action === "unsuppress") {
+    if (action === "unsuppress" || action === "keep-block") {
       const recipientHash = typeof body.recipientHash === "string" ? body.recipientHash : "";
       if (!/^[a-f0-9]{64}$/.test(recipientHash)) {
         return Response.json({ error: "Choose a valid suppression" }, { status: 400 });
       }
-      await runCommunication(request, (service) => service.removeSuppression(recipientHash));
+      await runCommunication(request, (service) =>
+        action === "keep-block"
+          ? service.keepSuppression(recipientHash)
+          : service.removeSuppression(recipientHash),
+      );
       return Response.json({ ok: true });
     }
     if (action === "correct-and-resend") {

@@ -2,9 +2,12 @@ import { afterAll, beforeAll, beforeEach, expect, it } from "vitest";
 
 import {
   accountPermissionsForPeople,
+  accountUploadLimit,
   personHasAccountPermission,
   setAccountPermission,
+  setAccountUploadLimit,
 } from "@/features/attendee-access/account-permissions.server";
+import { transferUploadLimits } from "@/features/transfers/upload-access.server";
 import { query, queryOne } from "@/lib/platform/postgres.server";
 import { applySchema, closeDatabase, describeWithDatabase, truncateAll } from "../helpers/postgres";
 
@@ -54,6 +57,28 @@ describeWithDatabase("account transfer permissions", () => {
       "account.permission.granted",
       "account.permission.revoked",
     ]);
+  });
+
+  it("limits how much one person can send at once, and forgets it when sending is turned off", async () => {
+    const actor = { actorId: "operator", actorType: "admin", reason: "From their page" } as const;
+    const gigabyte = 1024 ** 3;
+    const limit = { personId: PERSON_ID, maxTotalBytes: 5 * gigabyte, ...actor };
+    const permission = { personId: PERSON_ID, permission: "create_transfers", ...actor } as const;
+    await expect(setAccountUploadLimit(limit)).resolves.toMatchObject({ ok: false, status: 404 });
+
+    await setAccountPermission({ ...permission, enabled: true });
+    await expect(transferUploadLimits(PERSON_ID)).resolves.toEqual({
+      maxFileBytes: 50 * gigabyte,
+      maxTotalBytes: 100 * gigabyte,
+    });
+    await expect(setAccountUploadLimit(limit)).resolves.toEqual({ ok: true });
+    await expect(transferUploadLimits(PERSON_ID)).resolves.toEqual({
+      maxFileBytes: 5 * gigabyte,
+      maxTotalBytes: 5 * gigabyte,
+    });
+
+    await setAccountPermission({ ...permission, enabled: false });
+    await expect(accountUploadLimit(PERSON_ID)).resolves.toBeUndefined();
   });
 
   it("fails closed while the person is restricted", async () => {

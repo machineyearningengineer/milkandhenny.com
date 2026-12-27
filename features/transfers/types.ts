@@ -75,6 +75,9 @@ type TransferSummary = {
   createdAt: string;
   expiresAt: string;
   remainingSeconds: number;
+  totalBytes?: number;
+  /** Whose it is, when someone sent it from their own account. */
+  owner?: { personId: string; name: string };
 };
 
 export type {

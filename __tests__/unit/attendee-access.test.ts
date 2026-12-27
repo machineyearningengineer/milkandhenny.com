@@ -5,6 +5,7 @@ import { attendeeSignInHref, safeReturnTo } from "@/features/attendee-access/typ
 describe("attendee access boundaries", () => {
   it("accepts only local return paths", () => {
     expect(safeReturnTo("/ticket/abc?from=my")).toBe("/ticket/abc?from=my");
+    expect(safeReturnTo("/action/private-token")).toBe("/action/private-token");
     expect(safeReturnTo("https://evil.example/ticket")).toBe("/my");
     expect(safeReturnTo("//evil.example/ticket")).toBe("/my");
     expect(safeReturnTo("/\\evil.example/ticket")).toBe("/my");

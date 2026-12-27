@@ -11,6 +11,7 @@ import {
   saveLastTransferResult,
   saveTransferUploadRecovery,
   sourceFilesMatch,
+  updateTransferUploadRecoveryFiles,
 } from "@/features/transfers/ui/upload/recovery";
 
 function memoryStorage(): Storage {
@@ -36,6 +37,39 @@ describe("transfer upload recovery", () => {
     expect(getRecoveryStorageState(0, 1)).toBe("empty");
     expect(getRecoveryStorageState(1, 1)).toBe("partial");
     expect(getRecoveryStorageState(1, 0)).toBe("complete");
+  });
+
+  it("records finished uploads without extending or reviving a checkpoint", () => {
+    vi.setSystemTime(new Date("2026-09-02T12:00:00Z"));
+    const storage = memoryStorage();
+    const saved = saveTransferUploadRecovery(
+      {
+        transferId: "velvet-moon-candle",
+        deleteToken: "secret",
+        title: "archive",
+        expiry: "7d",
+        expiresSeconds: 604_800,
+        sourceFiles: [file()],
+        files: [{ name: "archive.zip", size: 4, type: "application/zip", mediaId: "media-1" }],
+      },
+      storage,
+    )!;
+    const files = [
+      {
+        ...saved.files[0]!,
+        multipart: { uploadId: "upload-1", parts: [{ partNumber: 1, etag: "etag-1" }] },
+      },
+    ];
+
+    vi.setSystemTime(new Date("2026-09-02T12:30:00Z"));
+    updateTransferUploadRecoveryFiles("another-transfer", files, storage);
+    expect(readTransferUploadRecovery(storage)).toEqual(saved);
+    updateTransferUploadRecoveryFiles("velvet-moon-candle", files, storage);
+    expect(readTransferUploadRecovery(storage)).toEqual({ ...saved, files });
+
+    clearTransferUploadRecovery(storage);
+    updateTransferUploadRecoveryFiles("velvet-moon-candle", files, storage);
+    expect(readTransferUploadRecovery(storage)).toBeNull();
   });
 
   it("restores a short-lived tab-scoped upload checkpoint", () => {

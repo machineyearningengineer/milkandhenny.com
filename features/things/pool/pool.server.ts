@@ -365,6 +365,7 @@ export async function assignGamePoolRoomState(input: AssignGamePoolRoomInput) {
         );
       }
 
+      let nameTaken: GamePoolJoinError | null = null;
       for (const room of candidates) {
         try {
           const joined = await joinRegisteredRoom({
@@ -407,9 +408,20 @@ export async function assignGamePoolRoomState(input: AssignGamePoolRoomInput) {
             );
             continue;
           }
+          // Only this player is turned away, so try the next room and leave this one open.
+          if (
+            input.choice === "auto" &&
+            error instanceof GamePoolJoinError &&
+            (error.code === "room_locked" || error.code === "name_taken")
+          ) {
+            if (error.code === "name_taken") nameTaken = error;
+            continue;
+          }
           throw error;
         }
       }
+      // Another name would get them in with everyone else, which beats a new room on their own.
+      if (nameTaken) throw nameTaken;
 
       if (input.choice === "new" && !current.allow_new_rooms)
         throw new Error("Starting another room is not available.");
@@ -484,9 +496,14 @@ export async function releaseGamePoolAssignmentState(input: { token: string; cli
   if (!runId) return { ok: true as const, runId: null };
   const receipt = await readStoredReceipt(runId, clientId);
   if (receipt) await leavePoolRoom(receipt.assignment);
-  await withGamePoolAllocation(runId, async (client) => {
-    await leaveExistingAssignment(client, runId, clientId);
-  });
+  // The player has already left the room, so the queue sets no time limit on freeing their seat.
+  await withGamePoolAllocation(
+    runId,
+    async (client) => {
+      await leaveExistingAssignment(client, runId, clientId);
+    },
+    null,
+  );
   await clearAssignmentReceipts([{ runId, clientId }]);
   return { ok: true as const, runId };
 }

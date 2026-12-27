@@ -68,6 +68,8 @@ export type DoorTicketView = {
   status: TicketStatus;
   redeemedAt?: string;
   isPlusOne: boolean;
+  /** The ticket of the guest who named them as a +1. They answered for themselves, so the orders differ. */
+  broughtBy?: string;
 };
 
 /**

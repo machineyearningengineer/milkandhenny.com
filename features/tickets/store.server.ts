@@ -254,6 +254,7 @@ export type IssueOutcome =
   | { ok: false; reason: "sold-out"; remaining: number }
   | { ok: false; reason: "per-person-limit"; limit: number }
   | { ok: false; reason: "not-on-sale" }
+  | { ok: false; reason: "cancelled" }
   | { ok: false; reason: "unknown-type" };
 
 /**
@@ -281,6 +282,9 @@ export async function insertTicketsWithCapacity(
     ]);
     const event = eventResult.rows[0];
     if (!event) return { ok: false as const, reason: "unknown-type" as const };
+    // Checked under the event lock, so a cancellation either sees this ticket
+    // and refunds it or stops it from being issued.
+    if (event.status === "cancelled") return { ok: false as const, reason: "cancelled" as const };
 
     const typeResult = await client.query<{
       name: string;
@@ -494,35 +498,55 @@ export async function updateTicketHolder(
   id: string,
   changes: { holderName?: string; email?: string | null },
 ): Promise<TicketRecord | null> {
+  const ticket = await transaction((client) =>
+    updateTicketHolderInTransaction(client, id, changes),
+  );
+  if (ticket) log.info("tickets.update", "Holder details changed", { id });
+  return ticket;
+}
+
+export async function updateTicketHolderInTransaction(
+  client: PoolClient,
+  id: string,
+  changes: { holderName?: string; email?: string | null },
+): Promise<TicketRecord | null> {
   if (!isValidTicketId(id)) return null;
   const { hashEmail } = await import("./qr.server");
   const { normaliseEmail } = await import("@/lib/shared/email-address");
 
   const setEmail = changes.email !== undefined;
   const email = changes.email ? normaliseEmail(changes.email) : null;
-  const row = await transaction(async (client) => {
-    const result = await client.query<TicketRow>(
-      `update tickets
+
+  const before = email
+    ? await client.query<{ email: string | null; event_slug: string }>(
+        "select email,event_slug from tickets where id = $1 for update",
+        [id],
+      )
+    : null;
+  const result = await client.query<TicketRow>(
+    `update tickets
           set holder_name = coalesce($2, holder_name),
               email = case when $3 then $4 else email end,
               email_hash = case when $3 then $5 else email_hash end
         where id = $1
         returning *`,
-      [id, changes.holderName ?? null, setEmail, email, email ? hashEmail(email) : null],
-    );
-    const updated = result.rows[0];
-    if (updated && changes.holderName !== undefined) {
-      await client.query(
-        `update event_participants
+    [id, changes.holderName ?? null, setEmail, email, email ? hashEmail(email) : null],
+  );
+  const updated = result.rows[0];
+  const old = before?.rows[0];
+  if (updated && email && old?.email) {
+    const { movePlusOneEmail } = await import("@/features/invitation/plus-one-link.server");
+    await movePlusOneEmail(client, old.event_slug, normaliseEmail(old.email), email);
+  }
+  if (updated && changes.holderName !== undefined) {
+    await client.query(
+      `update event_participants
             set display_name = $2, updated_at = now()
           where ticket_id = $1`,
-        [id, updated.holder_name],
-      );
-    }
-    return updated ?? null;
-  });
-  if (row) log.info("tickets.update", "Holder details changed", { id });
-  return row ? toTicket(row) : null;
+      [id, updated.holder_name],
+    );
+  }
+  return updated ? toTicket(updated) : null;
 }
 
 /** Correct the delivery address on the matching tickets from one order. */
@@ -583,28 +607,38 @@ export async function markTicketStatus(
   status: Exclude<TicketStatus, "valid">,
   refundRef?: string,
 ): Promise<TicketRecord | null> {
+  const ticket = await transaction((client) =>
+    markTicketStatusInTransaction(client, id, status, refundRef),
+  );
+  if (ticket) log.info("tickets.status", "Ticket status changed", { id, status });
+  return ticket;
+}
+
+export async function markTicketStatusInTransaction(
+  client: PoolClient,
+  id: string,
+  status: Exclude<TicketStatus, "valid">,
+  refundRef?: string,
+): Promise<TicketRecord | null> {
   if (!isValidTicketId(id)) return null;
-  const ticket = await transaction(async (client) => {
-    const rows = await client.query<TicketRow>(
-      `update tickets
+
+  const rows = await client.query<TicketRow>(
+    `update tickets
           set status = $2,
               refunded_at = case when $2 = 'refunded' then now() else refunded_at end,
               refund_ref = coalesce($3, refund_ref)
         where id = $1
         returning *`,
-      [id, status, refundRef ?? null],
-    );
-    const updated = rows.rows[0];
-    if (!updated) return null;
-    await client.query(
-      `update event_participants set status = $2, updated_at = now()
+    [id, status, refundRef ?? null],
+  );
+  const updated = rows.rows[0];
+  if (!updated) return null;
+  await client.query(
+    `update event_participants set status = $2, updated_at = now()
         where ticket_id = $1`,
-      [id, status === "refunded" ? "refunded" : "void"],
-    );
-    return toTicket(updated);
-  });
-  if (ticket) log.info("tickets.status", "Ticket status changed", { id, status });
-  return ticket;
+    [id, status === "refunded" ? "refunded" : "void"],
+  );
+  return toTicket(updated);
 }
 
 /** Refund every ticket in an order — used by the Stripe refund webhook. */
@@ -614,9 +648,32 @@ export async function markOrderRefunded(
   amountRefundedMinor?: number,
 ): Promise<TicketRecord[]> {
   return transaction(async (client) => {
-    const { rows: order } = await client.query<TicketRow>(
-      `select * from tickets
+    // A ticket with its own refund record is settled by that record, never by
+    // this guess. For the rest, `value` is what this payment covers: not an
+    // upgrade paid for separately, but including any downgrade that was
+    // refunded from another payment.
+    const { rows: order } = await client.query<TicketRow & { value: number }>(
+      `select tickets.*,
+              (coalesce(amount_paid_minor, 0)
+                - coalesce((
+                    select sum(upgrade.amount_delta_minor) from ticket_exchanges upgrade
+                     where upgrade.ticket_id = tickets.id and upgrade.status = 'completed'
+                       and upgrade.amount_delta_minor > 0
+                       and upgrade.payment_ref is distinct from $1
+                  ), 0)
+                + coalesce((
+                    select sum(refund.amount_minor) from ticket_exchange_refunds refund
+                      join ticket_exchanges downgrade on downgrade.id = refund.exchange_id
+                     where downgrade.ticket_id = tickets.id and downgrade.status = 'completed'
+                       and refund.payment_ref <> $1
+                  ), 0))::int as value
+         from tickets
         where payment_ref = $1
+          and not exists (
+            select 1 from ticket_refund_allocations allocation
+             where allocation.ticket_id = tickets.id
+               and allocation.state in ('processing', 'pending', 'succeeded')
+          )
         order by issued_at, id
         for update`,
       [paymentRef],
@@ -629,12 +686,12 @@ export async function markOrderRefunded(
     // partial refund void too many tickets.
     let covered = order;
     if (typeof amountRefundedMinor === "number" && amountRefundedMinor > 0) {
-      const total = order.reduce((sum, row) => sum + (row.amount_paid_minor ?? 0), 0);
+      const total = order.reduce((sum, row) => sum + row.value, 0);
       if (amountRefundedMinor < total) {
         covered = [];
         let remaining = amountRefundedMinor;
         for (const row of order) {
-          const price = row.amount_paid_minor ?? 0;
+          const price = row.value;
           if (price <= 0 || price > remaining) break;
           remaining -= price;
           covered.push(row);
@@ -726,15 +783,28 @@ export async function markTicketOrderRefunded(
   });
 }
 
-/** Keep failed-refund tickets invalid until staff repays the buyer another way. */
-export async function markRefundFailed(refundRef: string): Promise<TicketRecord[]> {
+/**
+ * Keep failed-refund tickets invalid until staff repays the buyer another way.
+ *
+ * An order refund can cover several payments, so its tickets are found by
+ * `orderId`. A ticket with its own completed refund is not affected.
+ */
+export async function markRefundFailed(
+  refundRef: string,
+  orderId?: string,
+): Promise<TicketRecord[]> {
   return transaction(async (client) => {
     const rows = await client.query<TicketRow>(
       `update tickets
           set status = 'void', refunded_at = null
-        where refund_ref = $1 and status = 'refunded'
+        where status = 'refunded'
+          and (refund_ref = $1
+               or (order_id = $2 and not exists (
+                 select 1 from ticket_refund_allocations allocation
+                  where allocation.ticket_id = tickets.id and allocation.state = 'succeeded'
+               )))
         returning *`,
-      [refundRef],
+      [refundRef, orderId ?? null],
     );
     await client.query(
       `update event_participants set status = 'void', updated_at = now()

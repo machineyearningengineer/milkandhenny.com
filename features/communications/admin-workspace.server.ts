@@ -23,7 +23,10 @@ export async function readCommunicationsWorkspace(input: CommunicationsWorkspace
   const events = needsEvents ? await listCommunicationEvents() : [];
   const selectedEvent =
     input.eventSlug ||
-    events.find((event) => event.startsAt && Date.parse(event.startsAt) > Date.now())?.slug ||
+    events
+      .filter((event) => event.startsAt && Date.parse(event.startsAt) > Date.now())
+      .toSorted((left, right) => Date.parse(left.startsAt!) - Date.parse(right.startsAt!))[0]
+      ?.slug ||
     events[0]?.slug ||
     "";
   const needsContacts = tab === "people" || tab === "compose";
@@ -37,7 +40,7 @@ export async function readCommunicationsWorkspace(input: CommunicationsWorkspace
           limit: 101,
         })
       : [],
-    tab === "delivery" ? listCommunicationMessages() : [],
+    tab === "compose" ? listCommunicationMessages() : [],
     tab === "event-plan" && selectedEvent ? listCommunicationPlans(selectedEvent) : [],
     ["event-plan", "templates", "compose"].includes(tab) ? listCommunicationTemplates() : [],
     tab === "feedback" || tab === "event-plan" ? listSurveys() : [],

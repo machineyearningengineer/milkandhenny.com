@@ -113,13 +113,9 @@ export function PollsPanel({
     setSelectedId(null);
     setDraft({
       ...EMPTY_DRAFT,
-      slug: "after-school-club-monthly-day",
-      title: "Which night should After School Club live on?",
-      intro:
-        "We’re aiming to make After School Club a monthly thing, most likely on the second Tuesday or Wednesday of each month. Before we settle into that rhythm, tell us which evening would genuinely suit you best.",
-      question: "If you could choose one evening, which would it be?",
+      title: "Which night suits you?",
+      question: "If you could pick one night, which would it be?",
       options: WEEKDAYS,
-      status: "open",
     });
   };
 
@@ -162,16 +158,9 @@ export function PollsPanel({
     <section aria-labelledby="polls-heading" className="space-y-8">
       <div className="flex flex-wrap items-end justify-between gap-4">
         <div>
-          <p className="font-mono text-micro font-bold uppercase tracking-widest theme-muted">
-            poll studio
-          </p>
-          <h3 id="polls-heading" className="mt-2 font-serif text-3xl tracking-tight">
-            A quick read of the room
-          </h3>
-          <p className="mt-3 max-w-2xl font-serif text-lg leading-relaxed theme-muted">
-            Create reusable public polls, choose when people see the collective answer, and inspect
-            exact results here.
-          </p>
+          <h2 id="polls-heading" className="sr-only">
+            Polls
+          </h2>
         </div>
         <div className="flex flex-wrap gap-2">
           <button
@@ -185,7 +174,7 @@ export function PollsPanel({
             new poll
           </button>
           <button type="button" className="mh-action mh-action--primary" onClick={newWeekdayPoll}>
-            new weekday poll
+            ask which night
           </button>
         </div>
       </div>
@@ -240,7 +229,7 @@ export function PollsPanel({
             </section>
           ) : null}
 
-          <form onSubmit={save} className="space-y-4 border-t theme-border pt-6">
+          <form onSubmit={save} className="space-y-4">
             <p className="font-mono text-sm font-bold">{draft.id ? "edit poll" : "new poll"}</p>
             <div className="grid gap-4 sm:grid-cols-2">
               <Field

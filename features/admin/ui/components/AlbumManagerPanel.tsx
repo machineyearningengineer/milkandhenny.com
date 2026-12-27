@@ -3,7 +3,7 @@ import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { adminAlbumsQuery } from "@/features/media/admin-albums.queries";
 import { useHasMounted } from "@/hooks/useHasMounted";
 
-import type { Album, Photo } from "@/features/media/albums";
+import { ALBUM_UPLOAD_GROUP_SIZE, type Album, type Photo } from "@/features/media/albums";
 import { registerApplicationFileDrop } from "@/features/media/ApplicationFileDrop";
 import { prepareBrowserImage } from "@/features/media/browser-image-prep.client";
 import { collectDroppedFiles } from "@/features/media/collect-dropped-files.client";
@@ -33,6 +33,17 @@ interface PreparedUpload {
   url: string;
   contentType: string;
 }
+
+interface StoredUpload {
+  slug: string;
+  uploads: PreparedUpload[];
+  total: number;
+  added: number;
+  wasPublished: boolean;
+}
+
+/** What is left after an upload stops: stored photos to save, or files still to send. */
+type UnfinishedUpload = { message: string } & (StoredUpload | { slug: string; files: File[] });
 
 const EMPTY_PHOTO_DRAFT: PhotoDraft = { title: "", alt: "", caption: "", focalPoint: "" };
 const EMPTY_ALBUMS: Album[] = [];
@@ -107,6 +118,11 @@ export function AlbumManagerPanel({
   const [metaDate, setMetaDate] = useState("");
   const [metaDescription, setMetaDescription] = useState("");
   const [uploadProgress, setUploadProgress] = useState(0);
+  const [unfinishedUpload, setUnfinishedUpload] = useState<UnfinishedUpload | null>(null);
+  // An album deleted meanwhile must not leave its upload blocking the others.
+  const unfinished = albums.some((album) => album.slug === unfinishedUpload?.slug)
+    ? unfinishedUpload
+    : null;
   const fileInputRef = useRef<HTMLInputElement>(null);
   const handleFilesRef = useRef<((files: File[]) => Promise<void>) | null>(null);
 
@@ -138,6 +154,7 @@ export function AlbumManagerPanel({
       try {
         const next = await queryClient.fetchQuery({ ...adminAlbumsQuery, staleTime: 0 });
         if (keepSlug && next.some((album) => album.slug === keepSlug)) setSelectedSlug(keepSlug);
+        return next;
       } catch (caught) {
         setError(caught instanceof Error ? caught.message : "Failed to load albums");
       }
@@ -366,7 +383,6 @@ export function AlbumManagerPanel({
   const handleDeletePhotos = async (photoIds: string[]) => {
     if (!selectedAlbum || !photoIds.length) return;
     const approved = await confirm({
-      eyebrow: "gallery manager",
       title: `Delete ${photoIds.length} photo${photoIds.length === 1 ? "" : "s"}?`,
       description: "This removes the original, every display size, and the social image.",
       confirmLabel: "delete photos",
@@ -398,7 +414,6 @@ export function AlbumManagerPanel({
   const handleDeleteAlbum = async () => {
     if (!selectedAlbum) return;
     const approved = await confirm({
-      eyebrow: "gallery manager",
       title: `Delete “${selectedAlbum.title}”?`,
       description:
         "This removes its durable manifest and every stored photo. This cannot be undone.",
@@ -432,12 +447,91 @@ export function AlbumManagerPanel({
     }
   };
 
+  /** Save uploaded photos a group at a time, keeping whatever is left if one group fails. */
+  const saveUploads = async (upload: StoredUpload) => {
+    const { slug, uploads, total, wasPublished } = upload;
+    let added = upload.added;
+    for (let start = 0; start < uploads.length; start += ALBUM_UPLOAD_GROUP_SIZE) {
+      const group = uploads.slice(start, start + ALBUM_UPLOAD_GROUP_SIZE);
+      setStatus(`Processing photos. ${added} of ${total} added so far...`);
+      setUploadProgress(70 + Math.round((start / uploads.length) * 30));
+      try {
+        const response = await authFetch(
+          `/api/admin/albums/${encodeURIComponent(slug)}/upload/finalize`,
+          {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ files: group }),
+          },
+        );
+        const data = (await response.json().catch(() => ({}))) as { album?: Album };
+        if (!response.ok || !data.album) {
+          throw new Error(readError(data, "Failed to process uploads"));
+        }
+        added += group.length;
+        replaceAlbum(data.album);
+        onChanged?.();
+      } catch (caught) {
+        const reason = caught instanceof Error ? caught.message : "Failed to process uploads";
+        // The reply may have been lost after the group was saved, so show the album as it is now.
+        const current = await loadAlbums();
+        const isDraft = current
+          ? current.some((album) => album.slug === slug && album.status === "draft")
+          : added > 0;
+        setStatus("");
+        setUploadProgress(0);
+        setUnfinishedUpload({
+          slug,
+          uploads: uploads.slice(start),
+          total,
+          added,
+          wasPublished,
+          message: [
+            `Added ${added} of ${total} photos, then stopped at ${group.map((file) => file.original).join(", ")}.`,
+            `Reason: ${reason}.`.replace(/\.\.$/, "."),
+            ...(wasPublished && isDraft ? ["This album is now a draft."] : []),
+            "Check whether these photos are already in the album before you skip them.",
+          ].join(" "),
+        });
+        return;
+      }
+    }
+    setUploadProgress(100);
+    setStatus(
+      `Added ${added === total ? added : `${added} of ${total}`} photo${total === 1 ? "" : "s"}. Review the draft, then publish it.`,
+    );
+  };
+
+  const handleResumeUpload = async (skipGroup: boolean) => {
+    if (!unfinished || busy) return;
+    if ("files" in unfinished) return handleFiles(unfinished.files);
+    setUnfinishedUpload(null);
+    setBusy("upload");
+    setError("");
+    try {
+      await saveUploads({
+        ...unfinished,
+        uploads: skipGroup ? unfinished.uploads.slice(ALBUM_UPLOAD_GROUP_SIZE) : unfinished.uploads,
+      });
+    } finally {
+      setBusy(null);
+    }
+  };
+
   const handleFiles = async (fileList: File[] | FileList) => {
     if (!selectedAlbum || busy) return;
     const selectedFiles = Array.from(fileList).filter(
       (file) => file.type.startsWith("image/") || file.name,
     );
     if (!selectedFiles.length) return;
+    if (unfinished && "uploads" in unfinished) {
+      setError(`Finish or discard the unfinished upload to “${unfinished.slug}” first.`);
+      if (fileInputRef.current) fileInputRef.current.value = "";
+      return;
+    }
+    const slug = selectedAlbum.slug;
+    const wasPublished = selectedAlbum.status !== "draft";
+    setUnfinishedUpload(null);
     setBusy("upload");
     setError("");
     setStatus(`Preparing ${selectedFiles.length} image${selectedFiles.length === 1 ? "" : "s"}...`);
@@ -451,7 +545,7 @@ export function AlbumManagerPanel({
       );
       const files = browserPrepared.map((file) => file.uploadFile);
       const presignResponse = await authFetch(
-        `/api/admin/albums/${encodeURIComponent(selectedAlbum.slug)}/upload/presign`,
+        `/api/admin/albums/${encodeURIComponent(slug)}/upload/presign`,
         {
           method: "POST",
           headers: { "Content-Type": "application/json" },
@@ -484,32 +578,22 @@ export function AlbumManagerPanel({
         }
       };
       await Promise.all(Array.from({ length: Math.min(4, presignData.uploads.length) }, worker));
-      setStatus("Processing responsive images and placeholders...");
-      setUploadProgress(75);
-
-      const finalizeResponse = await authFetch(
-        `/api/admin/albums/${encodeURIComponent(selectedAlbum.slug)}/upload/finalize`,
-        {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ files: presignData.uploads }),
-        },
-      );
-      const finalizeData = (await finalizeResponse.json().catch(() => ({}))) as {
-        album?: Album;
-        added?: Photo[];
-      };
-      if (!finalizeResponse.ok || !finalizeData.album) {
-        throw new Error(readError(finalizeData, "Failed to process uploads"));
-      }
-      replaceAlbum(finalizeData.album);
-      setUploadProgress(100);
-      setStatus(
-        `Added ${finalizeData.added?.length ?? files.length} photo${files.length === 1 ? "" : "s"}. Review the draft, then publish it.`,
-      );
-      onChanged?.();
+      await saveUploads({
+        slug,
+        uploads: presignData.uploads,
+        total: presignData.uploads.length,
+        added: 0,
+        wasPublished,
+      });
     } catch (caught) {
-      setError(caught instanceof Error ? caught.message : "Photo upload failed");
+      const reason = caught instanceof Error ? caught.message : "Photo upload failed";
+      setStatus("");
+      setUploadProgress(0);
+      setUnfinishedUpload({
+        slug,
+        files: selectedFiles,
+        message: `No photos were added. ${reason}`,
+      });
     } finally {
       setBusy(null);
       if (fileInputRef.current) fileInputRef.current.value = "";
@@ -540,7 +624,7 @@ export function AlbumManagerPanel({
       id="album-manager"
       inert={!hydrated}
       aria-labelledby="album-manager-heading"
-      className="border-t theme-border pt-6 space-y-5 scroll-mt-6"
+      className="space-y-5 scroll-mt-6"
       onPaste={(event) => {
         const files = [...event.clipboardData.files];
         if (files.length) {
@@ -551,14 +635,9 @@ export function AlbumManagerPanel({
     >
       <div className="flex flex-wrap items-start justify-between gap-3">
         <div>
-          <p className="font-mono text-micro theme-subtle">content / photos</p>
-          <h2 id="album-manager-heading" className="mt-1 font-serif text-2xl">
-            gallery control room
+          <h2 id="album-manager-heading" className="sr-only">
+            Albums
           </h2>
-          <p className="mt-1 max-w-xl font-mono text-xs theme-subtle">
-            Durable albums, responsive images, ordering, details, covers, and publishing in one
-            place.
-          </p>
         </div>
         <div className="flex gap-2">
           <button
@@ -687,7 +766,7 @@ export function AlbumManagerPanel({
               >
                 <span className="block truncate">{album.title}</span>
                 <span className="mt-1 flex items-center gap-2 truncate theme-subtle">
-                  <span>{album.photos.length} photos ·</span>
+                  <span>{album.photos.length} photos</span>
                   <AdminStatus tone={adminToneForStatus(album.status ?? "published")}>
                     {album.status ?? "published"}
                   </AdminStatus>
@@ -801,6 +880,44 @@ export function AlbumManagerPanel({
               </div>
             </div>
 
+            {unfinished?.slug === selectedAlbum.slug ? (
+              <div className="space-y-3 rounded-md border theme-border p-4 font-mono text-xs">
+                <p role="alert" className="break-words">
+                  <AdminStatus tone="danger">{unfinished.message}</AdminStatus>
+                </p>
+                <div className="flex flex-wrap gap-2">
+                  <button
+                    type="button"
+                    onClick={() => void handleResumeUpload(false)}
+                    disabled={busy !== null}
+                    className="min-h-11 rounded border theme-border px-4 disabled:opacity-50"
+                  >
+                    try again
+                  </button>
+                  {"uploads" in unfinished ? (
+                    <button
+                      type="button"
+                      onClick={() => void handleResumeUpload(true)}
+                      disabled={busy !== null}
+                      className="min-h-11 rounded border theme-border px-4 disabled:opacity-50"
+                    >
+                      {unfinished.uploads.length > ALBUM_UPLOAD_GROUP_SIZE
+                        ? "skip these and continue"
+                        : "skip these"}
+                    </button>
+                  ) : null}
+                  <button
+                    type="button"
+                    onClick={() => setUnfinishedUpload(null)}
+                    disabled={busy !== null}
+                    className="min-h-11 px-4 disabled:opacity-50"
+                  >
+                    discard unfinished upload
+                  </button>
+                </div>
+              </div>
+            ) : null}
+
             <div
               data-file-drop-zone
               onDragOver={(event) => event.preventDefault()}
@@ -813,7 +930,7 @@ export function AlbumManagerPanel({
             >
               <p className="font-serif text-lg">drop photos here</p>
               <p className="mt-1 font-mono text-xs theme-subtle">
-                or drop images anywhere in the application · paste in this panel
+                or drop images anywhere in the application, paste in this panel
               </p>
               <button
                 type="button"

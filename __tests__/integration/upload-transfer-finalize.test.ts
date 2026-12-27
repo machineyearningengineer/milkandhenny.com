@@ -38,6 +38,9 @@ describe("upload transfer finalize", () => {
       }),
     }));
     vi.doMock("@/features/transfers/upload-access.server", () => ({
+      transferUploadLimits: vi
+        .fn()
+        .mockResolvedValue({ maxFileBytes: 50 * 1024 ** 3, maxTotalBytes: 100 * 1024 ** 3 }),
       requireTransferUploadAccess: vi.fn().mockResolvedValue({
         error: null,
         access: {

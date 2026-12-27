@@ -24,6 +24,9 @@ import {
   readManagedTicketOrders,
   rememberManagedTicketOrder,
 } from "@/features/tickets/order-cookie.server";
+import { plusOnesLeft, replyForTicket } from "@/features/invitation/store.server";
+import { INVITATION_PATH, MANAGE_PATH } from "@/features/invitation/types";
+import { hostChatUrl } from "@/features/invitation/whatsapp.server";
 import { resolveTicketOrderAccess } from "@/features/tickets/order-access";
 import { buildTicketQrPayload } from "@/features/tickets/qr.server";
 import { TicketsService } from "@/features/tickets/tickets-service.server";
@@ -57,13 +60,16 @@ export type TicketPageResult =
       };
       preview?: true;
       attendeeIdentity?: AttendeeTicketIdentity;
+      /** Straight to Abel on WhatsApp. Left out when no number is set, and the page offers the email. */
+      chatHref?: string;
+      invitation?: { href: string; plusOneHref?: string };
     };
 
 export const getTicketPageFn = createServerFn({ method: "GET" })
   .validator((data: { id: string; preview?: boolean }) => data)
   .handler(async ({ data }): Promise<TicketPageResult> => {
     if (data.preview) {
-      const auth = await authenticateRequest(getRequest(), "admin");
+      const auth = await authenticateRequest(getRequest(), "admin", "viewOperations");
       if (!auth.ok) return { found: false };
     }
     const loaded = await runEventOperationsResult(
@@ -126,17 +132,18 @@ export const getTicketPageFn = createServerFn({ method: "GET" })
       if (isPrimaryTicket) rememberManagedTicketOrder(ticket.orderId);
     }
 
-    const [album, checkpoints, participant] = await Promise.all([
+    const [album, checkpoints, participant, invitation] = await Promise.all([
       getEventAlbumView(event.slug),
       listCheckpoints(event.slug),
       participantForTicket(ticket.id),
+      data.preview ? null : replyForTicket(ticket.id).catch(() => null),
     ]);
     const attendeeIdentity = data.preview
       ? undefined
-      : await currentAttendeeTicketIdentity(ticket.id, event.slug).catch(() => ({
-          account: null,
-          personallyClaimed: false,
-        }));
+      : await currentAttendeeTicketIdentity(
+          ticket.id,
+          verifiedManagedOrders.includes(ticket.orderId),
+        ).catch((): AttendeeTicketIdentity => ({ account: null, standing: "open" }));
 
     return {
       found: true,
@@ -176,5 +183,17 @@ export const getTicketPageFn = createServerFn({ method: "GET" })
         : undefined,
       preview: data.preview ? true : undefined,
       attendeeIdentity,
+      chatHref: data.preview
+        ? undefined
+        : hostChatUrl(`Hi, it's ${ticket.holderName}. About my ${event.title} ticket: `),
+      invitation: invitation
+        ? {
+            href: MANAGE_PATH,
+            plusOneHref:
+              (await plusOnesLeft(ticket.id)).left > 0
+                ? `${INVITATION_PATH}?ticket=${encodeURIComponent(publicTicketId)}&bring=1`
+                : undefined,
+          }
+        : undefined,
     };
   });

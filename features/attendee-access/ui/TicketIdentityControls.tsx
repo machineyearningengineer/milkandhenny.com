@@ -8,11 +8,9 @@ import { claimTicketIdentityFn } from "../ticket-identity.functions";
 
 export function TicketIdentityControls({
   ticketId,
-  canManageOrder,
   initialIdentity,
 }: {
   ticketId: string;
-  canManageOrder: boolean;
   initialIdentity: AttendeeTicketIdentity;
 }) {
   const [identity, setIdentity] = useState(initialIdentity);
@@ -34,17 +32,10 @@ export function TicketIdentityControls({
     try {
       const result = await claimTicketIdentityFn({ data: { ticketId } });
       if (!result.ok) throw new Error(result.error);
-      setMessage("This ticket is now saved to You across devices.");
-      setIdentity((current) => ({
-        ...current,
-        personallyClaimed: true,
-        anotherClaimedTicketName: undefined,
-      }));
-      if (result.value.publicTicketId !== ticketId) {
-        window.location.replace(`/ticket/${encodeURIComponent(result.value.publicTicketId)}`);
-      }
+      setMessage("It’s on your account now. The QR code is the same.");
+      setIdentity((current) => ({ ...current, standing: "yours" }));
     } catch (error) {
-      setMessage(error instanceof Error ? error.message : "This ticket could not be claimed");
+      setMessage(error instanceof Error ? error.message : "That didn’t work. Try again.");
     } finally {
       setBusy(false);
     }
@@ -56,14 +47,14 @@ export function TicketIdentityControls({
     setMessage("");
     const result = await sendTicketOperationFn({
       data: {
-        action: identity.personallyClaimed ? "transfer" : "assign",
+        action: identity.standing === "yours" ? "transfer" : "assign",
         ticketId,
         recipientEmail,
       },
     });
     setMessage(
       result.ok
-        ? identity.personallyClaimed
+        ? identity.standing === "yours"
           ? "Transfer invitation sent. You keep the ticket until it is accepted."
           : "Assignment invitation sent. You can cancel it from You while it is pending."
         : result.error,
@@ -79,9 +70,7 @@ export function TicketIdentityControls({
     <TicketIdentityControlsView
       ticketId={ticketId}
       account={identity.account}
-      personallyClaimed={identity.personallyClaimed}
-      anotherClaimedTicketName={identity.anotherClaimedTicketName}
-      canManageOrder={canManageOrder}
+      standing={identity.standing}
       busy={busy}
       message={message}
       inAppBrowser={inAppBrowser}
@@ -98,9 +87,7 @@ export function TicketIdentityControls({
 export function TicketIdentityControlsView({
   ticketId,
   account,
-  personallyClaimed,
-  anotherClaimedTicketName,
-  canManageOrder,
+  standing,
   busy,
   message,
   inAppBrowser,
@@ -113,9 +100,7 @@ export function TicketIdentityControlsView({
 }: {
   ticketId: string;
   account: Pick<AttendeeAccount, "name"> | null;
-  personallyClaimed: boolean;
-  anotherClaimedTicketName?: string;
-  canManageOrder: boolean;
+  standing: AttendeeTicketIdentity["standing"];
   busy: boolean;
   message: string;
   inAppBrowser: boolean;
@@ -126,12 +111,24 @@ export function TicketIdentityControlsView({
   onSend: (event: FormEvent<HTMLFormElement>) => void;
   onToggleSend: () => void;
 }) {
+  const yours = standing === "yours";
   return (
-    <section id="ticket-recovery" aria-label="Keep this ticket across devices" className="mt-3">
-      {personallyClaimed ? (
+    <section id="ticket-recovery" aria-label="Your account and this ticket" className="mt-3">
+      {!account ? (
+        <p className="font-mono text-micro theme-muted">
+          keep this ticket on your account ·{" "}
+          <Link
+            to="/access"
+            search={{ returnTo: `/ticket/${ticketId}` }}
+            className="inline-flex min-h-11 items-center underline hover:opacity-70"
+          >
+            sign in
+          </Link>
+        </p>
+      ) : yours || standing === "bought" ? (
         <div>
           <p className="font-mono text-micro theme-muted">
-            saved to your account{account?.name ? ` as ${account.name}` : ""} ·{" "}
+            on your account{account.name ? ` as ${account.name}` : ""} ·{" "}
             <Link to="/my" className="inline-flex min-h-11 items-center underline hover:opacity-70">
               manage
             </Link>
@@ -144,46 +141,17 @@ export function TicketIdentityControlsView({
             send to someone
           </button>
         </div>
-      ) : account ? (
-        <div className="flex flex-wrap gap-x-5">
-          <button
-            type="button"
-            disabled={busy}
-            onClick={onClaim}
-            className="min-h-11 py-3 font-mono text-micro theme-muted underline hover:opacity-70 disabled:opacity-50"
-          >
-            {busy
-              ? "saving…"
-              : anotherClaimedTicketName
-                ? "save this ticket instead"
-                : "save this ticket"}
-          </button>
-          {anotherClaimedTicketName ? (
-            <span className="inline-flex min-h-11 items-center font-mono text-micro theme-faint">
-              keep {anotherClaimedTicketName} saved
-            </span>
-          ) : null}
-          {canManageOrder ? (
-            <button
-              type="button"
-              onClick={onToggleSend}
-              className="min-h-11 py-3 font-mono text-micro underline hover:opacity-70"
-            >
-              send to someone
-            </button>
-          ) : null}
-        </div>
+      ) : standing === "taken" ? (
+        <p className="font-mono text-micro theme-muted">on someone else’s account</p>
       ) : (
-        <p className="font-mono text-micro theme-muted">
-          save this ticket across devices ·{" "}
-          <Link
-            to="/access"
-            search={{ returnTo: `/ticket/${ticketId}` }}
-            className="inline-flex min-h-11 items-center underline hover:opacity-70"
-          >
-            verify your email
-          </Link>
-        </p>
+        <button
+          type="button"
+          disabled={busy}
+          onClick={onClaim}
+          className="min-h-11 py-3 font-mono text-micro underline hover:opacity-70 disabled:opacity-50"
+        >
+          {busy ? "one sec…" : "this is my ticket"}
+        </button>
       )}
       {showSend ? (
         <form onSubmit={onSend} className="mt-3 border-y theme-border py-4">
@@ -205,12 +173,12 @@ export function TicketIdentityControlsView({
               disabled={busy}
               className="min-h-11 border theme-border px-4 font-mono text-xs hover:opacity-70 disabled:opacity-50"
             >
-              {busy ? "sending…" : personallyClaimed ? "review and transfer" : "send assignment"}
+              {busy ? "sending…" : yours ? "review and transfer" : "send assignment"}
             </button>
           </div>
           <EmailAddressNotice email={recipientEmail} onAcceptSuggestion={onRecipientEmailChange} />
           <p className="mt-2 font-mono text-micro leading-relaxed theme-muted">
-            {personallyClaimed
+            {yours
               ? "You remain the holder until the recipient accepts. Refund changes pause while pending."
               : "The recipient receives only this child ticket, never the rest of the order."}
           </p>

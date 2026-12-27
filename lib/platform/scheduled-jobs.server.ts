@@ -2,6 +2,7 @@ import { randomUUID } from "node:crypto";
 import { Cause, Data, Effect } from "effect";
 import type { QueryResultRow } from "pg";
 
+import { describeError } from "./error-details.server";
 import { log } from "./logger.server";
 import { query, transaction } from "./postgres.server";
 
@@ -59,8 +60,7 @@ function positiveMilliseconds(value: number, label: string): number {
 }
 
 function safeError(error: unknown): string {
-  const message = error instanceof Error ? error.message : String(error);
-  return message.slice(0, 1_000);
+  return describeError(error).message.slice(0, 1_000);
 }
 
 function iso(value: Date | string | null): string | null {

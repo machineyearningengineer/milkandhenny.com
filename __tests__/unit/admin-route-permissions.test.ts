@@ -5,9 +5,7 @@ import { describe, expect, it } from "vitest";
 import { __authorizationTesting } from "@/features/auth/internal/authorization.server";
 
 /**
- * Named-admin authorization maps API paths to required permissions by
- * substring, which works only while every admin route actually matches the
- * rule its author expected. This walks the real route tree so that adding an
+ * Named-admin authorization reads one table of paths. This walks the real route tree so that adding an
  * admin route without deciding its permission fails loudly here instead of
  * silently landing on the fallback.
  */
@@ -78,24 +76,25 @@ const EXPECTED: Record<string, { GET: string | null; POST: string | null }> = {
   "/api/admin/email": { GET: "manageCommunications", POST: "manageCommunications" },
   "/api/admin/events": { GET: "viewOperations", POST: "manageEvents" },
   "/api/admin/events/sample-slug": { GET: "viewOperations", POST: "manageEvents" },
-  "/api/admin/events/sample-slug/checkpoints": { GET: "viewOperations", POST: "manageEvents" },
-  "/api/admin/events/sample-slug/drop": { GET: "viewOperations", POST: "manageEvents" },
+  "/api/admin/events/sample-slug/checkpoints": { GET: "manageEvents", POST: "manageEvents" },
+  "/api/admin/events/sample-slug/drop": { GET: "manageEvents", POST: "manageEvents" },
   "/api/admin/events/sample-slug/email": {
     GET: "manageCommunications",
     POST: "manageCommunications",
   },
   "/api/admin/events/sample-slug/guest-requests": {
-    GET: "viewOperations",
+    GET: "manageEvents",
     POST: "manageEvents",
   },
+  "/api/admin/events/sample-slug/invitation": { GET: "manageEvents", POST: "manageEvents" },
   "/api/admin/events/sample-slug/scanner-links": {
-    GET: "viewOperations",
+    GET: "manageEvents",
     POST: "manageEvents",
   },
   "/api/admin/events/sample-slug/scoring": { GET: "manageScoring", POST: "manageScoring" },
-  "/api/admin/events/sample-slug/staff-access": { GET: "viewOperations", POST: "manageEvents" },
-  "/api/admin/events/sample-slug/tickets": { GET: "viewOperations", POST: "manageTickets" },
-  "/api/admin/events/sample-slug/waitlist": { GET: "viewOperations", POST: "manageEvents" },
+  "/api/admin/events/sample-slug/staff-access": { GET: "manageEvents", POST: "manageEvents" },
+  "/api/admin/events/sample-slug/tickets": { GET: "manageTickets", POST: "manageTickets" },
+  "/api/admin/events/sample-slug/waitlist": { GET: "manageEvents", POST: "manageEvents" },
   "/api/admin/game-pools": { GET: "manageScoring", POST: "manageScoring" },
   "/api/admin/game-pools/sample-id": { GET: "manageScoring", POST: "manageScoring" },
   "/api/admin/hot-and-cold-review": { GET: "manageScoring", POST: "manageScoring" },
@@ -116,10 +115,10 @@ const EXPECTED: Record<string, { GET: string | null; POST: string | null }> = {
   "/api/admin/pitches": { GET: "manageContent", POST: "manageContent" },
   "/api/admin/reports": { GET: "viewAudit", POST: "viewAudit" },
   "/api/admin/step-up": { GET: null, POST: null },
-  "/api/admin/surveys": { GET: "manageContent", POST: "manageContent" },
-  "/api/admin/surveys/sample-id": { GET: "manageContent", POST: "manageContent" },
-  "/api/admin/polls": { GET: "manageContent", POST: "manageContent" },
-  "/api/admin/polls/sample-id": { GET: "manageContent", POST: "manageContent" },
+  "/api/admin/surveys": { GET: "manageCommunications", POST: "manageCommunications" },
+  "/api/admin/surveys/sample-id": { GET: "manageCommunications", POST: "manageCommunications" },
+  "/api/admin/polls": { GET: "manageCommunications", POST: "manageCommunications" },
+  "/api/admin/polls/sample-id": { GET: "manageCommunications", POST: "manageCommunications" },
   "/api/admin/tokens/revoke": { GET: "manageGlobalSettings", POST: "manageGlobalSettings" },
   "/api/admin/tokens/sessions": { GET: "manageGlobalSettings", POST: "manageGlobalSettings" },
   "/api/admin/tokens/sessions/sample-jti": {
@@ -164,6 +163,27 @@ describe("named-admin route permissions", () => {
     const request = new Request("https://milkandhenny.com/api/admin/events/sample-slug/tickets", {
       method: "POST",
       body: JSON.stringify({ action: "refund" }),
+      headers: { "content-type": "application/json" },
+    });
+    expect(await __authorizationTesting.requiredNamedAdminPermission(request, "admin")).toBe(
+      "executeRefunds",
+    );
+  });
+
+  it("is not changed by what an event or a page is called", async () => {
+    for (const slug of ["people-power", "email-from-mum", "pitch-night", "scoring", "tickets"]) {
+      expect(await permissionFor(`/api/admin/events/${slug}`, "POST")).toBe("manageEvents");
+      expect(await permissionFor(`/api/admin/events/${slug}/tickets`, "POST")).toBe(
+        "manageTickets",
+      );
+    }
+    expect(await permissionFor("/api/admin/not-decided-yet", "GET")).toBe("manageGlobalSettings");
+  });
+
+  it("asks for the refund permission however the action is spaced", async () => {
+    const request = new Request("https://milkandhenny.com/api/admin/events/sample-slug/tickets", {
+      method: "POST",
+      body: JSON.stringify({ action: " refund" }),
       headers: { "content-type": "application/json" },
     });
     expect(await __authorizationTesting.requiredNamedAdminPermission(request, "admin")).toBe(

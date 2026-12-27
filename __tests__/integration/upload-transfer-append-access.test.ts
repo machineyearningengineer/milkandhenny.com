@@ -149,6 +149,7 @@ describe("transfer append owner access", () => {
       }),
     }));
     vi.doMock("@/features/attendee-access/account-permissions.server", () => ({
+      accountUploadLimit: vi.fn().mockResolvedValue(undefined),
       personHasAccountPermission: vi.fn().mockResolvedValue(true),
     }));
     mockStore(false, "person-1");

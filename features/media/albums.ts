@@ -1,6 +1,9 @@
 import type { FocalPreset } from "./focal";
 import type { ResponsiveImageMetadata } from "./image";
 
+/** Photos processed and saved together. Small enough to finish well inside one request. */
+export const ALBUM_UPLOAD_GROUP_SIZE = 5;
+
 const SAFE_ALBUM_PHOTO_ID = /^[A-Za-z0-9][A-Za-z0-9._-]*$/;
 
 export function isSafeAlbumPhotoId(value: string): boolean {
@@ -40,6 +43,15 @@ export interface Album {
   status?: "draft" | "publishing" | "published";
   updatedAt?: string;
   revision?: number;
+}
+
+/** What album lists need: the cover and a count, not every photo. */
+export interface AlbumSummary {
+  slug: string;
+  title: string;
+  date: string;
+  photoCount: number;
+  cover?: Photo;
 }
 
 export type { FocalPreset } from "./focal";

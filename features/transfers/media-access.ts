@@ -2,6 +2,9 @@ import type { TransferData } from "./types";
 
 type TransferMediaVariant = "primary" | "original" | "thumb" | "full";
 
+/** The part of a transfer that media signing reads. */
+type TransferMediaSource = Pick<TransferData, "id" | "expiresAt" | "files">;
+
 type TransferMediaTarget = {
   key: string;
   filename: string;
@@ -9,7 +12,7 @@ type TransferMediaTarget = {
 };
 
 function resolveTransferMediaTarget(
-  transfer: TransferData,
+  transfer: TransferMediaSource,
   fileId: string,
   variant: TransferMediaVariant,
 ): TransferMediaTarget | null {
@@ -87,4 +90,4 @@ export {
   resolveTransferMediaTarget,
   transferContainsStorageKey,
 };
-export type { TransferMediaTarget, TransferMediaVariant };
+export type { TransferMediaSource, TransferMediaTarget, TransferMediaVariant };

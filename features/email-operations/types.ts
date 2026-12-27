@@ -62,6 +62,8 @@ export interface EmailSuppression {
   reason: "bounced" | "complained";
   firstOccurredAt: string;
   lastOccurredAt: string;
+  /** Somebody, or a corrected address, has dealt with it. The block stays on. */
+  reviewed: boolean;
 }
 
 export interface EmailOperationsOverview {

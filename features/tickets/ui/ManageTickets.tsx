@@ -81,9 +81,9 @@ export function ManageTickets({
           return;
         }
         setMessage(
-          outcome.state === "failed"
-            ? outcome.message
-            : "That ticket change could not be found. No ticket was changed.",
+          outcome.state === "unknown"
+            ? "That ticket change could not be found. No ticket was changed."
+            : outcome.message,
         );
         setState("error");
       })

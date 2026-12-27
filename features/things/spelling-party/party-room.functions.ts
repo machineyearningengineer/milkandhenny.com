@@ -91,7 +91,8 @@ function clue(value: unknown): PartyClueKind {
 
 function playerAction(value: unknown): PartyPlayerAction {
   const data = record(value);
-  const id = actionId(data.actionId);
+  // Pages opened before drafts had short IDs send up to about 90 characters.
+  const id = text(data.actionId, 120);
   if (data.type === "readiness.set" && typeof data.ready === "boolean")
     return { actionId: id, type: data.type, ready: data.ready };
   if (data.type === "room.leave") return { actionId: id, type: data.type };

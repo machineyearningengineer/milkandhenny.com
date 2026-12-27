@@ -291,6 +291,205 @@ describe("Centre rooms", () => {
     expect(replay.ok && replay.players[0].route.wallHits).toBe(2);
   });
 
+  describe("when a racer is missing", () => {
+    async function race(...names: string[]) {
+      vi.useFakeTimers();
+      vi.setSystemTime(new Date("2026-08-08T15:00:00Z"));
+      const created = await createCentreRoom({
+        hostName: "Abel",
+        difficulty: 1,
+        delayedRivals: false,
+        officialResultChannelId: "gsc_missing",
+      });
+      const seats: Seat[] = [
+        { roomId: created.roomId, playerId: created.playerId, playerToken: created.playerToken },
+      ];
+      for (const name of names) {
+        const joined = await joinCentreRoom({
+          roomId: created.roomId,
+          joinToken: created.joinToken,
+          name,
+        });
+        if (!joined.ok) throw new Error(joined.error);
+        seats.push({
+          roomId: created.roomId,
+          playerId: joined.playerId,
+          playerToken: joined.playerToken,
+        });
+      }
+      await applyCentreAction({ ...seats[0], action: { type: "game.start" } });
+      return seats;
+    }
+    const arm = (seat: Seat) =>
+      applyCentreAction({ ...seat, action: { type: "arming.set", armed: true } });
+    const giveUp = async (seat: Seat) =>
+      applyCentreAction({
+        ...seat,
+        action: {
+          type: "race.retire",
+          courseHash: (await snapshot(seat)).course!.hash,
+          route: { segments: [], wallHits: 0 },
+        },
+      });
+
+    it("ends the race when one gives up and the last racer leaves", async () => {
+      const [host, guest] = await race("Maya");
+      await arm(host);
+      const armed = await arm(guest);
+      vi.setSystemTime(armed.snapshot!.course!.startsAt! + 10);
+      expect((await giveUp(host)).snapshot?.phase).toBe("racing");
+      await applyCentreAction({ ...guest, action: { type: "player.leave" } });
+      const after = await snapshot(host);
+      expect(after.phase).toBe("finished");
+      expect(after.canControl).toBe(true);
+    });
+
+    it("lets the host start without a player who never taps in", async () => {
+      const [host, guest, absent] = await race("Maya", "Sam");
+      const skip = (seat: Seat) => applyCentreAction({ ...seat, action: { type: "arming.skip" } });
+      await arm(guest);
+      expect(await skip(guest)).toMatchObject({ accepted: false });
+      expect(await skip(host)).toMatchObject({ accepted: false });
+      expect((await snapshot(host)).phase).toBe("arming");
+
+      await arm(host);
+      const started = await skip(host);
+      expect(started).toMatchObject({ accepted: true, snapshot: { phase: "countdown" } });
+      expect(started.snapshot!.players.map(({ retired }) => retired)).toEqual([false, false, true]);
+
+      vi.setSystemTime(started.snapshot!.course!.startsAt! + 10);
+      expect((await snapshot(absent)).phase).toBe("racing");
+      await giveUp(host);
+      expect((await giveUp(guest)).snapshot?.phase).toBe("finished");
+
+      // Sitting out lasts for one race.
+      const next = await applyCentreAction({ ...host, action: { type: "game.replay" } });
+      expect(next.snapshot!.players.every(({ retired }) => !retired)).toBe(true);
+    });
+
+    const end = (seat: Seat, courseHash: string) =>
+      applyCentreAction({ ...seat, action: { type: "race.end", courseHash } });
+    async function go(seats: Seat[]) {
+      for (const seat of seats) await arm(seat);
+      const startsAt = (await snapshot(seats[0])).course!.startsAt!;
+      vi.setSystemTime(startsAt + 10);
+      const racing = await snapshot(seats[0]);
+      expect(racing.phase).toBe("racing");
+      return { ...racing.course!, startsAt };
+    }
+    async function finish(seat: Seat, elapsedMs: number) {
+      const { course, players } = await snapshot(seat);
+      const entrance = players.find(({ id }) => id === seat.playerId)!.entranceIndex!;
+      return applyCentreAction({
+        ...seat,
+        action: {
+          type: "race.finish",
+          courseHash: course!.hash,
+          route: solvedRoute(generateCentreMaze(course!), entrance, elapsedMs),
+          claimedElapsedMs: elapsedMs,
+        },
+      });
+    }
+
+    it("lets the host end a race that nobody finished when a phone has died", async () => {
+      const [host, guest] = await race("Maya");
+      const course = await go([host, guest]);
+      await giveUp(host);
+      vi.setSystemTime(course.startsAt + 120_000);
+      expect((await snapshot(host)).phase).toBe("racing");
+
+      const ended = await end(host, course.hash);
+      expect(ended).toMatchObject({ accepted: true, snapshot: { phase: "finished" } });
+      expect(ended.snapshot!.players.map(({ place }) => place)).toEqual([null, null]);
+      // The dead phone did not finish, but its player never gave up.
+      expect(ended.snapshot!.players.map(({ retired }) => retired)).toEqual([true, false]);
+      expect(deliveredResults).toHaveLength(1);
+      expect(deliveredResults[0].players).toMatchObject([
+        { outcome: "did-not-finish", won: false },
+        { outcome: "did-not-finish", won: false },
+      ]);
+      expect(await readCentreReplay(host)).toMatchObject({ ok: true });
+    });
+
+    it("keeps finished times when the host ends the race, and ignores a finish that lands after", async () => {
+      const [host, guest] = await race("Maya");
+      const course = await go([host, guest]);
+      vi.setSystemTime(course.startsAt + 2_000);
+      const finished = (await finish(host, 2_000)).snapshot!;
+      expect(finished.phase).toBe("finishing");
+
+      const ended = (await end(host, course.hash)).snapshot!;
+      expect(ended.phase).toBe("finished");
+      expect(ended.players).toEqual(finished.players);
+      expect(ended.players[0]).toMatchObject({ place: 1, elapsedMs: 2_000 });
+
+      vi.setSystemTime(course.startsAt + 2_100);
+      expect(await finish(guest, 1_900)).toMatchObject({ accepted: false });
+      expect((await snapshot(host)).players).toEqual(ended.players);
+      expect(deliveredResults).toHaveLength(1);
+
+      // The late phone then sends its route, which the replay shows as not finished.
+      await giveUp(guest);
+      const replay = await readCentreReplay(host);
+      expect(replay.ok && replay.players).toMatchObject([
+        { playerId: host.playerId, finished: true, elapsedMs: 2_000 },
+        { playerId: guest.playerId, finished: false },
+      ]);
+      expect(deliveredResults).toHaveLength(1);
+    });
+
+    it("ends only the running race the host tapped in", async () => {
+      const [host, guest] = await race("Maya");
+      const refused = async (seat: Seat, courseHash: string) => {
+        const before = await snapshot(host);
+        expect(await end(seat, courseHash)).toMatchObject({ accepted: false });
+        expect(await snapshot(host)).toEqual(before);
+      };
+      const first = (await snapshot(host)).course!.hash;
+      await refused(host, first);
+      await arm(host);
+      await arm(guest);
+      expect((await snapshot(host)).phase).toBe("countdown");
+      await refused(host, first);
+      await go([host, guest]);
+      await refused(guest, first);
+      expect(await end(host, first)).toMatchObject({ accepted: true });
+      await refused(host, first);
+      expect(deliveredResults).toHaveLength(1);
+
+      await applyCentreAction({ ...host, action: { type: "game.replay" } });
+      const second = await go([host, guest]);
+      expect(second.hash).not.toBe(first);
+      await refused(host, first);
+      expect(await end(host, second.hash)).toMatchObject({ accepted: true });
+    });
+
+    it("lets whoever is host now end the race", async () => {
+      const [host, guest] = await race("Maya");
+      const course = await go([host, guest]);
+      await applyCentreAction({
+        ...host,
+        action: { type: "host.pass", playerId: guest.playerId },
+      });
+      expect(await end(host, course.hash)).toMatchObject({ accepted: false });
+      expect(await end(guest, course.hash)).toMatchObject({ accepted: true });
+    });
+
+    it("lets another racer end the race once the host's phone has been silent", async () => {
+      const [host, guest] = await race("Maya");
+      const course = await go([host, guest]);
+      vi.setSystemTime(course.startsAt + 30_000);
+      expect((await snapshot(guest)).canControl).toBe(false);
+      expect(await end(guest, course.hash)).toMatchObject({ accepted: false });
+      vi.setSystemTime(course.startsAt + 36_000);
+      expect((await snapshot(guest)).canControl).toBe(true);
+      expect(await end(guest, course.hash)).toMatchObject({
+        accepted: true,
+        snapshot: { phase: "finished", hostPlayerId: host.playerId },
+      });
+    });
+  });
+
   it("rejects a direct line that crosses the maze walls", async () => {
     vi.useFakeTimers();
     vi.setSystemTime(new Date("2026-08-08T13:00:00Z"));

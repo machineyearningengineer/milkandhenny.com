@@ -27,6 +27,9 @@ import {
   restorePitchBackupForOwner,
   restorePitchDeckFromTrash,
   restorePitchDeckFromTrashForOwner,
+  returnPitchDeckToDraftForAdmin,
+  setPitchDeckArchived,
+  setPitchDeckLifecycleForAdmin,
   syncPitchDeck,
 } from "@/features/things/pitches/store.server";
 import {
@@ -506,6 +509,74 @@ describeWithDatabase("pitch storage (postgres)", () => {
     // Restoring an already active pitch is a no-op rather than an error.
     const again = await restorePitchDeckFromTrashForOwner(deckId, ownerToken);
     expect(again.ok).toBe(true);
+  });
+
+  it("lists only published pitches on the wall", async () => {
+    const deckId = await createPublishedPitch("returned_12");
+    const listed = async () => (await listPublicPitchDecks()).decks.some(({ id }) => id === deckId);
+    expect(await listed()).toBe(true);
+
+    expect(await returnPitchDeckToDraftForAdmin(deckId)).toBeTruthy();
+    expect(await listed()).toBe(false);
+  });
+
+  it.each([
+    ["returned to draft", null, returnPitchDeckToDraftForAdmin],
+    ["made active", "archived", (id: string) => setPitchDeckLifecycleForAdmin(id, "active")],
+    ["unarchived", "archived", (id: string) => setPitchDeckArchived(id, false)],
+    ["taken out of Trash", "trashed", restorePitchDeckFromTrash],
+  ] as const)("starts a fresh draft clock when a pitch is %s", async (name, before, bringBack) => {
+    const slug = name.replaceAll(" ", "_").toLowerCase();
+    const created = await createPitchDeck({
+      createRequestId: `create_clock_${slug}`,
+      ownerName: "Alice",
+      ownerEmail: "alice@example.com",
+      ownerToken: createPitchOwnerToken(),
+      title: `Clock ${name}`,
+      document: documentWith([]),
+    });
+    if (!created.ok) throw new Error(created.error);
+    const deckId = created.value.deck.id;
+    await query(
+      `update pitch_decks
+          set lifecycle = coalesce($2, lifecycle), draft_expires_at = now() - interval '1 hour'
+        where id = $1`,
+      [deckId, before],
+    );
+
+    const back = await bringBack(deckId);
+    expect(back?.lifecycle).toBe("active");
+    expect(new Date(back!.draftExpiresAt).getTime()).toBeGreaterThan(Date.now());
+  });
+
+  it("keeps a recently restored draft whose stored expiry is in the past", async () => {
+    const ownerToken = createPitchOwnerToken();
+    const created = await createPitchDeck({
+      createRequestId: "create_clock_older_row",
+      ownerName: "Alice",
+      ownerEmail: "alice@example.com",
+      ownerToken,
+      title: "Restored earlier",
+      document: documentWith([]),
+    });
+    if (!created.ok) throw new Error(created.error);
+    const deckId = created.value.deck.id;
+    await markPitchDeckDeletingForAdmin(deckId, "Restored earlier");
+    await restorePitchDeckFromTrash(deckId);
+    await query(
+      `update pitch_decks set draft_expires_at = now() - interval '1 hour' where id = $1`,
+      [deckId],
+    );
+
+    await markExpiredPitchDecksDeleting();
+    expect(await readOwnedPitchDeckStatus(deckId, ownerToken)).toMatchObject({ state: "active" });
+
+    await query(
+      `update pitch_audit_events set created_at = now() - interval '30 days' where deck_id = $1`,
+      [deckId],
+    );
+    await markExpiredPitchDecksDeleting();
+    expect(await readOwnedPitchDeckStatus(deckId, ownerToken)).toMatchObject({ state: "trashed" });
   });
 
   it("checkpoints destructive saves and lets the owner move backward and forward", async () => {

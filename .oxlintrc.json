@@ -11,6 +11,7 @@
     ".tanstack/**",
     "coverage/**",
     "node_modules/**",
+    "public/invitation/**",
     "src/routeTree.gen.ts"
   ],
   "settings": {

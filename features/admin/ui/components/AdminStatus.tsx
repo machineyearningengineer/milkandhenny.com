@@ -2,27 +2,11 @@ import type { ReactNode } from "react";
 
 export type AdminStatusTone = "positive" | "attention" | "danger" | "neutral";
 
-const TONE_CLASSES: Record<AdminStatusTone, { dot: string; text: string; border: string }> = {
-  positive: {
-    dot: "bg-[var(--status-positive)]",
-    text: "text-[var(--status-positive)]",
-    border: "border-[var(--status-positive)]",
-  },
-  attention: {
-    dot: "bg-[var(--status-attention)]",
-    text: "text-[var(--status-attention)]",
-    border: "border-[var(--status-attention)]",
-  },
-  danger: {
-    dot: "bg-[var(--status-danger)]",
-    text: "text-[var(--status-danger)]",
-    border: "border-[var(--status-danger)]",
-  },
-  neutral: {
-    dot: "bg-[var(--stone-400)]",
-    text: "theme-muted",
-    border: "theme-border-strong",
-  },
+const TONE_CLASSES: Record<AdminStatusTone, string> = {
+  positive: "text-[var(--status-positive)]",
+  attention: "text-[var(--status-attention)]",
+  danger: "text-[var(--status-danger)]",
+  neutral: "theme-muted",
 };
 
 const DANGER_STATE =
@@ -41,11 +25,7 @@ export function adminToneForStatus(status: string | null | undefined): AdminStat
 }
 
 export function adminToneTextClass(tone: AdminStatusTone): string {
-  return TONE_CLASSES[tone].text;
-}
-
-export function adminToneBorderClass(tone: AdminStatusTone): string {
-  return TONE_CLASSES[tone].border;
+  return TONE_CLASSES[tone];
 }
 
 export function AdminStatus({
@@ -57,12 +37,5 @@ export function AdminStatus({
   tone: AdminStatusTone;
   className?: string;
 }) {
-  const classes = TONE_CLASSES[tone];
-
-  return (
-    <span className={`inline-flex items-center gap-1.5 ${classes.text} ${className}`}>
-      <span aria-hidden="true" className={`size-1.5 shrink-0 rounded-full ${classes.dot}`} />
-      <span>{children}</span>
-    </span>
-  );
+  return <span className={`${TONE_CLASSES[tone]} ${className}`}>{children}</span>;
 }
