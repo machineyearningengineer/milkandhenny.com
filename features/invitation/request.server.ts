@@ -1,5 +1,6 @@
 import { getClientIp } from "@/features/auth/auth.server";
 import { reserveRateLimit } from "@/lib/platform/rate-limit.server";
+import { MAX_RELATION } from "./types";
 
 const MAX_BODY_CHARS = 200_000;
 
@@ -41,6 +42,12 @@ export function cleanName(value: unknown): string | null {
   if (typeof value !== "string") return null;
   const name = value.replace(/\s+/g, " ").trim();
   return name && name.length <= 120 ? name : null;
+}
+
+/** Optional, so a long answer is trimmed rather than sent back. */
+export function readRelation(value: unknown): string | undefined {
+  if (typeof value !== "string") return undefined;
+  return value.replace(/\s+/g, " ").trim().slice(0, MAX_RELATION).trim() || undefined;
 }
 
 /** Keeps the digits people type and how they grouped the country code; null when it is no number. */

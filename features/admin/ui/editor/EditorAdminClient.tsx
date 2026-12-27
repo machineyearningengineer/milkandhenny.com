@@ -28,7 +28,7 @@ import { useMediaPreviewState } from "./hooks/useMediaPreviewState";
 import { buildWordShareUrl } from "@/features/words/routes";
 import { useActionDialog } from "@/hooks/useActionDialog";
 import { useAdminAuth } from "@/features/auth/useAdminAuth";
-import { AdminStatus, adminToneBorderClass } from "../components/AdminStatus";
+import { AdminStatus } from "../components/AdminStatus";
 import { copyText } from "@/lib/client/share";
 import type {
   NoteMeta,
@@ -1107,12 +1107,7 @@ export function EditorAdminClient({ initialSlug }: { initialSlug?: string }) {
       </header>
 
       {(status || error) && (
-        <div
-          className={`mb-4 space-y-1 border-l-2 pl-3 font-mono text-xs ${adminToneBorderClass(
-            error ? "danger" : "positive",
-          )}`}
-          aria-live="polite"
-        >
+        <div className="mb-4 space-y-1 font-mono text-xs" aria-live="polite">
           {status ? (
             <p role="status">
               <AdminStatus tone="positive">{status}</AdminStatus>

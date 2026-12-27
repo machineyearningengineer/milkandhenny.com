@@ -34,6 +34,8 @@ export type AppendLimits = {
   maxFiles?: number;
   /** Per-file byte cap within the multipart object limit. */
   maxFileBytes?: number;
+  /** Files the whole transfer can hold, when it's more than an ordinary one. */
+  maxAlbumFiles?: number;
   /** Guests share one album, so its private delete link is not theirs to have. */
   hideOwnerLink?: boolean;
   /** Total live bytes after this batch is recorded. */
@@ -76,8 +78,13 @@ async function prepare(
 
   const transfer = await getTransfer(transferId);
   if (!transfer) return reject("Transfer not found or expired", 404);
-  if (transfer.files.length + rawFiles.length > MAX_TRANSFER_FILES) {
-    return reject(`A transfer can contain at most ${MAX_TRANSFER_FILES} files`, 409);
+  if (transfer.files.length + rawFiles.length > (limits.maxAlbumFiles ?? MAX_TRANSFER_FILES)) {
+    return reject(
+      limits.maxAlbumFiles
+        ? "The album is full. Tell the host."
+        : `A transfer can contain at most ${MAX_TRANSFER_FILES} files`,
+      409,
+    );
   }
 
   const remainingTtlSeconds = Math.floor(
@@ -188,7 +195,7 @@ export async function appendPresign(
           transferId,
           files,
           uploadUrlTtlSeconds,
-          maxFiles: MAX_TRANSFER_FILES,
+          maxFiles: limits.maxAlbumFiles ?? MAX_TRANSFER_FILES,
           maxTotalBytes: limits.maxTotalBytes,
         });
       }),
@@ -284,7 +291,7 @@ export async function appendFinalize(
         return yield* transfers.finalizeAppend({
           transferId,
           files,
-          maxFiles: MAX_TRANSFER_FILES,
+          maxFiles: limits.maxAlbumFiles ?? MAX_TRANSFER_FILES,
           maxTotalBytes: limits.maxTotalBytes,
         });
       }),

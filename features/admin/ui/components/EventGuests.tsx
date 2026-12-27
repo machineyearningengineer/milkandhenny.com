@@ -15,7 +15,7 @@ import type { GuestRequestRecord } from "@/features/tickets/checkpoint-types";
 import { useAdminAutoRefresh } from "../hooks/useAdminAutoRefresh";
 import { AdminFormAction } from "./AdminFormAction";
 import { useRemembered } from "../hooks/useRemembered";
-import { AdminStatus, adminToneBorderClass, type AdminStatusTone } from "./AdminStatus";
+import { AdminStatus, adminToneTextClass, type AdminStatusTone } from "./AdminStatus";
 import { AdminTextField as Field } from "./AdminTextField";
 import { EventWaitlistPanel } from "./EventWaitlistPanel";
 import {
@@ -311,7 +311,7 @@ function GuestRequestsAdmin({
   if (requests === null || pending.length === 0) return null;
 
   return (
-    <div className={`mb-5 border-l-2 pl-3 ${adminToneBorderClass("attention")}`}>
+    <div className="mb-6">
       <h3 className="font-mono text-xs font-bold">asked for at the door</h3>
       <ul className="mt-2 divide-y theme-divide">
         {pending.map((request) => (
@@ -767,7 +767,7 @@ export function EventGuests({
                     {ticket.activeExchange ? (
                       <p
                         role={ticket.activeExchange.errorMessage ? "alert" : "status"}
-                        className={`mt-2 border-l-2 pl-3 font-mono text-micro ${adminToneBorderClass(
+                        className={`mt-2 font-mono text-micro ${adminToneTextClass(
                           ticket.activeExchange.errorMessage ? "danger" : "attention",
                         )}`}
                       >

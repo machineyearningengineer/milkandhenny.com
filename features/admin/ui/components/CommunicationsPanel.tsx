@@ -2,7 +2,7 @@
 
 import { useAdminDraftState } from "../hooks/useAdminDraftState";
 
-import { useCallback, useEffect, useMemo, useState, type FormEvent } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { readCommunicationsWorkspaceFn } from "@/features/communications/admin-workspace.functions";
 import { adminSurveyResponsesQuery } from "@/features/surveys/admin-survey-responses.queries";
@@ -568,6 +568,7 @@ export function CommunicationsPanel({
       setBusy(false);
     }
   };
+  const sending = useRef<{ same: string; id: string } | null>(null);
   const save = async (mode: "draft" | "schedule" | "now") => {
     setBusy(true);
     try {
@@ -587,7 +588,7 @@ export function CommunicationsPanel({
           : mode === "now"
             ? new Date().toISOString()
             : fromZonedDateTimeInput(scheduledAt, "UTC");
-      await post({
+      const message = {
         kind,
         audience,
         eventSlug: composeEvent || null,
@@ -595,8 +596,12 @@ export function CommunicationsPanel({
         body,
         media,
         selectedContactHashes: [...selected],
-        scheduledAt: sendAt,
-      });
+      };
+      // The same message keeps its id until it's saved, so pressing send twice sends once.
+      const same = JSON.stringify([message, mode === "now" ? "now" : sendAt]);
+      if (sending.current?.same !== same) sending.current = { same, id: crypto.randomUUID() };
+      await post({ ...message, scheduledAt: sendAt, requestId: sending.current.id });
+      sending.current = null;
       onStatus(
         mode === "draft"
           ? "Draft saved."

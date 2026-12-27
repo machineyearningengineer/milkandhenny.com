@@ -1341,7 +1341,9 @@ async function claimDueStages(): Promise<ClaimedCommunicationStage[]> {
          select s.id
            from communication_plan_stages s
            join communication_plans p on p.id = s.plan_id
+           join events e on e.slug = p.event_slug
           where p.status = 'scheduled'
+            and e.status <> 'cancelled'
             and s.status in ('scheduled', 'queued')
             and s.send_at <= now()
             and s.send_at + (s.late_join_hours * interval '1 hour') >= now()

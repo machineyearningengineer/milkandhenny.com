@@ -225,7 +225,23 @@ function Actions({
   change: Change;
   turnAway: TurnAway;
 }) {
-  if (guest.state === "unanswered") return null;
+  if (guest.state === "unanswered")
+    return (
+      <button
+        type="button"
+        disabled={busy}
+        className={ACTION}
+        aria-label={`Take ${guest.name} off`}
+        onClick={() =>
+          void change(
+            { action: "free-plus-one", email: guest.email },
+            `${guest.name} is off, so ${guest.inviter?.split(" ")[0]} can bring somebody else`,
+          )
+        }
+      >
+        take off
+      </button>
+    );
   if (guest.state === "in") {
     const { reply } = guest;
     return (
@@ -383,10 +399,7 @@ export function InvitationGuests({
                 </Person>
               )}
               {plusOnes.length > 0 ? (
-                <ul
-                  aria-label={`${guest.name}'s +1s`}
-                  className="mb-4 ml-3 border-l-2 theme-border pl-4 sm:ml-8 sm:pl-6"
-                >
+                <ul aria-label={`${guest.name}'s +1s`} className="mb-4 pl-6 sm:pl-12">
                   {plusOnes.map((plusOne) => (
                     <li key={plusOne.key}>
                       <Person guest={plusOne}>

@@ -14,6 +14,7 @@ import {
 } from "@/features/event-operations/admin-event-read.server";
 import { apiErrorFromRequest } from "@/lib/platform/api-error";
 import { EventsService } from "@/features/events/events-service.server";
+import { readMovedSchedule } from "@/features/events/move-schedule.server";
 import { runEventsResult as runEventOperationsResult } from "@/features/events/events-runtime.server";
 import { log } from "@/lib/platform/logger.server";
 
@@ -118,8 +119,14 @@ async function handlePATCH(request: Request, slug: string) {
         { status: result.value.updated.status },
       );
     }
+    const updated = result.value.updated.value;
+    const schedule =
+      typeof record.startsAt === "string" && !cancelling
+        ? await readMovedSchedule(updated.slug)
+        : undefined;
     return Response.json({
-      event: result.value.updated.value,
+      event: updated,
+      schedule,
       cancellation: result.value.cancellation,
       waitlistNotifications: result.value.waitlistNotifications,
     });

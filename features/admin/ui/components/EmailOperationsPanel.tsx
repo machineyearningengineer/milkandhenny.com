@@ -32,7 +32,6 @@ import {
 } from "@/lib/shared/email-operations";
 import {
   AdminStatus,
-  adminToneBorderClass,
   adminToneForStatus,
   adminToneTextClass,
   type AdminStatusTone,
@@ -523,9 +522,7 @@ export function EmailOperationsPanel({
               </dd>
             </div>
           </dl>
-          <div
-            className={`border-l-2 pl-4 font-mono text-xs leading-relaxed ${adminToneBorderClass(feedbackTone(overview.feedbackHealth))}`}
-          >
+          <div className="font-mono text-xs leading-relaxed">
             <AdminStatus tone={feedbackTone(overview.feedbackHealth)} className="font-bold">
               Delivery signals: {overview.feedbackHealth}
             </AdminStatus>
@@ -689,10 +686,7 @@ export function EmailOperationsPanel({
           {deliveryIncidents.map((incident) => {
             const { suppression, recoveryEntry } = incident;
             return (
-              <div
-                key={incident.recipientHash}
-                className={`border-l-2 pl-4 font-mono text-xs ${adminToneBorderClass("danger")}`}
-              >
+              <div key={incident.recipientHash} className="font-mono text-xs">
                 <AdminStatus tone="danger" className="font-bold">
                   Delivery blocked after{" "}
                   {suppression.reason === "bounced" ? "a bounce" : "a complaint"}

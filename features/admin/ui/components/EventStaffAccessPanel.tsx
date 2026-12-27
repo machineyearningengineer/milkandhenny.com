@@ -427,7 +427,7 @@ export function EventStaffAccessPanel({
           </fieldset>
 
           {permissions.scanCheckpoints && (
-            <fieldset className="sm:col-span-2 border-l-2 border-[var(--prose-hashtag)] pl-4">
+            <fieldset className="sm:col-span-2">
               <legend className="font-mono text-xs">checkpoint access</legend>
               <p className="mt-1 font-mono text-micro theme-muted">
                 Pick the named stations. Leave all unchecked only for every checkpoint.

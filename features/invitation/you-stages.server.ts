@@ -73,6 +73,24 @@ export function plusOneStage(ticket: string): string {
   );
 }
 
+export type InvitedPlusOne = { name: string; email: string; relation: string };
+
+/** Until they answer, a +1 can be put right, swapped for somebody else or taken off. */
+export function changePlusOneStage(id: string, guest: string, invited: InvitedPlusOne): string {
+  const who = `data-id="${escapeHtml(guest)}" data-email="${escapeHtml(invited.email)}"`;
+  return stage(
+    id,
+    "Change your +1",
+    `<form data-send="change-plus-one" ${who} novalidate>
+      ${field("Their name", 'name="name" autocomplete="off" maxlength="120" required', invited.name)}
+      ${field("Their email", 'name="email" type="email" inputmode="email" autocomplete="off" autocapitalize="none" spellcheck="false" required', invited.email)}
+      ${field("Who are they to you? (optional)", `name="relation" autocomplete="off" maxlength="${MAX_RELATION}"`, invited.relation)}
+      ${SAID}<button class="main">Save</button>
+    </form>
+    <form data-send="remove-plus-one" ${who}>${SAID}<button class="main stop">Take them off</button></form>`,
+  );
+}
+
 export type Details = {
   id: string;
   name: string;

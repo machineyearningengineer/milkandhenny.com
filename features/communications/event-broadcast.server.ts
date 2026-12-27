@@ -101,8 +101,8 @@ export async function queueEventBroadcast(
   }
 
   const queued = await enqueueEmails(
-    prepared.recipients.map((recipient, index) => ({
-      idempotencyKey: `events:broadcast:${input.slug}:${input.requestId}:${input.rsvpBefore ? hashEmailRecipient(recipient.email) : index}`,
+    prepared.recipients.map((recipient) => ({
+      idempotencyKey: `events:broadcast:${input.slug}:${input.requestId}:${hashEmailRecipient(recipient.email)}`,
       kind: "event-broadcast" as const,
       source: "admin" as const,
       context: { eventSlug: input.slug },

@@ -272,6 +272,10 @@ form {
   display: grid;
   gap: 14px;
 }
+
+form + form {
+  margin-top: 12px;
+}
 label {
   display: block;
   min-width: 0;

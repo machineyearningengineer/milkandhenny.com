@@ -335,6 +335,17 @@ test("a signed-in guest opens their ticket and adds a +1 without leaving their p
   await expect(page.getByText("I've emailed Kemi their own invite.")).toBeVisible();
   await expect(page.getByText("Your +1: Kemi")).toBeVisible();
   await expect(page.getByRole("link", { name: "Your +1: Add them" })).toHaveCount(0);
+  // Wrong person, then nobody after all: both are theirs to sort out until Kemi answers.
+  await page.getByRole("link", { name: "Your +1: Kemi: Not answered. Change" }).click();
+  await expect(page.getByRole("heading", { name: "Change your +1" })).toBeVisible();
+  await page.getByLabel("Their name").fill("Tola Ade");
+  await page.getByLabel("Their email").fill("tola.stages@example.com");
+  await page.getByRole("button", { name: "Save" }).click();
+  await expect(page.getByText("I've emailed Tola their own invite.")).toBeVisible();
+  await page.getByRole("link", { name: "Your +1: Tola: Not answered. Change" }).click();
+  await page.getByRole("button", { name: "Take them off" }).click();
+  await expect(page.getByText("They're off. You can bring somebody else.")).toBeVisible();
+  await expect(page.getByRole("link", { name: "Your +1: Add them" })).toBeVisible();
 });
 
 for (const design of INVITATION_DESIGNS) {

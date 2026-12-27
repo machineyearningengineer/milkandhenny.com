@@ -5,6 +5,7 @@ import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
 
 import { Disclosure, DisclosureSummary } from "@/components/Disclosure";
+import { SITE_TIME_ZONE } from "@/lib/shared/config";
 import { useActionDialog } from "@/hooks/useActionDialog";
 import type { GlobalAdminPermissionSet } from "@/features/attendee-operations/types";
 import { adminEventOperationsQuery } from "@/features/event-operations/admin-event-read.queries";
@@ -68,6 +69,22 @@ function waitlistRelevantEventChange(
     };
   });
   return JSON.stringify(existingShape) !== JSON.stringify(nextShape);
+}
+
+/** What moving the day did to the emails planned around it. */
+export function describeMovedSchedule(schedule: {
+  moved: number;
+  late: number;
+  ownTime: number;
+}): string {
+  const emails = (count: number) => (count === 1 ? "1 email" : `${count} emails`);
+  return [
+    schedule.moved > 0 && `${emails(schedule.moved)} moved with it.`,
+    schedule.late > 0 && `${emails(schedule.late)} would be late, so check messages.`,
+    schedule.ownTime > 0 && `${emails(schedule.ownTime)} you timed yourself didn't move.`,
+  ]
+    .filter(Boolean)
+    .join(" ");
 }
 
 /** One event at a time, with everything for it in one row of tabs. */
@@ -241,7 +258,7 @@ export function EventsPanel({
         const cancellationReason = await prompt({
           title: `Cancel “${existing?.title ?? "this event"}”?`,
           description:
-            "Paid orders will be refunded to their original payment methods and current holders will be notified.",
+            "Paid orders are refunded. Everyone with a ticket, and everyone waiting for a yes, gets an email with your reason.",
           label: "Reason shown to attendees",
           confirmLabel: "cancel and refund",
           required: true,
@@ -278,12 +295,23 @@ export function EventsPanel({
         typeof data.waitlistNotifications === "number"
           ? data.waitlistNotifications
           : 0;
+      const schedule =
+        existing && data && typeof data === "object" && "schedule" in data
+          ? (data.schedule as { moved: number; late: number; ownTime: number } | undefined)
+          : undefined;
+      const savedDay = (value: unknown) =>
+        new Date(String(value)).toLocaleDateString("en-CA", { timeZone: SITE_TIME_ZONE });
+      const dayMoved =
+        existing !== undefined && savedDay(existing.startsAt) !== savedDay(payload.startsAt);
+      const moved = dayMoved && schedule ? describeMovedSchedule(schedule) : "";
       onStatus(
         creating
           ? "Event created"
-          : waitlistNotifications > 0
-            ? `Event saved, ${waitlistNotifications} waitlist ${waitlistNotifications === 1 ? "email" : "emails"} queued`
-            : "Event saved",
+          : moved
+            ? `Event saved. ${moved}`
+            : waitlistNotifications > 0
+              ? `Event saved, ${waitlistNotifications} waitlist ${waitlistNotifications === 1 ? "email" : "emails"} queued`
+              : "Event saved",
       );
       const saved =
         data && typeof data === "object" && "event" in data
@@ -334,7 +362,7 @@ export function EventsPanel({
 
   if (loadError && events.length === 0)
     return (
-      <div role="alert" className="border-l-2 border-[var(--admin-danger)] py-1 pl-3">
+      <div role="alert">
         <p className="font-mono text-xs">{loadError}</p>
         <button
           type="button"
@@ -524,7 +552,7 @@ export function EventsPanel({
             </button>
           </>
         ) : operationsError ? (
-          <div role="alert" className="border-l-2 border-[var(--admin-danger)] py-1 pl-3">
+          <div role="alert">
             <p className="font-mono text-xs">{operationsError}</p>
             <button
               type="button"

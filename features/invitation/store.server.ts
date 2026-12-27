@@ -443,6 +443,60 @@ export async function removePlusOne(ticketId: string, email: string): Promise<vo
   ]);
 }
 
+/** Named by somebody, and yet to answer. Once they do, they are their own guest. */
+const UNANSWERED = `not exists (select 1 from invitation_requests q
+                      where q.event_slug = mine.event_slug and q.email = p.guest_email)
+  and not exists (select 1 from tickets t
+                   where t.event_slug = mine.event_slug and t.status = 'valid'
+                     and lower(t.email) = p.guest_email)`;
+
+/** Puts a different person in the same place. `previous` comes back so it can be undone. */
+export async function changePlusOne(
+  ticketId: string,
+  previous: string,
+  guest: { name: string; email: string; relation?: string },
+): Promise<"answered" | "again" | { name: string; email: string; relation: string | null }> {
+  return transaction(async (client) => {
+    await client.query("select id from tickets where id = $1 for update", [ticketId]);
+    const [old] = (
+      await client.query<{ name: string; email: string; relation: string | null }>(
+        `select p.guest_name as name, p.guest_email as email, p.relation
+           from invitation_plus_ones p join tickets mine on mine.id = p.ticket_id
+          where p.ticket_id = $1 and p.guest_email = $2 and ${UNANSWERED}`,
+        [ticketId, previous],
+      )
+    ).rows;
+    if (!old) return "answered";
+    const clash = await client.query(
+      "select 1 from invitation_plus_ones where ticket_id = $1 and guest_email = $2 and guest_email <> $3",
+      [ticketId, guest.email, previous],
+    );
+    if (clash.rowCount) return "again";
+    await client.query(
+      `update invitation_plus_ones set guest_name = $3, guest_email = $4, relation = $5
+        where ticket_id = $1 and guest_email = $2`,
+      [ticketId, previous, guest.name, guest.email, guest.relation ?? null],
+    );
+    return old;
+  });
+}
+
+/** Frees the place of a +1 who hasn't answered, for one guest or, without a ticket, for the host. */
+export async function removeUnansweredPlusOne(
+  eventSlug: string,
+  email: string,
+  ticketId?: string,
+): Promise<boolean> {
+  const rows = await query(
+    `delete from invitation_plus_ones p using tickets mine
+      where mine.id = p.ticket_id and mine.event_slug = $1 and p.guest_email = $2
+        and ($3::text is null or p.ticket_id = $3) and ${UNANSWERED}
+      returning p.guest_email`,
+    [eventSlug, email, ticketId ?? null],
+  );
+  return rows.length > 0;
+}
+
 /** Lets one guest bring more people than everyone else, or none. */
 export async function setPlusOnes(slug: string, replyId: string, count: number): Promise<boolean> {
   if (!UUID.test(replyId)) return false;

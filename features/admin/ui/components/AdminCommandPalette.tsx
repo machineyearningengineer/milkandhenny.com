@@ -129,9 +129,7 @@ export function AdminCommandPalette({
                     onMouseEnter={() => setActiveIndex(index)}
                     onClick={() => choose(command.destination)}
                     className={`min-h-14 w-full px-3 py-3 text-left transition-opacity hover:opacity-70 ${
-                      activeIndex === index
-                        ? "border-l-2 border-foreground"
-                        : "border-l-2 border-transparent"
+                      activeIndex === index ? "bg-[var(--stone-100)]" : ""
                     }`}
                   >
                     <span className="block font-mono text-sm">{command.label}</span>

@@ -9,10 +9,11 @@ import {
 } from "@/features/tickets/store.server";
 import { invitationIsOpen } from "@/features/invitation/takeover.server";
 import { signedInGuest } from "@/features/invitation/you.server";
-import { inviteGuestToNext } from "./invitation-reply.server";
+import { changeOwnPlusOne, inviteGuestToNext, removeOwnPlusOne } from "./invitation-reply.server";
 import {
   cleanName,
   readPhone,
+  readRelation,
   failed,
   readRecord,
   tooMany,
@@ -25,7 +26,7 @@ import {
   type InvitationSignature,
   type InvitationDesign,
 } from "@/features/invitation/types";
-import { normaliseEmail } from "@/lib/shared/email-address";
+import { assessEmailAddress, normaliseEmail } from "@/lib/shared/email-address";
 import { getBaseUrlForRequest } from "@/lib/shared/config";
 import { apiErrorFromRequest } from "@/lib/platform/api-error";
 
@@ -186,6 +187,36 @@ export async function redoSignature(body: Record<string, unknown>, { slug }: Rsv
   });
 }
 
+/** Only the signed-in guest who named them, and only until they answer. */
+async function managePlusOne(request: Request, body: Record<string, unknown>) {
+  const you = await signedInGuest(request, typeof body.id === "string" ? body.id : null);
+  if (!you?.ticket || !you.ticket_id) return failed(401, "Sign in again.");
+  const previousEmail = typeof body.previousEmail === "string" ? body.previousEmail : "";
+  if (body.action === "remove-plus-one") {
+    const removed = await removeOwnPlusOne(you.ticket_id, previousEmail);
+    return removed.ok
+      ? Response.json({ removed: true }, { headers })
+      : failed(removed.status, removed.error);
+  }
+  const name = cleanName(body.name);
+  if (!name) return failed(400, "What's their name?");
+  const email = assessEmailAddress(body.email);
+  if (!email.valid) return failed(400, "That email doesn't look right.");
+  const result = await changeOwnPlusOne(
+    {
+      ticketId: you.ticket,
+      previousEmail,
+      name,
+      email: email.normalized,
+      relation: readRelation(body.relation),
+    },
+    { origin: getBaseUrlForRequest(request), signal: request.signal },
+  );
+  return result.ok
+    ? Response.json({ name: result.name, emailed: result.emailed }, { headers })
+    : failed(result.status, result.error);
+}
+
 export async function manageRequest(request: Request, event: RsvpEvent) {
   if (
     request.headers.get("origin") !== getBaseUrlForRequest(request) ||
@@ -206,6 +237,8 @@ export async function manageRequest(request: Request, event: RsvpEvent) {
     if (!body || !(await invitationIsOpen(event.slug)))
       return failed(400, "This invitation is closed.");
     if (body.action === "redo") return await redoSignature(body, event);
+    if (body.action === "change-plus-one" || body.action === "remove-plus-one")
+      return await managePlusOne(request, body);
     const session = await getAttendeeSessionForRequest(request);
     if (!session?.personId || session.pendingMfa) return failed(401, "Verify your email again.");
     return await editInvitation(session.personId, body, event);

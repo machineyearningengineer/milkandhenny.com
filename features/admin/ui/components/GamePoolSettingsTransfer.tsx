@@ -10,7 +10,7 @@ import {
 } from "@/features/things/pool/preset-bundle";
 import { parseGameSettingsDocument } from "@/features/things/shared/game-settings";
 import type { GamePoolEntrance } from "@/features/things/pool/types";
-import { AdminStatus, adminToneBorderClass } from "./AdminStatus";
+import { AdminStatus, adminToneTextClass } from "./AdminStatus";
 
 export function GamePoolSettingsTransfer({
   entrance,
@@ -222,7 +222,7 @@ export function GamePoolSettingsTransfer({
             <p
               id={`${textareaId}-error`}
               role="alert"
-              className={`border-l-2 pl-3 font-mono text-xs ${adminToneBorderClass("danger")}`}
+              className={`font-mono text-xs ${adminToneTextClass("danger")}`}
             >
               {parseError}
             </p>

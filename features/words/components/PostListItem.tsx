@@ -32,20 +32,18 @@ export function PostListItem({
 }: PostListItemProps) {
   return (
     <article className="group relative" {...(featured ? { "aria-label": "Featured post" } : {})}>
-      {featured && (
-        <span
-          className="absolute -left-3 top-6 bottom-6 w-0.5 bg-amber-600/60 dark:bg-amber-500/50 rounded-full"
-          aria-hidden
-        />
-      )}
       <Link
         to="/words/$slug"
         params={{ slug }}
         preload="intent"
-        className="block py-6 border-b theme-border-faint hover:theme-border-strong transition-colors"
+        className={`block border-b ${featured ? "py-9" : "py-6"} theme-border-faint hover:theme-border-strong transition-colors`}
       >
         <div className="flex flex-col sm:flex-row sm:items-baseline sm:justify-between gap-1 sm:gap-4">
-          <h2 className="font-serif text-xl sm:text-2xl text-foreground group-hover:opacity-70 transition-opacity leading-snug">
+          <h2
+            className={`font-serif text-foreground group-hover:opacity-70 transition-opacity text-balance ${
+              featured ? "text-3xl sm:text-4xl leading-tight" : "text-xl sm:text-2xl leading-snug"
+            }`}
+          >
             {title}
           </h2>
           <span className="font-mono text-xs theme-muted shrink-0 tabular-nums whitespace-nowrap">

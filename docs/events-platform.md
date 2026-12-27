@@ -126,6 +126,7 @@ link lasts 72 hours; the access it gives has no end unless one was chosen.
 
 Guest album photos are sent and saved one at a time, so a dropped connection loses only the photo in
 hand and sending it again is safe. Guests never receive the shared album's private delete link.
+It holds 3,000 files, and Today says so once when it's 80% full.
 
 The scanner is QR-first with manual search or entry as a recovery path. Offline admission may use a
 signed, privacy-bounded manifest and queue, but the server redemption transaction remains the only

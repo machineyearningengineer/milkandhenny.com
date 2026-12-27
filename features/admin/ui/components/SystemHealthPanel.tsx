@@ -4,7 +4,7 @@ import { SITE_TIME_ZONE } from "@/lib/shared/config";
 import { Disclosure, DisclosureSummary } from "@/components/Disclosure";
 
 import type { SystemCapabilities } from "@/features/system/capabilities";
-import { AdminStatus, adminToneBorderClass, adminToneForStatus } from "./AdminStatus";
+import { AdminStatus, adminToneForStatus } from "./AdminStatus";
 
 type SystemHealthSnapshot = SystemCapabilities & {
   scheduledJobs?: Array<{
@@ -267,13 +267,7 @@ function CapabilityCard({
 }) {
   return (
     <article className="rounded-md border theme-border p-3">
-      <div
-        className={
-          capability.required && capability.status !== "available"
-            ? `border-l-2 pl-3 ${adminToneBorderClass(adminToneForStatus(capability.status))}`
-            : ""
-        }
-      >
+      <div>
         <div className="flex items-start justify-between gap-3 font-mono">
           <p className="text-xs theme-muted">{capability.label}</p>
           <AdminStatus tone={adminToneForStatus(capability.status)} className="text-micro">

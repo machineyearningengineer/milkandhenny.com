@@ -27,7 +27,7 @@ import { PitchSlideThumbnail } from "@/features/things/pitches/ui/PitchSlideThum
 import { useActionDialog } from "@/hooks/useActionDialog";
 import { useHasMounted } from "@/hooks/useHasMounted";
 import { PitchRemindersPanel } from "./PitchRemindersPanel";
-import { AdminStatus, adminToneBorderClass, adminToneForStatus } from "./AdminStatus";
+import { AdminStatus, adminToneTextClass, adminToneForStatus } from "./AdminStatus";
 import { AppSelect } from "@/components/AppSelect";
 import { EmailAddressNotice } from "@/components/EmailAddressNotice";
 
@@ -665,10 +665,7 @@ export function PitchesPanel({
           </div>
 
           {unavailableAssetCount > 0 ? (
-            <div
-              className={`mt-5 border-l-2 pl-4 font-mono text-xs ${adminToneBorderClass("danger")}`}
-              role="alert"
-            >
+            <div className={`mt-5 font-mono text-xs ${adminToneTextClass("danger")}`} role="alert">
               {unavailableAssetCount} stored media file
               {unavailableAssetCount === 1 ? " is" : "s are"} missing. Publishing is blocked until
               the owner restores a .mahdeck backup or removes and adds the affected media again.

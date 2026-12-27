@@ -1,7 +1,11 @@
 import { createFileRoute } from "@tanstack/react-router";
 
 import { appendFinalize } from "@/features/transfers/append.server";
-import { resolveDropToken } from "@/features/events/drop.server";
+import {
+  GUEST_ALBUM_FILES,
+  resolveDropToken,
+  warnAlbumFilling,
+} from "@/features/events/drop.server";
 import { MAX_TRANSFER_TOTAL_BYTES } from "@/features/transfers/store.server";
 
 export const maxDuration = 15;
@@ -24,12 +28,15 @@ async function handlePOST(request: Request) {
     return Response.json({ error: "This upload link is no longer active" }, { status: 404 });
   }
 
-  return appendFinalize(request, drop.transferId, body.files, {
+  const response = await appendFinalize(request, drop.transferId, body.files, {
     maxFiles: GUEST_MAX_FILES,
+    maxAlbumFiles: GUEST_ALBUM_FILES,
     maxFileBytes: GUEST_MAX_FILE_BYTES,
     maxTotalBytes: MAX_TRANSFER_TOTAL_BYTES,
     hideOwnerLink: true,
   });
+  if (response.ok) await warnAlbumFilling(drop, drop.fileCount + 1);
+  return response;
 }
 
 export const Route = createFileRoute("/api/drop/finalize")({
