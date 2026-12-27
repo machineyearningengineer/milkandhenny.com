@@ -22,8 +22,8 @@ change them.
 **While the date might move**, `DATE_MIGHT_CHANGE` in `features/invitation/types.ts` adds "(date might
 change)" to the emails, ticket and event page. The five invitations say it in their own words:
 search for "might change" in `features/invitation/pages/` and `public/invitation/` and take both out
-together. "I'll tell you where once it's confirmed" leaves the emails when the event has a venue or
-an address.
+together. Once the event has a venue or an address, "I'll tell you where once it's confirmed" leaves the emails
+and people waiting are told "You'll get the address with your ticket". Only ticket holders see it.
 
 ## Email design and sign-off
 

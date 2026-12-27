@@ -347,7 +347,7 @@ async function page(
   const ticket = signedIn ? ticketPath : signIn;
   const whatsapp = whatsappGroupUrl();
   const address = mapSearchQuery({ address: event.address, venueName: event.venueName });
-  const date = invitationDateLine(event);
+  const date = invitationDateLine(event, true);
   const again = !signedIn
     ? `${INVITATION_PATH}?play=1`
     : guest.ticket

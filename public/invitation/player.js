@@ -1294,7 +1294,7 @@ function makeGL(cv, scr, gly, eng, sig) {
     },
     {
       h: "Friday 22 January.",
-      b: ["(date might change)", "London. It's free. I'll", "tell you where soon."],
+      b: ["(date might change)", "London. It's free. Your", "ticket has the address."],
       p: "#ff9ccb",
     },
     {

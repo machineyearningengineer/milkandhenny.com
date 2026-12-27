@@ -49,8 +49,11 @@ function hour(iso: string, timeZone: string): string {
     .toLowerCase();
 }
 
-/** "Friday 22 January, 10pm to 3am, London" in the event's own timezone. */
-export function invitationDateLine(event: EventRecord): string {
+/**
+ * "Friday 22 January, 10pm to 3am, London" in the event's own timezone. The city goes when the
+ * address follows it, so pass `true` anywhere the address isn't shown.
+ */
+export function invitationDateLine(event: EventRecord, withArea = !event.address): string {
   const day = new Intl.DateTimeFormat("en-GB", {
     weekday: "long",
     day: "numeric",
@@ -62,13 +65,11 @@ export function invitationDateLine(event: EventRecord): string {
   const hours = [event.startsAt, event.endsAt]
     .flatMap((iso) => (iso ? [hour(iso, event.timezone)] : []))
     .join(" to ");
-  // The address already says which city.
-  return [day + dateNote(event.slug), hours, event.address ? "" : event.area]
-    .filter(Boolean)
-    .join(", ");
+  return [day + dateNote(event.slug), hours, withArea ? event.area : ""].filter(Boolean).join(", ");
 }
 
 const PLACE_TO_COME = "I'll tell you where once it's confirmed.";
+const PLACE_WITH_TICKET = "You'll get the address with your ticket.";
 const PLUS_ONE_LINE = "Add them now, so you're not asking me on the day.";
 const WHATSAPP_LINE = "Anything you need to know, I'll say it in there.";
 
@@ -245,13 +246,13 @@ export function renderStandingEmail(input: {
   const design = savedDesign(input.design);
   const l = LOOKS[design];
   const name = firstName(input.name);
-  const date = invitationDateLine(input.event);
+  const date = invitationDateLine(input.event, true);
   const { subject, lines, foot } = {
     waiting: {
       subject: `I've got you down, ${name}.`,
       lines: [
         "I'll let you know when I accept your RSVP. The room only holds so many, so I'm going through the list myself.",
-        ...(input.event.venueName || input.event.address ? [] : [PLACE_TO_COME]),
+        input.event.venueName || input.event.address ? PLACE_WITH_TICKET : PLACE_TO_COME,
       ],
       foot: "Need to know sooner? Reply to this.",
     },
@@ -332,7 +333,7 @@ export function renderPlusOneEmail(input: {
   const from = firstName(input.inviterName);
   const to = firstName(input.guestName);
   const subject = `${from} wants you there`;
-  const date = invitationDateLine(input.event);
+  const date = invitationDateLine(input.event, true);
   const url = buildAppUrl(input.origin, INVITATION_PATH, { search: { to } });
   const rule = input.approval
     ? "The room only holds so many, RSVP quick and Abel will let you know if there's still space."

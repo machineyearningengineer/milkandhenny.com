@@ -86,6 +86,25 @@ describe("the party's emails", () => {
     vi.unstubAllEnvs();
   });
 
+  it("tells somebody waiting the city, and that the address comes later", () => {
+    const { html, text } = renderStandingEmail({
+      event: {
+        startsAt: "2027-01-22T22:00:00Z",
+        timezone: "Europe/London",
+        area: "London",
+        venueName: "The Hall",
+        address: "1 Example Road, E1 1AA",
+      } as EventRecord,
+      design: "film",
+      name: "Ada",
+      standing: "waiting",
+      origin: "https://example.com",
+    });
+    expect(text).toContain("Friday 22 January, 10pm, London");
+    expect(text).toContain("You'll get the address with your ticket.");
+    expect(html + text).not.toMatch(/The Hall|Example Road/);
+  });
+
   it("leaves nothing unfilled, even without a venue", () => {
     for (const index of GUEST_EMAILS.keys()) {
       const { html, text } = draw(index, {});
