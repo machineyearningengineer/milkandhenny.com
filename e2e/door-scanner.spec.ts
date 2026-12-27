@@ -104,7 +104,7 @@ async function sendAliceWhileBobbyWaits(page: Page) {
 }
 
 async function scan(page: Page, guest: Guest) {
-  const finder = page.getByLabel("find a guest");
+  const finder = page.getByLabel("Guest name or ticket code");
   await finder.fill(tickets[guest]);
   await finder.press("Enter");
 }
@@ -144,7 +144,7 @@ test("a checked-in guest still shows as inside", async ({ page, context }) => {
   await openDoor(page);
   await scan(page, "Alice Early");
   await expect(result(page)).toContainText("checked in");
-  await expect(result(page)).toContainText("Standard");
+  await expect(result(page)).toContainText(/^checked in/);
   const at = await checkedInAt("Alice Early");
   expect(at).not.toBeNull();
 
@@ -152,12 +152,13 @@ test("a checked-in guest still shows as inside", async ({ page, context }) => {
   await page.waitForTimeout(REPEAT_SCAN_MS);
   await scan(page, "Alice Early");
   await expect(result(page)).toContainText("already checked in");
-  await expect(result(page)).toContainText("Already scanned in at");
+  await expect(result(page)).toContainText("Came in at");
 
   await scan(page, "Bobby Late");
   await expect(result(page)).toContainText("Let them in");
   await context.setOffline(false);
-  await expect.poll(() => checkedInAt("Bobby Late")).not.toBeNull();
+  // The first send after a signal returns can fail, and the next try is five seconds later.
+  await expect.poll(() => checkedInAt("Bobby Late"), { timeout: 12_000 }).not.toBeNull();
   expect(await checkedInAt("Alice Early")).toEqual(at);
 });
 
@@ -167,14 +168,14 @@ test("a guest checked in on another phone shows as inside", async ({ page }) => 
   const at = new Date(Date.now() - 20 * 60_000);
   await setCheckedIn("Alice Early", at.toISOString());
   await scan(page, "Alice Early");
-  await expect(result(page)).toContainText(`Already scanned in at ${await clock(page, at)}`);
+  await expect(result(page)).toContainText(`Came in at ${await clock(page, at)}`);
 
   await failWifi(page);
   await page.waitForTimeout(REPEAT_SCAN_MS);
   await scan(page, "Alice Early");
-  await expect(page.getByText("offline — scanning against the downloaded list")).toBeVisible();
+  await expect(page.getByText("No signal. Keep going")).toBeVisible();
   await expect(result(page)).toContainText("already checked in");
-  await expect(result(page)).toContainText(`Already scanned in at ${await clock(page, at)}`);
+  await expect(result(page)).toContainText(`Came in at ${await clock(page, at)}`);
 });
 
 test("a slow list refresh keeps recent check-ins", async ({ page, context }) => {
@@ -191,7 +192,7 @@ test("a slow list refresh keeps recent check-ins", async ({ page, context }) => 
   await openDoor(page);
   await expect.poll(() => refreshRead).toBe(true);
   await scan(page, "Alice Early");
-  await expect(result(page)).toContainText("Standard");
+  await expect(result(page)).toContainText(/^checked in/);
   await expect(page.getByText("1/3")).toBeVisible();
 
   const refreshed = page.waitForResponse((response) => response.request().method() === "GET");
@@ -288,7 +289,7 @@ test("a guest can come back in while others wait", async ({ page }) => {
   await setCheckedIn("Alice Early", null);
   await scan(page, "Alice Early");
   await expect(result(page)).toContainText("Alice Early");
-  await expect(result(page)).toContainText("Standard");
+  await expect(result(page)).toContainText(/^checked in/);
   expect(await checkedInAt("Alice Early")).not.toBeNull();
   release();
 });
@@ -339,7 +340,7 @@ test("a group member who is already checked in is not offered again", async ({ p
   await failWifi(page);
   await scan(page, "Alice Early");
   await page.getByRole("button", { name: "check in 1" }).click();
-  await expect(result(page)).toContainText("will sync when back online");
+  await expect(result(page)).toContainText("sends itself later");
 
   // Lists still load after the reload, and do not have Alice on them yet.
   await page.unroute("**/_serverFn/**");
@@ -375,7 +376,7 @@ test("everyone in a large group is checked in", async ({ page }) => {
 
   const waiting: string[] = [];
   for (const group of groups) {
-    const finder = page.getByLabel("find a guest");
+    const finder = page.getByLabel("Guest name or ticket code");
     await finder.fill(group[0]);
     await finder.press("Enter");
     await page.getByRole("button", { name: "select everyone" }).click();
@@ -418,9 +419,9 @@ test("repeat scans of one guest agree", async ({ page }) => {
   await expect.poll(() => waiting.length).toBe(2);
 
   waiting[0]();
-  await expect(result(page)).toContainText("Standard");
+  await expect(result(page)).toContainText(/^checked in/);
   waiting[1]();
-  await expect(page.getByText("offline — scanning against the downloaded list")).toBeVisible();
+  await expect(page.getByText("No signal. Keep going")).toBeVisible();
   await expect(result(page)).toContainText("already checked in");
 });
 
@@ -456,4 +457,222 @@ test("the newest guest list is kept", async ({ page }) => {
   wifi = false;
   await scan(page, "Alice Early");
   await expect(result(page)).toContainText("already checked in");
+});
+
+/** Bobby answered for themselves, so only Alice's invitation says they came together. */
+async function aliceBringsBobby() {
+  await database.query("update tickets set email='bobby@example.com' where id=$1", [
+    tickets["Bobby Late"],
+  ]);
+  await database.query(
+    "insert into invitation_plus_ones (ticket_id,guest_name,guest_email) values ($1,'Bobby','bobby@example.com')",
+    [tickets["Alice Early"]],
+  );
+}
+
+test("a scan lets in one person and shows who came with them", async ({ page }) => {
+  await aliceBringsBobby();
+  await openDoorWithList(page);
+  await scan(page, "Alice Early");
+  await expect(result(page)).toContainText("checked in");
+  const party = page.getByRole("list", { name: "Their +1" });
+  await expect(party).toContainText("Bobby Late");
+  expect(await checkedInAt("Bobby Late")).toBeNull();
+
+  await party.getByRole("button", { name: "let in too" }).click();
+  await expect(party).toContainText("inside ✓");
+  // The card stays Alice's, so nothing moves under the next tap.
+  await expect(result(page)).toContainText("Alice Early");
+  expect(await checkedInAt("Bobby Late")).not.toBeNull();
+  expect(await checkedInAt("Cara Solo")).toBeNull();
+
+  await page.getByLabel("Guest name or ticket code").fill("bobby");
+  await expect(page.getByLabel("Matching guests")).toContainText("with Alice Early");
+});
+
+test("the name shows at once, and slow wifi never holds up the door", async ({ page }) => {
+  await openDoorWithList(page);
+  await page.route("**/_serverFn/**", () => {});
+  await scan(page, "Alice Early");
+  await expect(result(page)).toContainText("Alice Early", { timeout: 500 });
+  await expect(result(page)).toContainText("Let them in", { timeout: 5_000 });
+  // Now it knows the wifi is bad, the next guest waits less.
+  await scan(page, "Bobby Late");
+  await expect(result(page)).toContainText("Bobby Late", { timeout: 500 });
+  await expect(result(page)).toContainText("Let them in", { timeout: 2_000 });
+  await page.unroute("**/_serverFn/**");
+  await page.evaluate(() => window.dispatchEvent(new Event("online")));
+  await expect.poll(() => checkedInAt("Bobby Late")).not.toBeNull();
+  await expect.poll(() => checkedInAt("Alice Early")).not.toBeNull();
+});
+
+test("a code held up to the camera counts once, and a quiet camera rests", async ({ page }) => {
+  // A pretend camera and reader: what is in the picture is whatever the test says.
+  await page.addInitScript(() => {
+    const canvas = document.createElement("canvas");
+    canvas.width = canvas.height = 64;
+    // Without a change to draw there is never a frame, and the picture never starts.
+    const ink = canvas.getContext("2d")!;
+    setInterval(() => {
+      ink.fillStyle = `hsl(${(performance.now() / 20) % 360} 30% 40%)`;
+      ink.fillRect(0, 0, 64, 64);
+    }, 50);
+    const state = { shown: "", streams: [] as MediaStream[] };
+    Object.assign(window, {
+      door: state,
+      BarcodeDetector: class {
+        detect = async () => (state.shown ? [{ rawValue: state.shown }] : []);
+      },
+    });
+    navigator.mediaDevices.getUserMedia = async () => {
+      const stream = canvas.captureStream(5);
+      state.streams.push(stream);
+      return stream;
+    };
+  });
+  const show = (code: string) =>
+    page.evaluate((value) => {
+      (window as unknown as { door: { shown: string } }).door.shown = value;
+    }, code);
+  const filming = () =>
+    page.evaluate(() =>
+      (window as unknown as { door: { streams: MediaStream[] } }).door.streams.some((stream) =>
+        stream.getTracks().some((track) => track.readyState === "live"),
+      ),
+    );
+
+  await openDoorWithList(page);
+  expect(await filming()).toBe(false);
+  await page.getByRole("button", { name: "tap to scan" }).click();
+  await expect(page.getByText("Point at their code.")).toBeVisible();
+  expect(await filming()).toBe(true);
+  await show(tickets["Alice Early"]);
+  await expect(result(page)).toContainText("checked in");
+  // Longer than the old two and a half seconds, after which this turned into "already checked in".
+  await page.waitForTimeout(4_000);
+  await expect(result(page)).not.toContainText("already");
+  await show("");
+  await page.waitForTimeout(1_700);
+  await show(tickets["Alice Early"]);
+  await expect(result(page)).toContainText("already checked in");
+  await show("");
+
+  await page.getByRole("button", { name: "rest camera" }).click();
+  await expect(page.getByText("Camera's off, saving battery.")).toBeVisible();
+  expect(await filming()).toBe(false);
+});
+
+test("an answer clears itself, unless somebody is still outside", async ({ page }) => {
+  await aliceBringsBobby();
+  await openDoorWithList(page);
+  await scan(page, "Cara Solo");
+  await expect(result(page)).toContainText("checked in");
+  await expect(result(page)).toHaveCount(0, { timeout: 10_000 });
+
+  await scan(page, "Alice Early");
+  await expect(result(page)).toContainText("let in too");
+  await page.waitForTimeout(8_500);
+  await expect(result(page)).toContainText("let in too");
+});
+
+test("the guest list sits under the search, and a new name goes in the same box", async ({
+  page,
+}) => {
+  await setCheckedIn("Cara Solo", new Date().toISOString());
+  await openDoorWithList(page);
+  const list = page.getByLabel("Guest list");
+  await expect(list.getByRole("listitem")).toHaveText([
+    /Alice Early/,
+    /Bobby Late/,
+    /Cara Solo.*✓/,
+  ]);
+  await list.getByRole("button", { name: /Bobby Late/ }).click();
+  await expect(result(page)).toContainText("checked in");
+
+  await page.getByRole("button", { name: "add a guest" }).click();
+  const name = page.getByLabel("New guest's name");
+  await expect(name).toBeFocused();
+  await name.fill("Dele New");
+  await page.getByRole("button", { name: "ask", exact: true }).click();
+  await expect(page.getByText("Dele New")).toBeVisible();
+  await expect(page.getByLabel("Guest name or ticket code")).toHaveValue("");
+});
+
+test("a check-in kept on the phone is sent again without waiting for a new signal", async ({
+  page,
+}) => {
+  await openDoorWithList(page);
+  await failWifi(page);
+  await scan(page, "Cara Solo");
+  await expect(result(page)).toContainText("Let them in");
+  expect(await checkedInAt("Cara Solo")).toBeNull();
+  await page.unroute("**/_serverFn/**");
+  await expect.poll(() => checkedInAt("Cara Solo"), { timeout: 8_000 }).not.toBeNull();
+});
+
+test("a wrong tap can be taken back", async ({ page }) => {
+  await aliceBringsBobby();
+  await openDoorWithList(page);
+  await page.getByLabel("Guest name or ticket code").fill("alice");
+  await page.getByRole("button", { name: /Alice Early/ }).click();
+  await page.getByRole("button", { name: "let in too" }).click();
+  await expect(page.getByText("2/3 inside")).toBeVisible();
+
+  await page.getByRole("list", { name: "Their +1" }).getByRole("button", { name: "undo" }).click();
+  await expect(page.getByText("1/3 inside")).toBeVisible();
+  expect(await checkedInAt("Bobby Late")).toBeNull();
+  expect(await checkedInAt("Alice Early")).not.toBeNull();
+
+  await result(page).getByRole("button", { name: "undo" }).click();
+  await expect(page.getByText("0/3 inside")).toBeVisible();
+  await expect(result(page)).toHaveCount(0);
+  expect(await checkedInAt("Alice Early")).toBeNull();
+
+  await failWifi(page);
+  await scan(page, "Cara Solo");
+  await expect(result(page)).toContainText("Let them in");
+  await result(page).getByRole("button", { name: "undo" }).click();
+  await expect(page.getByText("0/3 inside")).toBeVisible();
+  expect(await waitingGuests(page)).toEqual([]);
+});
+
+test("a +1's ticket shows who invited them", async ({ page }) => {
+  await aliceBringsBobby();
+  await openDoorWithList(page);
+  await scan(page, "Bobby Late");
+  await expect(result(page)).toContainText(/^checked in/);
+  const party = page.getByRole("list", { name: "Came with" });
+  await expect(party.getByRole("listitem")).toHaveText([/Alice Early.*invited them.*let in too/]);
+  expect(await checkedInAt("Alice Early")).toBeNull();
+});
+
+test("several +1s come in together with one tap", async ({ page }) => {
+  await aliceBringsBobby();
+  await database.query("update tickets set email='cara@example.com' where id=$1", [
+    tickets["Cara Solo"],
+  ]);
+  await database.query(
+    "insert into invitation_plus_ones (ticket_id,guest_name,guest_email) values ($1,'Cara','cara@example.com')",
+    [tickets["Alice Early"]],
+  );
+  await openDoorWithList(page);
+  await scan(page, "Alice Early");
+  await page.getByRole("button", { name: "let them all in" }).click();
+  await expect(page.getByText("3/3 inside")).toBeVisible();
+  expect(await checkedInAt("Bobby Late")).not.toBeNull();
+  expect(await checkedInAt("Cara Solo")).not.toBeNull();
+});
+
+test("two guests with one name are told apart by their code", async ({ page }) => {
+  await database.query("update tickets set holder_name='Alice Early' where id=$1", [
+    tickets["Bobby Late"],
+  ]);
+  await openDoorWithList(page);
+  const code = tickets["Bobby Late"].slice(0, 4);
+  await page.getByLabel("Guest name or ticket code").fill("alice");
+  const matches = page.getByLabel("Matching guests").getByRole("listitem");
+  await expect(matches).toHaveCount(2);
+  await expect(matches.filter({ hasText: `code ${code}` })).toHaveCount(1);
+  await page.getByLabel("Guest name or ticket code").fill(code.toLowerCase());
+  await expect(matches).toHaveCount(1);
 });

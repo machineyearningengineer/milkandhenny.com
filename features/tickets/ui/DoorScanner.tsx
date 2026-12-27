@@ -3,9 +3,16 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 
 import { CameraFeed } from "./CameraFeed";
-import { ScannerHeader, ScannerMatches, ScannerResult, ScannerSearch } from "./ScannerChrome";
-import { getDoorDataFn, redeemTicketFn } from "../tickets.functions";
+import {
+  ScannerHeader,
+  ScannerMatches,
+  ScannerResult,
+  ScannerSearch,
+  ScannerSlot,
+} from "./ScannerChrome";
+import { getDoorDataFn, redeemTicketFn, undoCheckInFn } from "../tickets.functions";
 import { useVisibilityReconciler } from "@/hooks/useVisibilityReconciler";
+import { playFeedback } from "@/lib/client/feedback";
 import {
   guestRequestCancelFn,
   guestRequestDecideFn,
@@ -24,6 +31,7 @@ import {
   mergeRefreshedTickets,
   pendingCount,
   recordOfflineScan,
+  undoOfflineScan,
   restoreDoorOfflineState,
   type ConfirmedCheckIn,
   type DoorOfflineState,
@@ -61,6 +69,25 @@ function readStoredDoorShift(eventSlug: string): unknown {
   }
 }
 
+/** Nobody waits at a door for venue wifi. Past this, the phone answers from its own list and tells the server later. */
+const ANSWER_WITHIN_MS = 3_500;
+/** Once the wifi has let them down, it gets less of a chance until it recovers. */
+const ANSWER_WITHIN_OFFLINE_MS = 1_200;
+
+function inTime<T>(answer: Promise<T>, within: number): Promise<T> {
+  let timer: ReturnType<typeof setTimeout>;
+  const late = new Promise<never>((_, reject) => {
+    timer = setTimeout(() => reject(new Error("The server took too long")), within);
+  });
+  return Promise.race([answer, late]).finally(() => clearTimeout(timer));
+}
+
+/** Long enough to read and wave them through. An answer nobody has to act on then clears for the next person. */
+const CLEAR_AFTER_MS = 8_000;
+/** How often check-ins kept on this phone are tried again. */
+const RETRY_SYNC_MS = 5_000;
+/** How much of the guest list shows before anyone asks for the rest. */
+const LIST_FIRST = 5;
 /** How long the second tap of an override stays available. */
 const OVERRIDE_CONFIRM_MS = 5_000;
 /** A second tap sooner than this is a double tap, not an answer. */
@@ -71,10 +98,17 @@ const clockTime = (iso: string) =>
 
 type Verdict =
   | { kind: "idle" }
-  | { kind: "admitted"; name: string; detail: string }
-  | { kind: "already"; name: string; detail: string; override?: { raw: string; ticketId: string } }
+  | { kind: "checking"; name: string; detail: string }
+  | { kind: "admitted"; name: string; detail: string; ticketId?: string }
+  | {
+      kind: "already";
+      name: string;
+      detail: string;
+      ticketId?: string;
+      override?: { raw: string; ticketId: string };
+    }
   | { kind: "rejected"; title: string; detail: string }
-  | { kind: "queued"; name: string; detail: string }
+  | { kind: "queued"; name: string; detail: string; ticketId?: string }
   | { kind: "partial"; name: string; detail: string };
 
 type ScanResult = "admitted" | "queued" | "already" | "rejected";
@@ -86,13 +120,7 @@ type PendingGroup = {
   selectedIds: string[];
 };
 
-/**
- * "(+) add guest" for shared-link doors.
- *
- * A scanner raises a request and quietly tracks it — amber count, tap to
- * see or withdraw. A manager adds instantly and decides everyone else's
- * requests from the same panel.
- */
+/** Names asked for at the door. A helper sees how theirs are getting on; a manager answers them here. */
 function GuestRequests({
   token,
   permissions,
@@ -106,12 +134,8 @@ function GuestRequests({
   onRequestsChanged: (requests: GuestRequestRecord[]) => void;
   onGuestAdded: () => void;
 }) {
-  const canAdd = permissions.addGuests;
   const canApprove = permissions.approveRequests;
-  const [open, setOpen] = useState(false);
-  const [name, setName] = useState("");
   const [busy, setBusy] = useState(false);
-  const [notice, setNotice] = useState<string | null>(null);
   /** Approve is two taps: the first arms it, the second commits. */
   const [confirmingId, setConfirmingId] = useState<number | null>(null);
 
@@ -128,35 +152,6 @@ function GuestRequests({
   const recentlyDecided = requests
     .filter((request) => request.status === "approved" || request.status === "declined")
     .slice(0, 3);
-
-  const submit = async () => {
-    if (!name.trim()) return;
-    setBusy(true);
-    setNotice(null);
-    try {
-      const result = await guestSubmitFn({ data: { token, name: name.trim() } });
-      if (!result.authorised) {
-        setNotice("This link is no longer active.");
-        return;
-      }
-      if (!result.ok) {
-        setNotice(result.error);
-        return;
-      }
-      setName("");
-      if (result.mode === "added") {
-        setNotice(`${result.holderName} is on the list.`);
-        onGuestAdded();
-      } else {
-        setNotice("Sent — the organiser will approve it.");
-      }
-      await refresh();
-    } catch {
-      setNotice("No signal — try again in a moment.");
-    } finally {
-      setBusy(false);
-    }
-  };
 
   const cancel = async (id: number) => {
     setBusy(true);
@@ -181,131 +176,79 @@ function GuestRequests({
   };
 
   return (
-    <div className="mt-3">
-      <div className="flex items-center justify-between gap-3">
-        <button
-          type="button"
-          onClick={() => setOpen((current) => !current)}
-          aria-expanded={open}
-          className="inline-flex min-h-11 items-center font-mono text-micro theme-muted hover:text-foreground transition-colors"
-        >
-          + add guest
-        </button>
-        {pending.length > 0 && (
-          <button
-            type="button"
-            onClick={() => setOpen(true)}
-            className="inline-flex min-h-11 items-center font-mono text-micro text-[var(--things-amber)]"
-          >
-            {canApprove ? `${pending.length} to approve` : `${pending.length} pending`}
-          </button>
-        )}
-      </div>
-
-      {open && (
-        <div className="mt-2 rounded-2xl border theme-border p-3">
-          <form
-            onSubmit={(event) => {
-              event.preventDefault();
-              void submit();
-            }}
-            className="flex gap-2"
-          >
-            <label htmlFor="guest-name" className="sr-only">
-              Guest name
-            </label>
-            <input
-              id="guest-name"
-              value={name}
-              onChange={(event) => setName(event.target.value)}
-              autoComplete="off"
-              placeholder="guest's name"
-              className="min-h-11 min-w-0 flex-1 rounded-lg border theme-border-strong bg-transparent px-3 font-mono text-sm text-foreground focus:outline-none focus-visible:ring-2 focus-visible:ring-[var(--prose-hashtag)]"
-            />
-            <button
-              type="submit"
-              disabled={busy || !name.trim()}
-              className="min-h-11 shrink-0 rounded-lg bg-foreground px-3 font-mono text-micro text-background disabled:opacity-50"
-            >
-              {canAdd ? "add" : "request"}
-            </button>
-          </form>
-          {notice && <p className="mt-2 font-mono text-micro theme-muted">{notice}</p>}
-
-          {pending.length > 0 && (
-            <ul className="mt-3 divide-y theme-border border-t theme-border">
-              {pending.map((request) => (
-                <li key={request.id} className="flex items-center justify-between gap-3 py-2">
-                  <div className="min-w-0">
-                    <p className="truncate font-mono text-xs text-foreground">{request.name}</p>
-                    <p className="font-mono text-micro theme-muted">
-                      {canApprove ? `asked by ${request.requestedBy}` : "waiting"}
-                    </p>
-                  </div>
-                  {canApprove ? (
-                    <div className="flex shrink-0 gap-2">
-                      <button
-                        type="button"
-                        disabled={busy}
-                        onClick={() => {
-                          if (confirmingId === request.id) {
-                            setConfirmingId(null);
-                            void decide(request.id, true);
-                          } else {
-                            setConfirmingId(request.id);
-                          }
-                        }}
-                        className={`min-h-11 rounded-lg px-3 font-mono text-micro disabled:opacity-50 ${
-                          confirmingId === request.id
-                            ? "bg-[var(--things-green)] text-black"
-                            : "bg-foreground text-background"
-                        }`}
-                      >
-                        {confirmingId === request.id ? "sure? tap again" : "approve"}
-                      </button>
-                      <button
-                        type="button"
-                        disabled={busy}
-                        onClick={() => void decide(request.id, false)}
-                        className="min-h-11 rounded-lg border theme-border-strong px-3 font-mono text-micro text-foreground disabled:opacity-50"
-                      >
-                        decline
-                      </button>
-                    </div>
-                  ) : (
-                    <button
-                      type="button"
-                      disabled={busy}
-                      onClick={() => void cancel(request.id)}
-                      className="shrink-0 min-h-11 px-2 font-mono text-micro theme-muted hover:text-foreground transition-colors disabled:opacity-50"
-                    >
-                      cancel
-                    </button>
-                  )}
-                </li>
-              ))}
-            </ul>
-          )}
-
-          {!canApprove && recentlyDecided.length > 0 && (
-            <ul className="mt-2 border-t theme-border pt-2">
-              {recentlyDecided.map((request) => (
-                <li key={request.id} className="flex justify-between py-1 font-mono text-micro">
-                  <span className="truncate theme-muted">{request.name}</span>
-                  <span
-                    className={
-                      request.status === "approved" ? "text-[var(--things-green)]" : "theme-faint"
-                    }
+    <>
+      {pending.length > 0 && (
+        <ul className="mt-3 divide-y theme-border border-t theme-border">
+          {pending.map((request) => (
+            <li key={request.id} className="flex items-center justify-between gap-3 py-2">
+              <div className="min-w-0">
+                <p className="truncate font-mono text-xs text-foreground">{request.name}</p>
+                <p className="font-mono text-micro theme-muted">
+                  {canApprove ? `asked by ${request.requestedBy}` : "asked for, waiting on a yes"}
+                </p>
+              </div>
+              {canApprove ? (
+                <div className="flex shrink-0 gap-2">
+                  <button
+                    type="button"
+                    disabled={busy}
+                    onClick={() => {
+                      if (confirmingId === request.id) {
+                        setConfirmingId(null);
+                        void decide(request.id, true);
+                      } else {
+                        setConfirmingId(request.id);
+                      }
+                    }}
+                    className={`min-h-11 rounded-lg px-3 font-mono text-micro disabled:opacity-50 ${
+                      confirmingId === request.id
+                        ? "bg-[var(--things-green)] text-black"
+                        : "bg-foreground text-background"
+                    }`}
                   >
-                    {request.status === "approved" ? "approved ✓" : "declined"}
-                  </span>
-                </li>
-              ))}
-            </ul>
-          )}
-        </div>
+                    {confirmingId === request.id ? "sure? tap again" : "approve"}
+                  </button>
+                  <button
+                    type="button"
+                    disabled={busy}
+                    onClick={() => void decide(request.id, false)}
+                    className="min-h-11 rounded-lg border theme-border-strong px-3 font-mono text-micro text-foreground disabled:opacity-50"
+                  >
+                    decline
+                  </button>
+                </div>
+              ) : (
+                <button
+                  type="button"
+                  disabled={busy}
+                  onClick={() => void cancel(request.id)}
+                  className="shrink-0 min-h-11 px-2 font-mono text-micro theme-muted hover:text-foreground transition-colors disabled:opacity-50"
+                >
+                  cancel
+                </button>
+              )}
+            </li>
+          ))}
+        </ul>
       )}
-    </div>
+
+      {!canApprove && recentlyDecided.length > 0 && (
+        <ul className="mt-2 border-t theme-border pt-2">
+          {recentlyDecided.map((request) => (
+            <li key={request.id} className="flex justify-between py-1 font-mono text-micro">
+              <span className="truncate theme-muted">{request.name}</span>
+              <span
+                className={
+                  request.status === "approved" ? "text-[var(--things-green)]" : "theme-faint"
+                }
+              >
+                {request.status === "approved" ? "approved ✓" : "declined"}
+              </span>
+            </li>
+          ))}
+        </ul>
+      )}
+    </>
   );
 }
 
@@ -375,17 +318,37 @@ export function DoorScanner({
   const [verdict, setVerdict] = useState<Verdict>({ kind: "idle" });
   const [online, setOnline] = useState(true);
   const [query, setQuery] = useState("");
-  const [cameraOpen, setCameraOpen] = useState(false);
   const [busy, setBusy] = useState(false);
   const [bulkBusy, setBulkBusy] = useState(false);
   const [pendingGroup, setPendingGroup] = useState<PendingGroup | null>(null);
-  const [showOccupancy, setShowOccupancy] = useState(false);
+  const [showEveryone, setShowEveryone] = useState(false);
+  const [adding, setAdding] = useState(false);
+  const [addNotice, setAddNotice] = useState("");
   const [guestRequests, setGuestRequests] = useState<GuestRequestRecord[]>(initialRequests);
+
+  /** Let in from the card on screen, so a wrong tap can be taken back right there. */
+  const [justIn, setJustIn] = useState<string[]>([]);
+  /** The kind of ticket only says something when there is more than one kind. */
+  const manyTypes = new Set(tickets.map((ticket) => ticket.ticketTypeName)).size > 1;
+  const typeOf = useCallback(
+    (ticket: { ticketTypeName: string }) => (manyTypes ? ticket.ticketTypeName : ""),
+    [manyTypes],
+  );
 
   const lastScanRef = useRef<{ value: string; at: number } | null>(null);
   const lastRefreshRef = useRef(0);
   const appliedRefreshRef = useRef(0);
   const offlineRef = useRef(offline);
+  const onlineRef = useRef(online);
+  useEffect(() => {
+    onlineRef.current = online;
+  }, [online]);
+
+  // Heard and felt, so whoever is on the door can keep looking at the people.
+  useEffect(() => {
+    if (verdict.kind === "admitted" || verdict.kind === "queued") playFeedback("check-in");
+    else if (verdict.kind !== "idle" && verdict.kind !== "checking") playFeedback("refused");
+  }, [verdict]);
   const confirmedRef = useRef(new Map<string, ConfirmedCheckIn>());
 
   /** Change both together: back-to-back scans read the ref before React has rendered. */
@@ -449,10 +412,12 @@ export function DoorScanner({
   });
 
   /** Replay anything admitted while offline, once the signal returns. */
+  const syncingRef = useRef(false);
   const syncQueue = useCallback(async () => {
     const queue = offlineRef.current.queue;
-    if (queue.length === 0 || !navigator.onLine) return;
+    if (queue.length === 0 || !navigator.onLine || syncingRef.current) return;
 
+    syncingRef.current = true;
     let synced = false;
     for (const entry of queue) {
       try {
@@ -480,6 +445,7 @@ export function DoorScanner({
       }
     }
 
+    syncingRef.current = false;
     if (synced) {
       lastRefreshRef.current = 0;
       void refresh();
@@ -490,8 +456,27 @@ export function DoorScanner({
     if (online) void syncQueue();
   }, [online, syncQueue]);
 
+  // The first request after the signal returns often fails, and nothing else would send these for a minute.
+  const waiting = offline.queue.length > 0;
+  useEffect(() => {
+    if (!waiting) return;
+    const timer = setInterval(() => void syncQueue(), RETRY_SYNC_MS);
+    return () => clearInterval(timer);
+  }, [syncQueue, waiting]);
+
   const handleScan = useCallback(
-    async (raw: string, bypassGroup = false, override = false): Promise<ScanResult> => {
+    async (
+      raw: string,
+      bypassGroup = false,
+      override = false,
+      quiet = false,
+    ): Promise<ScanResult> => {
+      // Letting a +1 in from somebody's card leaves that card, and every button on it, where it was.
+      const show = (next: Verdict) => {
+        if (!quiet || next.kind === "rejected") setVerdict(next);
+      };
+      if (!quiet) setJustIn([]);
+
       const now = Date.now();
       // Debounce: the camera fires many frames per second on one code.
       if (
@@ -509,7 +494,7 @@ export function DoorScanner({
       const ticketId = parsed?.ticketId ?? (isValidTicketId(typedId) ? typedId : null);
 
       if (!ticketId) {
-        setVerdict({ kind: "rejected", title: "Not a ticket", detail: "That code isn't ours." });
+        show({ kind: "rejected", title: "Not a ticket", detail: "That code isn't ours." });
         return "rejected";
       }
 
@@ -536,21 +521,26 @@ export function DoorScanner({
         if (availableGroup.length > 1) {
           const ordered = [known, ...availableGroup.filter((ticket) => ticket.id !== known.id)];
           setPendingGroup({ raw, anchor: known, tickets: ordered, selectedIds: [known.id] });
-          setVerdict({ kind: "idle" });
+          show({ kind: "idle" });
           return "rejected";
         }
       }
 
       setBusy(true);
+      // The name is already on this phone, so it shows before the server has answered.
+      if (known) show({ kind: "checking", name: known.holderName, detail: typeOf(known) });
       try {
         if (navigator.onLine && !queuedHere) {
           try {
-            const result = await redeemTicketFn({
-              data: { scanned: raw, eventSlug, redeemedBy: "door", scannerToken },
-            });
+            const result = await inTime(
+              redeemTicketFn({
+                data: { scanned: raw, eventSlug, redeemedBy: "door", scannerToken },
+              }),
+              onlineRef.current ? ANSWER_WITHIN_MS : ANSWER_WITHIN_OFFLINE_MS,
+            );
 
             if (!result.authorised) {
-              setVerdict({
+              show({
                 kind: "rejected",
                 title: scannerToken ? "Link no longer active" : "Signed out",
                 detail: scannerToken
@@ -565,38 +555,40 @@ export function DoorScanner({
               const outcome = result.outcome;
               switch (outcome.result) {
                 case "admitted":
-                  setVerdict({
+                  show({
                     kind: "admitted",
                     name: outcome.ticket.holderName,
-                    detail: outcome.ticket.ticketTypeName,
+                    detail: typeOf(outcome.ticket),
+                    ticketId,
                   });
                   setSummary((prev) => ({ ...prev, redeemed: prev.redeemed + 1 }));
                   confirmCheckedIn(new Date().toISOString());
                   break;
                 case "already-redeemed":
-                  setVerdict({
+                  show({
                     kind: "already",
                     name: outcome.ticket.holderName,
-                    detail: `Already scanned in at ${clockTime(outcome.redeemedAt)}`,
+                    detail: `Came in at ${clockTime(outcome.redeemedAt)}`,
+                    ticketId,
                   });
                   confirmCheckedIn(outcome.redeemedAt);
                   break;
                 case "wrong-event":
-                  setVerdict({
+                  show({
                     kind: "rejected",
                     title: "Wrong event",
                     detail: "That ticket is for a different night.",
                   });
                   break;
                 case "void":
-                  setVerdict({
+                  show({
                     kind: "rejected",
                     title: "Not valid",
                     detail: "This ticket was cancelled or refunded.",
                   });
                   break;
                 default:
-                  setVerdict({
+                  show({
                     kind: "rejected",
                     title: "No ticket",
                     detail: "Nothing matches that code.",
@@ -636,27 +628,29 @@ export function DoorScanner({
             setSummary((prev) => ({ ...prev, redeemed: prev.redeemed + 1 }));
           }
           markCheckedIn(new Date().toISOString());
-          setVerdict({
+          show({
             kind: "queued",
             name: known?.holderName ?? ticketId,
-            detail: "Let them in — will sync when back online.",
+            detail: "No signal. It sends itself later.",
+            ticketId,
           });
           return "queued";
         } else if (outcome.result === "already-redeemed-offline") {
-          setVerdict({
+          show({
             kind: "already",
             name: known?.holderName ?? ticketId,
             detail: outcome.scannedAt
-              ? `Already scanned in at ${clockTime(outcome.scannedAt)}`
-              : "Already scanned on this device.",
+              ? `Came in at ${clockTime(outcome.scannedAt)}`
+              : "Scanned on this phone.",
+            ticketId,
             override: outcome.canOverride ? { raw, ticketId } : undefined,
           });
           return "already";
         } else {
-          setVerdict({
+          show({
             kind: "rejected",
             title: "Not on the list",
-            detail: "This ticket isn't in the downloaded list.",
+            detail: "This ticket isn't on this phone's list.",
           });
           return "rejected";
         }
@@ -664,8 +658,52 @@ export function DoorScanner({
         setBusy(false);
       }
     },
-    [changeOffline, eventSlug, tickets, scannerToken],
+    [changeOffline, eventSlug, tickets, scannerToken, typeOf],
   );
+
+  const letIn = async (ticketIds: string[]) => {
+    setBulkBusy(true);
+    const entered: string[] = [];
+    try {
+      for (const ticketId of ticketIds) {
+        const result = await handleScan(ticketId, true, false, true);
+        if (result === "admitted" || result === "queued") entered.push(ticketId);
+      }
+    } finally {
+      setBulkBusy(false);
+    }
+    if (entered.length > 0) playFeedback("check-in");
+    setJustIn((current) => [...current, ...entered]);
+  };
+
+  const undo = async (ticketId: string, anchor: boolean) => {
+    setBusy(true);
+    try {
+      const waitingHere = offlineRef.current.queue.some((entry) => entry.ticketId === ticketId);
+      if (!waitingHere) {
+        const result = await undoCheckInFn({ data: { ticketId, eventSlug, scannerToken } });
+        if (!result.ok) throw new Error("Not undone");
+      }
+      const ticketHash = await hashTicketIdInBrowser(ticketId);
+      changeOffline((state) => undoOfflineScan(state, ticketId, ticketHash));
+      confirmedRef.current.delete(ticketId);
+      lastScanRef.current = null;
+      setTickets((current) =>
+        current.map((entry) =>
+          entry.id === ticketId ? { ...entry, redeemedAt: undefined } : entry,
+        ),
+      );
+      setSummary((prev) => ({ ...prev, redeemed: Math.max(0, prev.redeemed - 1) }));
+      setJustIn((current) => current.filter((id) => id !== ticketId));
+      if (anchor) setVerdict({ kind: "idle" });
+    } catch {
+      setVerdict((current) =>
+        "detail" in current ? { ...current, detail: "Couldn't undo that. Try again." } : current,
+      );
+    } finally {
+      setBusy(false);
+    }
+  };
 
   const admitPendingGroup = useCallback(async () => {
     const group = pendingGroup;
@@ -677,12 +715,14 @@ export function DoorScanner({
     let queued = 0;
     const inside: string[] = [];
     const refused: string[] = [];
+    const entered: string[] = [];
     const selected = group.tickets.filter((entry) => group.selectedIds.includes(entry.id));
     try {
       for (const ticket of selected) {
         const result = await handleScan(ticket.id, true);
         if (result === "admitted") admitted += 1;
         if (result === "queued") queued += 1;
+        if (result === "admitted" || result === "queued") entered.push(ticket.holderName);
         if (result === "already") inside.push(ticket.holderName);
         if (result === "rejected") refused.push(ticket.holderName);
       }
@@ -699,183 +739,126 @@ export function DoorScanner({
         detail: [
           inside.length > 0 && `Already inside: ${inside.join(", ")}.`,
           refused.length > 0 && `Could not check in: ${refused.join(", ")}.`,
-          queued > 0 && "The rest will sync when back online.",
+          queued > 0 && "No signal. The rest send themselves later.",
         ]
           .filter(Boolean)
           .join(" "),
       });
-    } else if (accepted > 0) {
+    } else if (accepted > 1) {
       setVerdict({
         kind: queued > 0 ? "queued" : "admitted",
-        name: `${accepted} guest${accepted === 1 ? "" : "s"}`,
-        detail:
-          queued > 0
-            ? "Group checked in — will sync when back online."
-            : `Group checked in · ${group.anchor.ticketTypeName}`,
+        name: `${accepted} guests`,
+        detail: `${entered.join(", ")}.${queued > 0 ? " No signal. It sends itself later." : ""}`,
       });
     }
   }, [handleScan, pendingGroup]);
 
+  /** Same answer as a scan, in the same place: the keyboard goes and the card is what they see. */
+  const choose = (value: string) => {
+    if (document.activeElement instanceof HTMLElement) document.activeElement.blur();
+    setQuery("");
+    setAdding(false);
+    setAddNotice("");
+    window.scrollTo({ top: 0 });
+    void handleScan(value);
+  };
+
   const matches = useMemo(() => searchDoorTickets(tickets, query), [query, tickets]);
 
-  const occupancy = useMemo(() => {
+  /** Who is still to come, then who is in with the latest first. */
+  const everyone = useMemo(() => {
     const live = tickets.filter((ticket) => ticket.status === "valid");
-    const inside = live
-      .filter((ticket) => ticket.redeemedAt)
-      .sort((a, b) => (b.redeemedAt ?? "").localeCompare(a.redeemedAt ?? ""));
-    const expected = live
-      .filter((ticket) => !ticket.redeemedAt)
-      .sort((a, b) => a.holderName.localeCompare(b.holderName));
-    // Per-order tallies, so "how many of their lot are in?" reads at a glance.
-    const orders = new Map<string, { inside: number; total: number }>();
-    for (const ticket of live) {
-      const entry = orders.get(ticket.orderId) ?? { inside: 0, total: 0 };
-      entry.total += 1;
-      if (ticket.redeemedAt) entry.inside += 1;
-      orders.set(ticket.orderId, entry);
-    }
-    return { inside, expected, orders };
+    return [
+      ...live
+        .filter((ticket) => !ticket.redeemedAt)
+        .sort((a, b) => a.holderName.localeCompare(b.holderName)),
+      ...live
+        .filter((ticket) => ticket.redeemedAt)
+        .sort((a, b) => (b.redeemedAt ?? "").localeCompare(a.redeemedAt ?? "")),
+    ];
   }, [tickets]);
+  /** Two people with one name are told apart by the start of their code, which is on their ticket. */
+  const sharedNames = useMemo(() => {
+    const seen = new Set<string>();
+    const shared = new Set<string>();
+    for (const { holderName } of tickets) {
+      const name = holderName.trim().toLowerCase();
+      if (seen.has(name)) shared.add(name);
+      seen.add(name);
+    }
+    return shared;
+  }, [tickets]);
+  const codeOf = (ticket: DoorTicketView) =>
+    sharedNames.has(ticket.holderName.trim().toLowerCase()) ? `code ${ticket.id.slice(0, 4)}` : "";
+  const searching = query.trim().length > 1;
+  const listed = searching ? matches : showEveryone ? everyone : everyone.slice(0, LIST_FIRST);
 
-  const [occupancyQuery, setOccupancyQuery] = useState("");
-  const occupancyFilter = occupancyQuery.trim().toLowerCase();
-  const filterTickets = (list: (DoorTicketView & { issuedAt: string })[]) =>
-    occupancyFilter
-      ? list.filter((ticket) => ticket.holderName.toLowerCase().includes(occupancyFilter))
-      : list;
-  const groupChip = (ticket: DoorTicketView) => {
-    const stats = occupancy.orders.get(ticket.orderId);
-    return stats && stats.total > 1 ? `${stats.inside}/${stats.total} of group in` : null;
+  const canAdd = Boolean(scannerToken && (permissions.addGuests || permissions.requestGuests));
+  const addGuest = async () => {
+    const name = query.trim();
+    if (!name || !scannerToken) return;
+    setBusy(true);
+    try {
+      const result = await guestSubmitFn({ data: { token: scannerToken, name } });
+      if (!result.authorised) return setAddNotice("This link is no longer active.");
+      if (!result.ok) return setAddNotice(result.error);
+      setQuery("");
+      setAdding(false);
+      if (result.mode === "added") {
+        setAddNotice(`${result.holderName} is on the list.`);
+        lastRefreshRef.current = 0;
+        void refresh();
+      } else {
+        setAddNotice("");
+      }
+      const latest = await guestRequestsFn({ data: { token: scannerToken } });
+      if (latest.authorised) setGuestRequests(latest.requests);
+    } catch {
+      setAddNotice("No signal. Try again in a moment.");
+    } finally {
+      setBusy(false);
+    }
   };
+
+  /** Everyone who came as one: who brought them, and anyone else that person brought. */
+  const partyOf = (ticketId: string | undefined) => {
+    const scanned = ticketId && tickets.find((ticket) => ticket.id === ticketId);
+    if (!scanned) return [];
+    const host = scanned.broughtBy ?? scanned.id;
+    const others = tickets.filter(
+      (ticket) => ticket.id !== scanned.id && ticket.status === "valid",
+    );
+    return [
+      ...others.filter((ticket) => ticket.id === host),
+      ...others.filter((ticket) => ticket.broughtBy === host),
+    ];
+  };
+  const party = "ticketId" in verdict ? partyOf(verdict.ticketId) : [];
+  const nameOf = (ticketId: string) => tickets.find((ticket) => ticket.id === ticketId)?.holderName;
+
+  const outside = party.filter((ticket) => !ticket.redeemedAt);
+  const done = (verdict.kind === "admitted" || verdict.kind === "queued") && outside.length === 0;
+  useEffect(() => {
+    if (!done) return;
+    const timer = setTimeout(
+      () => setVerdict((current) => (current === verdict ? { kind: "idle" } : current)),
+      CLEAR_AFTER_MS,
+    );
+    return () => clearTimeout(timer);
+  }, [done, verdict]);
 
   const pending = pendingCount(offline);
 
   return (
     <div className="min-h-dvh bg-background">
       <main id="main" className="mx-auto max-w-lg px-5 pb-16 pt-6 sm:px-6 sm:pt-10">
-        <ScannerHeader
-          mode="entry"
-          title="Guest entry"
-          eventTitle={eventTitle}
-          status={
-            <>
-              <span className="block text-lg leading-none">
-                {summary.redeemed}/{summary.total}
-              </span>
-              <span className="mt-1 block text-micro theme-muted">inside</span>
-            </>
-          }
-          action={
-            <button
-              type="button"
-              onClick={() => setShowOccupancy((current) => !current)}
-              aria-expanded={showOccupancy}
-              className="inline-flex min-h-11 items-center rounded-full border theme-border px-3 font-mono text-micro text-foreground transition-opacity hover:opacity-70"
-            >
-              guest list {showOccupancy ? "↑" : "↓"}
-            </button>
-          }
-        />
-
-        {showOccupancy && (
-          <section aria-label="Who is inside" className="mt-3 rounded-2xl border theme-border p-4">
-            <div className="grid grid-cols-3 gap-2 text-center">
-              <div>
-                <p className="font-mono text-xl text-foreground">{occupancy.inside.length}</p>
-                <p className="font-mono text-micro theme-muted">inside</p>
-              </div>
-              <div>
-                <p className="font-mono text-xl text-foreground">{occupancy.expected.length}</p>
-                <p className="font-mono text-micro theme-muted">still to come</p>
-              </div>
-              <div>
-                <p className="font-mono text-xl text-foreground">{summary.total}</p>
-                <p className="font-mono text-micro theme-muted">expected</p>
-              </div>
-            </div>
-
-            <label htmlFor="occupancy-filter" className="sr-only">
-              Filter by name
-            </label>
-            <input
-              id="occupancy-filter"
-              type="search"
-              value={occupancyQuery}
-              onChange={(event) => setOccupancyQuery(event.target.value)}
-              placeholder="filter by name…"
-              className="mt-3 min-h-11 w-full rounded-lg border theme-border bg-transparent px-3 font-mono text-sm text-foreground focus:outline-none focus-visible:ring-2 focus-visible:ring-[var(--prose-hashtag)]"
-            />
-
-            {(() => {
-              const insideRows = filterTickets(occupancy.inside);
-              const expectedRows = filterTickets(occupancy.expected);
-              if (insideRows.length === 0 && expectedRows.length === 0) {
-                return (
-                  <p className="mt-3 font-mono text-micro theme-faint">nobody matches that name</p>
-                );
-              }
-              return (
-                <>
-                  {insideRows.length > 0 && (
-                    <>
-                      <p className="mt-4 font-mono text-micro theme-muted tracking-wide">
-                        inside · latest first
-                      </p>
-                      <ul className="mt-1 max-h-40 overflow-y-auto">
-                        {insideRows.map((ticket) => (
-                          <li
-                            key={ticket.id}
-                            className="flex items-baseline justify-between gap-3 py-1 font-mono text-xs"
-                          >
-                            <span className="min-w-0 truncate text-foreground">
-                              {ticket.holderName}
-                              {groupChip(ticket) && (
-                                <span className="ml-2 theme-muted">· {groupChip(ticket)}</span>
-                              )}
-                            </span>
-                            <span className="shrink-0 theme-muted">
-                              {ticket.redeemedAt
-                                ? new Date(ticket.redeemedAt).toLocaleTimeString("en-GB", {
-                                    hour: "2-digit",
-                                    minute: "2-digit",
-                                  })
-                                : ""}
-                            </span>
-                          </li>
-                        ))}
-                      </ul>
-                    </>
-                  )}
-
-                  {expectedRows.length > 0 && (
-                    <>
-                      <p className="mt-4 font-mono text-micro theme-muted tracking-wide">
-                        still to come
-                      </p>
-                      <ul className="mt-1 max-h-40 overflow-y-auto">
-                        {expectedRows.map((ticket) => (
-                          <li
-                            key={ticket.id}
-                            className="truncate py-1 font-mono text-xs theme-muted"
-                          >
-                            {ticket.holderName}
-                            {groupChip(ticket) && <span> · {groupChip(ticket)}</span>}
-                          </li>
-                        ))}
-                      </ul>
-                    </>
-                  )}
-                </>
-              );
-            })()}
-          </section>
-        )}
+        <ScannerHeader title={eventTitle} status={`${summary.redeemed}/${summary.total} inside`} />
 
         {(!online || pending > 0) && (
           <p className="mt-3 rounded-lg border theme-border-strong px-3 py-2 font-mono text-micro text-foreground">
             {online
-              ? `syncing ${pending} offline scan${pending === 1 ? "" : "s"}…`
-              : `offline — scanning against the downloaded list${pending > 0 ? `, ${pending} queued` : ""}`}
+              ? `Sending ${pending} check-in${pending === 1 ? "" : "s"}…`
+              : `No signal. Keep going${pending > 0 ? `, ${pending} will send later` : ""}.`}
           </p>
         )}
 
@@ -885,10 +868,11 @@ export function DoorScanner({
             className="mt-4 rounded-2xl border theme-border-strong p-4"
           >
             <p id="door-group-title" className="font-serif text-xl text-foreground">
-              {pendingGroup.tickets.length} people on this order
+              Who&apos;s here?
             </p>
             <p className="mt-1 font-mono text-micro theme-muted">
-              The scanned ticket is selected. Tap anyone else arriving with them.
+              {pendingGroup.tickets.length} tickets were bought together. Tick everyone in front of
+              you.
             </p>
             <ul className="mt-3 divide-y theme-border border-y theme-border">
               {pendingGroup.tickets.map((ticket) => {
@@ -958,117 +942,255 @@ export function DoorScanner({
 
         {!pendingGroup && (
           <>
+            <div className="mt-4">
+              <CameraFeed
+                onCode={(raw) => void handleScan(raw)}
+                paused={busy || bulkBusy}
+                startResting
+              />
+            </div>
+
+            <ScannerSlot>
+              {!query.trim() &&
+                verdict.kind !== "idle" &&
+                (verdict.kind === "rejected" ? (
+                  <ScannerResult
+                    tone="danger"
+                    label="not checked in"
+                    title={verdict.title}
+                    detail={verdict.detail}
+                  />
+                ) : (
+                  <ScannerResult
+                    tone={
+                      verdict.kind === "admitted" || verdict.kind === "queued"
+                        ? "positive"
+                        : verdict.kind === "checking"
+                          ? "waiting"
+                          : "attention"
+                    }
+                    label={
+                      verdict.kind === "admitted"
+                        ? "checked in"
+                        : verdict.kind === "checking"
+                          ? "checking"
+                          : verdict.kind === "queued"
+                            ? "Let them in"
+                            : verdict.kind === "partial"
+                              ? "not everyone checked in"
+                              : "already checked in"
+                    }
+                    title={verdict.name}
+                    detail={verdict.detail}
+                    action={
+                      (verdict.kind === "admitted" || verdict.kind === "queued") &&
+                      verdict.ticketId ? (
+                        <button
+                          type="button"
+                          disabled={busy || bulkBusy}
+                          onClick={() => void undo(verdict.ticketId!, true)}
+                          className="-my-3 min-h-11 px-1 font-mono text-xs text-foreground underline underline-offset-4 disabled:opacity-50"
+                        >
+                          undo
+                        </button>
+                      ) : null
+                    }
+                  >
+                    {party.length > 0 && (
+                      <div className="mt-4 border-t border-current/40 pt-3 font-mono text-foreground">
+                        <p id="door-party" className="text-xs">
+                          {party.some((ticket) => !ticket.broughtBy)
+                            ? "Came with"
+                            : `Their +1${party.length > 1 ? "s" : ""}`}
+                        </p>
+                        <ul aria-labelledby="door-party">
+                          {party.map((ticket) => (
+                            <li
+                              key={ticket.id}
+                              className="flex min-h-14 items-center justify-between gap-3"
+                            >
+                              <span className="min-w-0">
+                                <span className="block truncate text-sm">{ticket.holderName}</span>
+                                {!ticket.broughtBy && (
+                                  <span className="block text-micro">invited them</span>
+                                )}
+                              </span>
+                              {!ticket.redeemedAt ? (
+                                <button
+                                  type="button"
+                                  disabled={busy || bulkBusy}
+                                  onClick={() => void letIn([ticket.id])}
+                                  className="min-h-11 shrink-0 rounded-lg border border-current px-4 text-xs font-bold disabled:opacity-50"
+                                >
+                                  let in too
+                                </button>
+                              ) : (
+                                <span className="flex shrink-0 items-center gap-4 text-xs">
+                                  {justIn.includes(ticket.id) && (
+                                    <button
+                                      type="button"
+                                      disabled={busy || bulkBusy}
+                                      onClick={() => void undo(ticket.id, false)}
+                                      className="min-h-11 px-1 underline underline-offset-4 disabled:opacity-50"
+                                    >
+                                      undo
+                                    </button>
+                                  )}
+                                  inside ✓
+                                </span>
+                              )}
+                            </li>
+                          ))}
+                        </ul>
+                        {outside.length > 1 && (
+                          <button
+                            type="button"
+                            disabled={busy || bulkBusy}
+                            onClick={() => void letIn(outside.map((ticket) => ticket.id))}
+                            className="mt-2 min-h-12 w-full rounded-lg bg-foreground px-4 text-xs font-bold text-[var(--scanner-result-colour)] disabled:opacity-50"
+                          >
+                            let them all in
+                          </button>
+                        )}
+                      </div>
+                    )}
+                    {verdict.kind === "already" &&
+                      verdict.override && (
+                        // Keyed so another ticket starts again, while a repeat read of this one does not.
+                        <OverrideCheckIn
+                          key={verdict.override.ticketId}
+                          busy={busy || bulkBusy}
+                          onConfirm={() => void handleScan(verdict.override!.raw, true, true)}
+                        />
+                      )}
+                  </ScannerResult>
+                ))}
+            </ScannerSlot>
+
             <form
               onSubmit={(event) => {
                 event.preventDefault();
+                if (adding) return void addGuest();
                 const value = query.trim();
                 if (parseTicketQrPayload(value) || isValidTicketId(value.toUpperCase())) {
-                  void handleScan(value);
-                  setQuery("");
+                  choose(value);
                 } else if (matches.length === 1) {
-                  void handleScan(matches[0].id);
-                  setQuery("");
+                  choose(matches[0].id);
                 }
               }}
-              className="mt-6"
+              className="mt-4"
             >
               <ScannerSearch
                 id="door-search"
                 value={query}
-                onChange={setQuery}
-                cameraOpen={cameraOpen}
-                onCameraToggle={() => setCameraOpen((current) => !current)}
+                onChange={(value) => {
+                  setQuery(value);
+                  setAddNotice("");
+                }}
+                label={adding ? "New guest's name" : undefined}
+                action={
+                  !canAdd ? null : adding && query.trim() ? (
+                    <button
+                      key="add"
+                      type="submit"
+                      disabled={busy}
+                      className="bg-foreground !text-background"
+                    >
+                      {permissions.addGuests ? "add" : "ask"}
+                    </button>
+                  ) : (
+                    <button
+                      key="mode"
+                      type="button"
+                      aria-label={adding ? "stop adding" : "add a guest"}
+                      onClick={(event) => {
+                        setAdding(!adding);
+                        event.currentTarget.parentElement?.querySelector("input")?.focus();
+                      }}
+                    >
+                      <span aria-hidden="true" className="text-xl leading-none">
+                        {adding ? "×" : "+"}
+                      </span>
+                    </button>
+                  )
+                }
               />
             </form>
 
-            {cameraOpen && (
-              <div id="door-search-camera" className="mt-4">
-                <CameraFeed onCode={(raw) => void handleScan(raw)} paused={busy || bulkBusy} />
-              </div>
+            {addNotice && (
+              <p role="status" className="mt-2 font-mono text-xs text-foreground">
+                {addNotice}
+              </p>
             )}
 
-            {verdict.kind !== "idle" &&
-              (verdict.kind === "rejected" ? (
-                <ScannerResult
-                  tone="danger"
-                  label="could not check in"
-                  title={verdict.title}
-                  detail={verdict.detail}
-                />
-              ) : (
-                <ScannerResult
-                  tone={verdict.kind === "admitted" ? "positive" : "attention"}
-                  label={
-                    verdict.kind === "admitted"
-                      ? "checked in"
-                      : verdict.kind === "queued"
-                        ? "saved offline"
-                        : verdict.kind === "partial"
-                          ? "not everyone checked in"
-                          : "already checked in"
-                  }
-                  title={verdict.name}
-                  detail={verdict.detail}
-                >
-                  {verdict.kind === "already" &&
-                    verdict.override && (
-                      // Keyed so another ticket starts again, while a repeat read of this one does not.
-                      <OverrideCheckIn
-                        key={verdict.override.ticketId}
-                        busy={busy || bulkBusy}
-                        onConfirm={() => void handleScan(verdict.override!.raw, true, true)}
-                      />
-                    )}
-                </ScannerResult>
-              ))}
+            {scannerToken && canAdd && (
+              <GuestRequests
+                token={scannerToken}
+                permissions={permissions}
+                requests={guestRequests}
+                onRequestsChanged={setGuestRequests}
+                onGuestAdded={() => {
+                  lastRefreshRef.current = 0;
+                  void refresh();
+                }}
+              />
+            )}
 
-            {matches.length > 0 && (
-              <section className="mt-4" aria-label="Matching guests">
+            {searching && !adding && matches.length === 0 && (
+              <p className="mt-3 font-mono text-xs theme-muted">
+                Nobody by that name or code.
+                {canAdd ? ` Tap + to ${permissions.addGuests ? "add" : "ask for"} them.` : ""}
+              </p>
+            )}
+
+            {listed.length > 0 && (
+              <section aria-label={searching ? "Matching guests" : "Guest list"}>
                 <ScannerMatches>
-                  {matches.map((ticket) => (
+                  {listed.map((ticket) => (
                     <li key={ticket.id} className="border-b theme-border last:border-b-0">
                       <button
                         type="button"
                         disabled={busy}
-                        onClick={() => {
-                          setQuery("");
-                          void handleScan(ticket.id);
-                        }}
+                        onClick={() => choose(ticket.id)}
                         className="flex min-h-16 w-full items-center justify-between gap-4 px-4 py-3 text-left transition-colors hover:bg-[var(--stone-100)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-[var(--prose-hashtag)] disabled:opacity-50"
                       >
                         <span className="min-w-0">
                           <span className="block truncate font-mono text-sm text-foreground">
                             {ticket.holderName}
-                            {ticket.isPlusOne && <span className="theme-muted"> +1</span>}
+                            {ticket.isPlusOne && !ticket.broughtBy && (
+                              <span className="theme-muted"> +1</span>
+                            )}
                           </span>
                           <span className="block font-mono text-micro theme-muted">
-                            {ticket.ticketTypeName}
-                            {ticket.redeemedAt ? " · already inside" : ""}
+                            {[
+                              codeOf(ticket),
+                              ticket.broughtBy
+                                ? `with ${nameOf(ticket.broughtBy) ?? "another guest"}`
+                                : typeOf(ticket),
+                            ]
+                              .filter(Boolean)
+                              .join(" · ")}
                           </span>
                         </span>
                         <span className="shrink-0 font-mono text-xs text-foreground">
-                          {ticket.redeemedAt ? "check →" : "let in →"}
+                          {ticket.redeemedAt ? `${clockTime(ticket.redeemedAt)} ✓` : "let in →"}
                         </span>
                       </button>
                     </li>
                   ))}
                 </ScannerMatches>
+                {!searching && everyone.length > LIST_FIRST && (
+                  <button
+                    type="button"
+                    onClick={() => setShowEveryone((current) => !current)}
+                    className="min-h-11 w-full font-mono text-xs theme-muted hover:text-foreground"
+                  >
+                    {showEveryone ? "show fewer" : `show all ${everyone.length}`}
+                  </button>
+                )}
               </section>
             )}
           </>
-        )}
-
-        {scannerToken && (permissions.addGuests || permissions.requestGuests) && (
-          <GuestRequests
-            token={scannerToken}
-            permissions={permissions}
-            requests={guestRequests}
-            onRequestsChanged={setGuestRequests}
-            onGuestAdded={() => {
-              lastRefreshRef.current = 0;
-              void refresh();
-            }}
-          />
         )}
       </main>
     </div>

@@ -131,6 +131,19 @@ export function recordOfflineScan(
   };
 }
 
+/** Forget a check-in this device made, as if the ticket had never been scanned. */
+export function undoOfflineScan(
+  state: DoorOfflineState,
+  ticketId: string,
+  ticketHash: string,
+): DoorOfflineState {
+  return {
+    ...state,
+    admitted: state.admitted.filter((hash) => hash !== ticketHash),
+    queue: state.queue.filter((entry) => entry.ticketId !== ticketId),
+  };
+}
+
 /** Drop entries the server has now accepted, preserving anything still pending. */
 export function clearSynced(
   state: DoorOfflineState,

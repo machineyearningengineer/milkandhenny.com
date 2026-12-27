@@ -30,6 +30,7 @@ describe("door ticket search", () => {
 
   it("finds a ticket by a reference prefix", () => {
     expect(searchDoorTickets(tickets, "012345")[0]?.holderName).toBe("Owen Amenze");
+    expect(searchDoorTickets(tickets, "0123 45")[0]?.holderName).toBe("Owen Amenze");
   });
 
   it("puts an unredeemed close match before an already-admitted one", () => {

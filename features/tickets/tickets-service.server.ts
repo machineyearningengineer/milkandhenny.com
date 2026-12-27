@@ -17,9 +17,11 @@ export class TicketsService extends Context.Service<
     readonly issue: typeof issue;
     readonly redeem: typeof redeem;
     readonly unredeem: typeof unredeem;
+    readonly undoDoorCheckIn: typeof undoDoorCheckIn;
     readonly void: typeof voidTicket;
     readonly manifest: typeof manifest;
     readonly forEvent: typeof forEvent;
+    readonly parties: typeof parties;
     readonly holderNames: typeof holderNames;
     readonly lookupByEmail: typeof lookupByEmail;
     readonly read: typeof read;
@@ -30,9 +32,11 @@ export class TicketsService extends Context.Service<
     issue,
     redeem,
     unredeem,
+    undoDoorCheckIn,
     void: voidTicket,
     manifest,
     forEvent,
+    parties,
     holderNames,
     lookupByEmail,
     read,
@@ -61,6 +65,13 @@ function unredeem(ticketId: string) {
   );
 }
 
+function undoDoorCheckIn(ticketId: string, eventSlug: string) {
+  return eventsOperation(
+    { domain: "tickets", operation: "undo-door-check-in", kind: "mutation", timeoutMs: 4_000 },
+    () => engine.undoDoorCheckIn(ticketId, eventSlug),
+  );
+}
+
 function voidTicket(ticketId: string, status?: "void" | "refunded") {
   return eventsOperation({ domain: "tickets", operation: "void", kind: "mutation" }, () =>
     engine.voidTicket(ticketId, status),
@@ -76,6 +87,12 @@ function manifest(eventSlug: string) {
 function forEvent(eventSlug: string) {
   return eventsOperation({ domain: "tickets", operation: "for_event", timeoutMs: 15_000 }, () =>
     engine.getEventTickets(eventSlug),
+  );
+}
+
+function parties(eventSlug: string) {
+  return eventsOperation({ domain: "tickets", operation: "parties", timeoutMs: 15_000 }, () =>
+    engine.getDoorParties(eventSlug),
   );
 }
 
