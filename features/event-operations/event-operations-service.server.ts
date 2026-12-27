@@ -38,7 +38,11 @@ import {
   issueAdminComp,
   resendAdminTicketOrder,
 } from "./admin-ticket-operations.server";
-import { eventCancellationPending, runEventCancellation } from "./cancellation.server";
+import {
+  eventCancellationPending,
+  retryCancellationRefunds,
+  runEventCancellation,
+} from "./cancellation.server";
 import { handleStripeWebhookEvent } from "./stripe-webhook.server";
 import { recordWaitlistConversionForCheckout } from "./waitlist-conversion.server";
 
@@ -73,6 +77,12 @@ function makeEventOperations(payments: typeof PaymentsService.Service) {
     );
   const cancelEvent = (...args: Parameters<typeof runEventCancellation>) =>
     idempotent("cancel_event", () => withPayments(() => runEventCancellation(...args)), 5 * 60_000);
+  const retryCancelledRefunds = (...args: Parameters<typeof retryCancellationRefunds>) =>
+    idempotent(
+      "retry_cancellation_refunds",
+      () => withPayments(() => retryCancellationRefunds(...args)),
+      5 * 60_000,
+    );
   const claimAward = (...args: Parameters<typeof claimStaffAward>) =>
     idempotent("claim_award", () => withPayments(() => claimStaffAward(...args)));
   const scanCheckpoint = (...args: Parameters<typeof checkpointScan>) =>
@@ -186,6 +196,7 @@ function makeEventOperations(payments: typeof PaymentsService.Service) {
   return {
     cancellationPending,
     cancelEvent,
+    retryCancellationRefunds: retryCancelledRefunds,
     claimAward,
     checkpointScan: scanCheckpoint,
     fulfilCheckout: fulfilTicketCheckout,
