@@ -17,8 +17,8 @@ const sha256 = (value: string) => createHash("sha256").update(value).digest("hex
 
 test.beforeAll(async () => {
   await database.query(
-    `insert into events (slug,title,status,starts_at,timezone)
-     values ($1,'Ticket account QA','published',now() + interval '3 days','Europe/London')`,
+    `insert into events (slug,title,status,starts_at,timezone,arrival_experience)
+     values ($1,'Ticket account QA','published',now() + interval '3 days','Europe/London','icebreaker')`,
     [slug],
   );
   await database.query(
@@ -70,13 +70,28 @@ test("a ticket a friend bought goes on your account and keeps its QR code", asyn
   await waitForAppHydration(page);
   await database.query(`update tickets set redeemed_at = now() where id = $1`, [second]);
   await expect(page.getByText(/^Scanned in/)).toBeVisible({ timeout: 15_000 });
+
+  // Inside, the icebreaker opens from the ticket, and from the account on its own.
+  await database.query(`update event_participants set checked_in_at = now() where ticket_id = $1`, [
+    second,
+  ]);
+  for (const from of [`?ticket=${second}`, ""]) {
+    await page.goto(`/events/${slug}/icebreaker${from}`);
+    await expect(page.getByText("your colour", { exact: true })).toBeVisible();
+  }
 });
 
 test("a ticket bought with your email is on your account with nothing to press", async ({
   page,
 }) => {
+  // Stands alone: a retry starts again with fresh tickets nobody has claimed.
+  await database.query(
+    `with guest as (insert into event_people (canonical_name) values ('Fran Friend') returning id)
+     update event_participants set person_id = guest.id from guest
+      where ticket_id = $1 and person_id is null`,
+    [second],
+  );
   await followSignInEmail(page, buyer);
-  // The friend's ticket from the test above.
   await expect(page.getByText("on someone else’s account")).toBeVisible();
 
   await page.goto(`/ticket/${first}`);
