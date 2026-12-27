@@ -1,5 +1,7 @@
 import { useEffect, useState, useSyncExternalStore } from "react";
 
+import { useActionDialog } from "@/hooks/useActionDialog";
+
 import {
   LINEUP_LIMITS,
   formatRange,
@@ -56,6 +58,7 @@ const useWide = () =>
 const plural = (count: number, noun: string) => `${count} ${noun}${count === 1 ? "" : "s"}`;
 
 export function LineupPage() {
+  const { confirm: askFirst, dialog: askDialog } = useActionDialog();
   const [claiming, setClaiming] = useState<string | null>(null);
   const [menu, setMenu] = useState<string | null>(null);
   const [moving, setMoving] = useState<LineupSlot | null>(null);
@@ -472,8 +475,15 @@ export function LineupPage() {
             type="button"
             className="lineup-link block"
             disabled={saving}
-            onClick={() => {
-              if (window.confirm("Give up this time and remove your set?"))
+            onClick={async () => {
+              if (
+                await askFirst({
+                  title: "Give up this slot?",
+                  description: "Your set comes off, and someone else can take the time.",
+                  confirmLabel: "give it up",
+                  intent: "danger",
+                })
+              )
                 void edit({ type: "release-slot", slotId: slot.id }, "The slot is open again.");
             }}
           >
@@ -769,6 +779,7 @@ export function LineupPage() {
         </p>
       )}
       {renderSheet()}
+      {askDialog}
     </main>
   );
 

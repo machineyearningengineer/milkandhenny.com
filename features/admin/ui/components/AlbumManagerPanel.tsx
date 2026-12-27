@@ -383,7 +383,6 @@ export function AlbumManagerPanel({
   const handleDeletePhotos = async (photoIds: string[]) => {
     if (!selectedAlbum || !photoIds.length) return;
     const approved = await confirm({
-      eyebrow: "gallery manager",
       title: `Delete ${photoIds.length} photo${photoIds.length === 1 ? "" : "s"}?`,
       description: "This removes the original, every display size, and the social image.",
       confirmLabel: "delete photos",
@@ -415,7 +414,6 @@ export function AlbumManagerPanel({
   const handleDeleteAlbum = async () => {
     if (!selectedAlbum) return;
     const approved = await confirm({
-      eyebrow: "gallery manager",
       title: `Delete “${selectedAlbum.title}”?`,
       description:
         "This removes its durable manifest and every stored photo. This cannot be undone.",
@@ -626,7 +624,7 @@ export function AlbumManagerPanel({
       id="album-manager"
       inert={!hydrated}
       aria-labelledby="album-manager-heading"
-      className="border-t theme-border pt-6 space-y-5 scroll-mt-6"
+      className="space-y-5 scroll-mt-6"
       onPaste={(event) => {
         const files = [...event.clipboardData.files];
         if (files.length) {
@@ -637,14 +635,9 @@ export function AlbumManagerPanel({
     >
       <div className="flex flex-wrap items-start justify-between gap-3">
         <div>
-          <p className="font-mono text-micro theme-subtle">content / photos</p>
-          <h2 id="album-manager-heading" className="mt-1 font-serif text-2xl">
-            gallery control room
+          <h2 id="album-manager-heading" className="sr-only">
+            Albums
           </h2>
-          <p className="mt-1 max-w-xl font-mono text-xs theme-subtle">
-            Durable albums, responsive images, ordering, details, covers, and publishing in one
-            place.
-          </p>
         </div>
         <div className="flex gap-2">
           <button
@@ -773,7 +766,7 @@ export function AlbumManagerPanel({
               >
                 <span className="block truncate">{album.title}</span>
                 <span className="mt-1 flex items-center gap-2 truncate theme-subtle">
-                  <span>{album.photos.length} photos ·</span>
+                  <span>{album.photos.length} photos</span>
                   <AdminStatus tone={adminToneForStatus(album.status ?? "published")}>
                     {album.status ?? "published"}
                   </AdminStatus>
@@ -937,7 +930,7 @@ export function AlbumManagerPanel({
             >
               <p className="font-serif text-lg">drop photos here</p>
               <p className="mt-1 font-mono text-xs theme-subtle">
-                or drop images anywhere in the application · paste in this panel
+                or drop images anywhere in the application, paste in this panel
               </p>
               <button
                 type="button"

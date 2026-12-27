@@ -1,5 +1,6 @@
 "use client";
 
+import { SITE_TIME_ZONE } from "@/lib/shared/config";
 import { AdminTextField as Field } from "./AdminTextField";
 
 import { useState, type FormEvent } from "react";
@@ -240,7 +241,7 @@ export function dateLabel(value: string | null): string {
     : date.toLocaleString("en-GB", {
         dateStyle: "medium",
         timeStyle: "short",
-        timeZone: "Europe/London",
+        timeZone: SITE_TIME_ZONE,
       });
 }
 
@@ -295,10 +296,8 @@ export function consentSourceLabel(source: string | null): string {
 export function consentLabel(contact: Contact): string {
   if (!contact.marketingConsentAt) return "no marketing choice recorded";
   const decision = contact.marketingConsentDecision === "granted" ? "opted in" : "opted out";
-  const copyVersion = contact.marketingConsentVersion
-    ? ` · ${contact.marketingConsentVersion}`
-    : "";
-  return `${decision} · ${consentSourceLabel(contact.marketingConsentSource)} · ${dateLabel(contact.marketingConsentAt)}${copyVersion}`;
+  const copyVersion = contact.marketingConsentVersion ? `, ${contact.marketingConsentVersion}` : "";
+  return `${decision}, ${consentSourceLabel(contact.marketingConsentSource)}, ${dateLabel(contact.marketingConsentAt)}${copyVersion}`;
 }
 
 export function MessageDeliveryMetrics({
@@ -329,13 +328,13 @@ export function MessageDeliveryMetrics({
 }
 
 export function deliveryStatusLabel(row: StageDelivery): string {
-  if (!row.isCurrentRecipient) return "superseded · historical address";
+  if (!row.isCurrentRecipient) return "superseded, historical address";
   if (row.deliveryStatus === "delivered") return "delivered";
-  if (row.deliveryStatus === "accepted") return "accepted · awaiting confirmation";
+  if (row.deliveryStatus === "accepted") return "accepted, awaiting confirmation";
   if (row.deliveryStatus === "queued") {
     return row.outboxStatus === "processing" ? "sending" : "queued";
   }
-  if (row.deliveryStatus === "deferred") return "deferred · retrying";
+  if (row.deliveryStatus === "deferred") return "deferred, retrying";
   if (row.deliveryStatus === "skipped") return "skipped";
   return row.deliveryStatus;
 }
@@ -381,7 +380,11 @@ export function shortDate(value: string | null): string {
   const date = new Date(value);
   return Number.isNaN(date.getTime())
     ? "—"
-    : date.toLocaleDateString("en-GB", { day: "numeric", month: "short" });
+    : date.toLocaleDateString("en-GB", {
+        day: "numeric",
+        month: "short",
+        timeZone: SITE_TIME_ZONE,
+      });
 }
 
 export function eventOptions(
@@ -392,7 +395,7 @@ export function eventOptions(
     ...(emptyLabel ? [{ value: "", label: emptyLabel }] : []),
     ...events.map((event) => ({
       value: event.slug,
-      label: `${event.title} · ${shortDate(event.startsAt)}`,
+      label: `${event.title}, ${shortDate(event.startsAt)}`,
     })),
   ];
 }
@@ -404,7 +407,7 @@ export function previewValuesForEvent(
   const date = event?.startsAt
     ? new Intl.DateTimeFormat("en-GB", {
         dateStyle: "full",
-        timeZone: "Europe/London",
+        timeZone: SITE_TIME_ZONE,
       }).format(new Date(event.startsAt))
     : undefined;
   return {
@@ -517,16 +520,9 @@ export function EventPlanView(props: {
     <section aria-labelledby="event-plan-heading" className="space-y-8">
       <div className="flex flex-wrap items-end justify-between gap-4">
         <div>
-          <p className="font-mono text-micro font-bold uppercase tracking-widest theme-muted">
-            event timeline
-          </p>
-          <h3 id="event-plan-heading" className="mt-2 font-serif text-3xl tracking-tight">
-            What is going out, and when?
-          </h3>
-          <p className="mt-3 max-w-xl font-serif text-lg leading-relaxed theme-muted">
-            Prepare the whole event once. Recipients are checked at fan-out time, so late ticket
-            buyers get useful future messages without receiving stale ones.
-          </p>
+          <h2 id="event-plan-heading" className="sr-only">
+            Planned
+          </h2>
         </div>
         <label className="block min-w-[17rem]">
           <span className="font-mono text-micro theme-muted">event</span>
@@ -543,13 +539,9 @@ export function EventPlanView(props: {
       {!activePlan ? (
         <div className="border-y theme-border py-7">
           <p className="font-serif text-2xl">No plan yet.</p>
-          <p className="mt-2 max-w-xl font-mono text-xs leading-relaxed theme-muted">
-            Create the starter sequence for this event. It will save drafts and a feedback survey.
-            It will not send anything.
-          </p>
           <div className="mt-5">
             <Button primary onClick={preparePlan} disabled={busy || !selectedEvent}>
-              prepare event plan
+              make the drafts
             </Button>
           </div>
         </div>
@@ -562,9 +554,6 @@ export function EventPlanView(props: {
                 <AdminStatus tone={adminToneForStatus(activePlan.status)}>
                   {activePlan.status}
                 </AdminStatus>
-                <span className="theme-muted">
-                  five thoughtful stages · no duplicate ticket confirmation
-                </span>
                 {pausedFutureStages ? (
                   <AdminStatus tone="attention">
                     {pausedFutureStages} future stage{pausedFutureStages === 1 ? "" : "s"} paused
@@ -585,12 +574,12 @@ export function EventPlanView(props: {
                   className="font-mono text-micro"
                 >
                   {deliveryAutoRefreshHalted
-                    ? "automatic delivery updates paused after an access error · use refresh"
+                    ? "automatic delivery updates paused after an access error: use refresh"
                     : deliveryRefreshFailed
-                      ? `last delivery check failed · retrying automatically${deliveryCheckedAt ? ` · last successful check ${dateLabel(deliveryCheckedAt)}` : ""}`
+                      ? `last delivery check failed, retrying automatically${deliveryCheckedAt ? `, last successful check ${dateLabel(deliveryCheckedAt)}` : ""}`
                       : deliveryRefreshMode === "settling"
-                        ? `delivery data checked ${dateLabel(deliveryCheckedAt)} · updates every 12 seconds while messages settle`
-                        : `delivery data checked ${dateLabel(deliveryCheckedAt)} · updates every 30 seconds while this tab is open`}
+                        ? `delivery data checked ${dateLabel(deliveryCheckedAt)}, updates every 12 seconds while messages settle`
+                        : `delivery data checked ${dateLabel(deliveryCheckedAt)}, updates every 30 seconds while this tab is open`}
                 </AdminStatus>
               </div>
             </div>
@@ -622,7 +611,7 @@ export function EventPlanView(props: {
                   className="mt-2 min-h-11 w-full rounded border theme-border bg-transparent px-3 font-mono text-sm"
                 />
                 <span className="mt-2 block font-mono text-micro theme-faint">
-                  Sends every stage with a [TEST] subject. It does not schedule the plan.
+                  Every email in the plan, sent here now.
                 </span>
               </label>
               <EmailAddressNotice email={testEmail} onAcceptSuggestion={setTestEmail} />
@@ -650,9 +639,7 @@ export function EventPlanView(props: {
                   />
                   <div className="grid items-start gap-5 lg:grid-cols-[minmax(0,1fr)_auto]">
                     <div>
-                      <p className="font-mono text-micro uppercase tracking-widest theme-muted">
-                        {stage.label}
-                      </p>
+                      <p className="font-mono text-micro theme-muted">{stage.label}</p>
                       <h4 className="mt-2 font-serif text-2xl">{stage.subject}</h4>
                       <div className="mt-2 flex flex-wrap items-center gap-x-2 gap-y-1 font-mono text-xs">
                         <span className="theme-muted">
@@ -745,7 +732,7 @@ export function EventPlanView(props: {
                             key={recipient.email}
                             className="truncate font-mono text-micro theme-muted"
                           >
-                            {recipient.name || "unnamed"} · {recipient.email}
+                            {recipient.name || "unnamed"}, {recipient.email}
                           </p>
                         ))}
                       </div>
@@ -765,16 +752,13 @@ export function EventPlanView(props: {
                               (delivery) => delivery.isCurrentRecipient,
                             ).length
                           }{" "}
-                          current ·{" "}
+                          current,{" "}
                           {
                             stageDeliveries.deliveries.filter(
                               (delivery) => !delivery.isCurrentRecipient,
                             ).length
                           }{" "}
                           historical
-                        </p>
-                        <p className="font-mono text-micro theme-faint">
-                          historical attempts are retained for audit, not treated as live problems
                         </p>
                       </div>
                       <div className="mt-3 divide-y theme-border-faint">
@@ -785,7 +769,7 @@ export function EventPlanView(props: {
                           >
                             <div className="min-w-0">
                               <p className="truncate">
-                                {delivery.displayName || "unnamed"} · {delivery.email}
+                                {delivery.displayName || "unnamed"}, {delivery.email}
                               </p>
                               {delivery.lastError ? (
                                 <p
@@ -795,7 +779,7 @@ export function EventPlanView(props: {
                                       : "theme-muted"
                                   }`}
                                 >
-                                  {delivery.isCurrentRecipient ? "error" : "historical result"} ·{" "}
+                                  {delivery.isCurrentRecipient ? "error" : "historical result"},{" "}
                                   {delivery.lastError}
                                 </p>
                               ) : null}
@@ -806,12 +790,12 @@ export function EventPlanView(props: {
                             >
                               {deliveryStatusLabel(delivery)}
                               {delivery.attempts
-                                ? ` · ${delivery.attempts} attempt${delivery.attempts === 1 ? "" : "s"}`
+                                ? `, ${delivery.attempts} attempt${delivery.attempts === 1 ? "" : "s"}`
                                 : ""}
                               {delivery.nextAttemptAt &&
                               (delivery.deliveryStatus === "deferred" ||
                                 delivery.outboxStatus === "pending")
-                                ? ` · next retry ${dateLabel(delivery.nextAttemptAt)}`
+                                ? `, next retry ${dateLabel(delivery.nextAttemptAt)}`
                                 : ""}
                             </AdminStatus>
                           </div>
@@ -865,7 +849,7 @@ export function EventPlanView(props: {
                           events.find((event) => event.slug === selectedEvent),
                           activePlan?.eventTitle,
                         )}
-                        hint="Use the writing tools for Markdown. Event tokens such as {{event.venue}} and {{survey.url}} are filled when the email is sent."
+                        hint="{{event.venue}} and {{survey.url}} fill themselves in when it sends."
                       />
                       <Field
                         label="send at (UTC)"
@@ -981,16 +965,9 @@ export function ComposeView(props: {
   return (
     <section aria-labelledby="compose-heading" className="space-y-8">
       <div>
-        <p className="font-mono text-micro font-bold uppercase tracking-widest theme-muted">
-          one-off messages
-        </p>
-        <h3 id="compose-heading" className="mt-2 font-serif text-3xl tracking-tight">
-          Write, preview, schedule
-        </h3>
-        <p className="mt-3 max-w-2xl font-serif text-lg leading-relaxed theme-muted">
-          Use this for a single note or a message outside an event plan. Save a template when you
-          want to use the shape again.
-        </p>
+        <h2 id="compose-heading" className="sr-only">
+          Write
+        </h2>
       </div>
       <div className="grid gap-4 sm:grid-cols-2">
         <label className="block">
@@ -1070,7 +1047,7 @@ export function ComposeView(props: {
             setPosterUrl(media.posterUrl);
           }}
           previewValues={previewValues}
-          hint="Use the writing tools for Markdown. Event tokens such as {{event.title}} are filled when the email is sent."
+          hint="{{event.title}} fills itself in when it sends."
         />
         <div className="admin-form-row grid gap-3 sm:grid-cols-[minmax(15rem,1fr)_auto]">
           <Field
@@ -1078,7 +1055,6 @@ export function ComposeView(props: {
             type="datetime-local"
             value={scheduledAt}
             onChange={setScheduledAt}
-            hint="The outbox queues recipients in bounded batches."
           />
           <AdminFormAction className="flex flex-wrap gap-3" spacing="comfortable">
             <Button
@@ -1122,7 +1098,7 @@ export function ComposeView(props: {
       ) : null}
       <div className="border-t theme-border pt-7">
         <p className="font-mono text-sm font-bold">planned and recent</p>
-        <div className="mt-3 divide-y theme-border">
+        <div className="mt-3 divide-y theme-divide">
           {messages.length ? (
             messages.map((message) => (
               <article key={message.id} className="py-4">
@@ -1130,7 +1106,7 @@ export function ComposeView(props: {
                   <div>
                     <p className="font-serif text-xl">{message.subject}</p>
                     <p className="mt-1 font-mono text-micro theme-muted">
-                      {KIND_LABELS[message.kind]} · {message.recipientCount} people
+                      {KIND_LABELS[message.kind]}, {message.recipientCount} people
                     </p>
                     <div className="mt-2 font-mono text-micro">
                       <MessageDeliveryMetrics
@@ -1204,16 +1180,9 @@ export function TemplatesView(props: {
   return (
     <section aria-labelledby="templates-heading" className="space-y-8">
       <div>
-        <p className="font-mono text-micro font-bold uppercase tracking-widest theme-muted">
-          reusable shapes
-        </p>
-        <h3 id="templates-heading" className="mt-2 font-serif text-3xl tracking-tight">
-          Templates you can trust
-        </h3>
-        <p className="mt-3 max-w-2xl font-serif text-lg leading-relaxed theme-muted">
-          Templates are editable, duplicable by saving a new name, and safe: event plans use a
-          snapshot, so later edits cannot change an email that is already scheduled.
-        </p>
+        <h2 id="templates-heading" className="sr-only">
+          Templates
+        </h2>
       </div>
       <div className="grid gap-8 lg:grid-cols-[1fr_1.2fr]">
         <div className="border-y theme-border">
@@ -1227,7 +1196,7 @@ export function TemplatesView(props: {
                   <p className="font-serif text-xl">{template.name}</p>
                   <p className="mt-1 font-mono text-micro theme-muted">
                     {KIND_LABELS[template.kind]}
-                    {template.isDefault ? " · default" : ""}
+                    {template.isDefault ? ", default" : ""}
                   </p>
                 </div>
                 <button
@@ -1293,7 +1262,7 @@ export function TemplatesView(props: {
           {savedAt ? (
             <div role="status">
               <AdminStatus tone="positive" className="font-mono text-xs">
-                saved · ready to use in compose or a future event plan
+                saved, ready to use in compose or a future event plan
               </AdminStatus>
             </div>
           ) : null}
@@ -1301,7 +1270,7 @@ export function TemplatesView(props: {
             label="template name"
             value={draft.name}
             onChange={(value) => set("name", value)}
-            hint="For example: after school club · getting there"
+            hint="For example: after school club, getting there"
           />
           <label className="block">
             <span className="font-mono text-micro theme-muted">type</span>
@@ -1397,16 +1366,9 @@ export function FeedbackView(props: {
     <section aria-labelledby="feedback-heading" className="space-y-8">
       <div className="flex flex-wrap items-end justify-between gap-4">
         <div>
-          <p className="font-mono text-micro font-bold uppercase tracking-widest theme-muted">
-            feedback studio
-          </p>
-          <h3 id="feedback-heading" className="mt-2 font-serif text-3xl tracking-tight">
-            Questions worth answering
-          </h3>
-          <p className="mt-3 max-w-2xl font-serif text-lg leading-relaxed theme-muted">
-            Create an event survey or a standalone question set. Responses stay here, grouped by
-            survey, until you choose to open them.
-          </p>
+          <h2 id="feedback-heading" className="sr-only">
+            Feedback
+          </h2>
         </div>
         <Button onClick={newSurvey}>new survey</Button>
       </div>
@@ -1468,7 +1430,7 @@ export function FeedbackView(props: {
               />
             )
           ) : null}
-          <form onSubmit={save} className="space-y-4 border-t theme-border pt-6">
+          <form onSubmit={save} className="space-y-4">
             <p className="font-mono text-sm font-bold">{draft.id ? "edit survey" : "new survey"}</p>
             <div className="grid gap-4 sm:grid-cols-2">
               <Field
@@ -1656,7 +1618,7 @@ export function ResponseList({
         <p className="mt-1 font-mono text-micro theme-muted">{responses.length} loaded</p>
         {survey.invitations.issued > 0 ? (
           <p className="mt-1 font-mono text-micro theme-muted">
-            {survey.invitations.issued} invited · {survey.invitations.opened} opened ·{" "}
+            {survey.invitations.issued} invited, {survey.invitations.opened} opened,{" "}
             {survey.invitations.completed} completed
           </p>
         ) : null}
@@ -1667,8 +1629,8 @@ export function ResponseList({
             <article key={response.id} className="border-t theme-border-faint pt-4">
               <p className="font-mono text-micro theme-muted">
                 {response.respondentName || "anonymous"}
-                {response.respondentEmail ? ` · ${response.respondentEmail}` : ""} ·{" "}
-                {response.identitySource} · {dateLabel(response.submittedAt)}
+                {response.respondentEmail ? `, ${response.respondentEmail}` : ""},{" "}
+                {response.identitySource}, {dateLabel(response.submittedAt)}
               </p>
               <dl className="mt-3 space-y-3">
                 {survey.questions.map((question) => {
@@ -1695,7 +1657,7 @@ export function ResponseList({
           <div className="mt-3 space-y-2">
             {invitations.map((invitation) => (
               <p key={invitation.id} className="font-mono text-micro theme-muted">
-                {invitation.respondentName || invitation.respondentEmail} ·{" "}
+                {invitation.respondentName || invitation.respondentEmail},{" "}
                 {invitation.completedAt
                   ? `completed ${invitation.completionMode}`
                   : invitation.openedAt
@@ -1720,15 +1682,9 @@ export function PeopleView({
   return (
     <section aria-labelledby="people-heading" className="space-y-7">
       <div>
-        <p className="font-mono text-micro font-bold uppercase tracking-widest theme-muted">
-          audience &amp; consent
-        </p>
-        <h3 id="people-heading" className="mt-2 font-serif text-3xl tracking-tight">
-          Marketing permissions
-        </h3>
-        <p className="mt-3 max-w-2xl font-serif text-lg leading-relaxed theme-muted">
-          Event service messages are separate. This switch controls optional marketing only.
-        </p>
+        <h2 id="people-heading" className="sr-only">
+          Contacts
+        </h2>
       </div>
       <div className="border-y theme-border">
         {contacts.map((contact) => (
@@ -1738,10 +1694,10 @@ export function PeopleView({
           >
             <div className="min-w-0 flex-1">
               <p className="truncate font-mono text-xs">
-                {contact.displayName || "unnamed person"} · {contact.email}
+                {contact.displayName || "unnamed person"}, {contact.email}
               </p>
               <p className="mt-1 font-mono text-micro theme-faint">
-                {contact.sources.join(" · ") || "source unknown"}
+                {contact.sources.join(", ") || "source unknown"}
               </p>
               <AdminStatus
                 tone={contact.marketingOptedIn ? "positive" : "neutral"}

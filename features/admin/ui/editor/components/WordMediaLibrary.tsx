@@ -221,10 +221,10 @@ export function WordMediaLibrary({
       await Promise.resolve(onRefresh());
       setUploadStatus(
         `uploaded ${finalizeData.uploaded.length} file${finalizeData.uploaded.length === 1 ? "" : "s"}${
-          autoAppendUploaded && finalizeData.uploaded.length > 0 ? " · snippets appended" : ""
+          autoAppendUploaded && finalizeData.uploaded.length > 0 ? ", snippets added" : ""
         }${
           (finalizeData.queuedCount ?? 0) > 0
-            ? ` · ${finalizeData.queuedCount} queued for processing`
+            ? `, ${finalizeData.queuedCount} queued for processing`
             : ""
         }`,
       );

@@ -14,10 +14,8 @@ import { fromZonedDateTimeInput, toZonedDateTimeInput } from "@/lib/shared/zoned
 
 import { useActionDialog } from "@/hooks/useActionDialog";
 import { useAdminAutoRefresh } from "@/features/admin/ui/hooks/useAdminAutoRefresh";
-import { COMMUNICATION_TABS, type CommunicationsTab } from "./AdminSectionNav";
+import { type CommunicationsTab } from "../admin-places";
 import { EmailOperationsPanel } from "./EmailOperationsPanel";
-import { AlertSettings } from "./AlertSettings";
-import { AdminStatus } from "./AdminStatus";
 import { AdminLoadError, AdminLoading } from "./AdminLoadState";
 import { CreditsPanel } from "./CreditsPanel";
 import { PollsPanel } from "./PollsPanel";
@@ -35,10 +33,8 @@ import {
   StageDraft,
   TemplateDraft,
   SurveyDraft,
-  dateLabel,
   stageHasRecentUnsettledDelivery,
   previewValuesForEvent,
-  Button,
   EventPlanView,
   ComposeView,
   TemplatesView,
@@ -239,7 +235,6 @@ export function CommunicationsPanel({
   const data = workspace.data;
   const contacts = data?.contacts ?? [];
   const contactsNextCursor = data?.contactsNextCursor ?? null;
-  const optedInCount = data?.optedInCount ?? 0;
   const messages = data?.messages ?? [];
   const events = data?.events ?? [];
   const plans = data?.plans ?? [];
@@ -332,20 +327,6 @@ export function CommunicationsPanel({
     identity: `admin-event-plan:${selectedEvent}`,
     refresh: refreshActivePlan,
   });
-  const scheduledCount =
-    messages.filter((message) => message.status === "scheduled").length +
-    plans.flatMap((plan) => plan.stages).filter((stage) => stage.status === "scheduled").length;
-  const nextSend =
-    [
-      ...messages
-        .filter((message) => message.status === "scheduled" && message.scheduledAt)
-        .map((message) => message.scheduledAt as string),
-      ...plans.flatMap((plan) =>
-        plan.stages
-          .filter((stage) => stage.status === "scheduled" && stage.sendAt)
-          .map((stage) => stage.sendAt as string),
-      ),
-    ].sort((a, b) => Date.parse(a) - Date.parse(b))[0] || null;
   const term = contactQuery.trim().toLowerCase();
   const filteredContacts = contacts.filter(
     (contact) =>
@@ -387,7 +368,6 @@ export function CommunicationsPanel({
           stage.status === "paused" && stage.sendAt && Date.parse(stage.sendAt) > Date.now(),
       );
       const approved = await confirm({
-        eyebrow: "event plan",
         title: hasPausedFutureStages ? "Resume the future stages?" : "Schedule the future stages?",
         description: hasPausedFutureStages
           ? "Paused future stages will be restored. Stages already sent stay sent."
@@ -458,7 +438,6 @@ export function CommunicationsPanel({
   };
   const resetStageTemplate = async (stage: Stage) => {
     const approved = await confirm({
-      eyebrow: "stage editing",
       title: "Restore the template?",
       description: `Your edits to “${stage.label}” will be replaced by its${stage.templateName ? ` ${stage.templateName}` : " source"} template.`,
       confirmLabel: "restore template",
@@ -528,7 +507,6 @@ export function CommunicationsPanel({
     if (!activePlan) return;
     const recipient = testEmail.trim();
     const approved = await confirm({
-      eyebrow: "test delivery",
       title: "Send the whole plan?",
       description: `This sends every stage in the event plan to ${recipient}. It does not contact ticket holders.`,
       confirmLabel: "send test emails",
@@ -546,7 +524,6 @@ export function CommunicationsPanel({
   };
   const sendStageNow = async (stage: Stage) => {
     const approved = await confirm({
-      eyebrow: "event communication",
       title: "Send this stage now?",
       description: `“${stage.subject}” will go to the current valid ticket holders. This sends only this stage and does not enable the rest of the plan.`,
       confirmLabel: "send stage",
@@ -569,7 +546,6 @@ export function CommunicationsPanel({
   };
   const sendStageToMissingRecipients = async (stage: Stage) => {
     const approved = await confirm({
-      eyebrow: "event communication",
       title: `Send to ${stage.missingRecipientCount} missing attendee${stage.missingRecipientCount === 1 ? "" : "s"}?`,
       description: `“${stage.subject}” will go only to current valid ticket holders who have never been queued for this stage. Anyone with an existing delivery record will not receive it again.`,
       confirmLabel: "send to missing",
@@ -723,7 +699,6 @@ export function CommunicationsPanel({
   };
   const archiveTemplate = async (template: Template) => {
     const approved = await confirm({
-      eyebrow: "template library",
       title: "Archive this template?",
       description: `“${template.name}” will no longer be available as an active template.`,
       confirmLabel: "archive template",
@@ -812,91 +787,29 @@ export function CommunicationsPanel({
       className="space-y-6"
       inert={!(stageHydrated && compositionHydrated && templateHydrated && surveyHydrated)}
     >
-      <section aria-label="Communications status" className="border-y theme-border py-4">
-        <div className="flex flex-wrap items-center justify-between gap-4">
-          <div>
-            <p className="font-mono text-micro font-bold uppercase tracking-widest theme-muted">
-              communications snapshot
-            </p>
-            <p className="mt-1 max-w-2xl font-mono text-xs leading-relaxed theme-muted">
-              Ticket service messages stay automatic; optional marketing follows recorded consent.
-            </p>
-          </div>
-          <Button onClick={() => void load()} disabled={loading}>
-            {loading ? "refreshing…" : "refresh"}
-          </Button>
+      {loadError ? (
+        <div>
+          <AdminLoadError message={loadError} retry={() => void load()} retrying={loading} />
         </div>
-        {loadError ? (
-          <div className="mt-4">
-            <AdminLoadError message={loadError} retry={() => void load()} retrying={loading} />
-          </div>
-        ) : loading && !hasLoaded ? (
-          <div className="mt-4">
-            <AdminLoading label="Loading communications…" />
-          </div>
-        ) : (
-          <>
-            <dl className="mt-4 grid gap-4 border-t theme-border pt-4 font-mono text-xs sm:grid-cols-4">
-              {tab === "people" || tab === "compose" ? (
-                <div>
-                  <dt className="theme-faint">marketing opt-ins</dt>
-                  <dd className="mt-1 text-lg">
-                    <AdminStatus tone={optedInCount > 0 ? "positive" : "neutral"}>
-                      {optedInCount}
-                    </AdminStatus>
-                  </dd>
-                </div>
-              ) : null}
-              {tab === "event-plan" ? (
-                <div>
-                  <dt className="theme-faint">scheduled stages</dt>
-                  <dd className="mt-1 text-lg">
-                    <AdminStatus tone={scheduledCount > 0 ? "attention" : "neutral"}>
-                      {scheduledCount}
-                    </AdminStatus>
-                  </dd>
-                </div>
-              ) : null}
-              {tab === "event-plan" || tab === "delivery" ? (
-                <div>
-                  <dt className="theme-faint">next send</dt>
-                  <dd className="mt-1">
-                    <AdminStatus tone={nextSend ? "attention" : "neutral"}>
-                      {dateLabel(nextSend)}
-                    </AdminStatus>
-                  </dd>
-                </div>
-              ) : null}
-              <div>
-                <dt className="theme-faint">email signals</dt>
-                <dd className="mt-1 flex flex-wrap gap-x-3 gap-y-1">
-                  <AdminStatus tone={email.deliveryEventsConfigured ? "positive" : "neutral"}>
-                    {email.deliveryEventsConfigured ? "delivery on" : "delivery off"}
-                  </AdminStatus>
-                  <AdminStatus tone={email.linkTrackingConfigured ? "positive" : "neutral"}>
-                    {email.linkTrackingConfigured ? "clicks on" : "clicks off"}
-                  </AdminStatus>
-                </dd>
-              </div>
-            </dl>
-            {email.provider === "mailpit" && email.mailpitUrl ? (
-              <div className="mt-4 border-t theme-border pt-4 font-mono text-xs theme-muted">
-                <span className="font-bold text-foreground">local capture</span>
-                <span className="mx-2 theme-faint">·</span>
-                Emails stay on this machine.{" "}
-                <a
-                  href={email.mailpitUrl}
-                  target="_blank"
-                  rel="noreferrer"
-                  className="underline underline-offset-4 transition-opacity hover:opacity-70"
-                >
-                  open the local inbox
-                </a>
-              </div>
-            ) : null}
-          </>
-        )}
-      </section>
+      ) : loading && !hasLoaded ? (
+        <div className="mt-4">
+          <AdminLoading label="Loading communications…" />
+        </div>
+      ) : email.provider === "mailpit" && email.mailpitUrl ? (
+        <div className="font-mono text-xs theme-muted">
+          <span className="font-bold text-foreground">local capture</span>
+          <span className="mx-2 theme-faint">·</span>
+          Emails stay on this machine.{" "}
+          <a
+            href={email.mailpitUrl}
+            target="_blank"
+            rel="noreferrer"
+            className="underline underline-offset-4 transition-opacity hover:opacity-70"
+          >
+            open the local inbox
+          </a>
+        </div>
+      ) : null}
       {hasLoaded && (tab === "people" || tab === "compose") ? (
         <div className="flex flex-wrap items-end gap-4">
           {tab === "people" ? (
@@ -945,26 +858,15 @@ export function CommunicationsPanel({
       ) : null}
       {hasLoaded ? (
         <>
-          <nav
-            aria-label="Communications tools"
-            className="flex flex-wrap gap-x-5 gap-y-3 border-b theme-border pb-3 font-mono text-xs"
-          >
-            {COMMUNICATION_TABS.map((item) => (
-              <button
-                key={item}
-                type="button"
-                onClick={() => setTab(item)}
-                aria-current={tab === item ? "page" : undefined}
-                className={`min-h-11 underline-offset-4 transition-opacity hover:opacity-70 ${tab === item ? "font-bold underline" : "theme-muted"}`}
-              >
-                {item === "event-plan"
-                  ? "event plan"
-                  : item === "people"
-                    ? "audience & consent"
-                    : item}
-              </button>
-            ))}
-          </nav>
+          {tab === "compose" ? (
+            <button
+              type="button"
+              onClick={() => setTab("templates")}
+              className="min-h-11 font-mono text-xs underline underline-offset-4 hover:opacity-70"
+            >
+              start from a saved email
+            </button>
+          ) : null}
           {tab === "event-plan" ? (
             <EventPlanView
               events={events}
@@ -1039,24 +941,15 @@ export function CommunicationsPanel({
             />
           ) : null}
           {tab === "delivery" ? (
-            <div className="space-y-10">
-              <EmailOperationsPanel
-                authFetch={authFetch}
-                onError={onError}
-                onStatus={onStatus}
-                ensureStepUpToken={ensureStepUpToken}
-                withStepUpHeaders={withStepUpHeaders}
-                initialStatus={initialEmailStatus}
-                initialQuery={initialEmailQuery}
-              />
-              <AlertSettings
-                authFetch={authFetch}
-                onError={onError}
-                onStatus={onStatus}
-                ensureStepUpToken={ensureStepUpToken}
-                withStepUpHeaders={withStepUpHeaders}
-              />
-            </div>
+            <EmailOperationsPanel
+              authFetch={authFetch}
+              onError={onError}
+              onStatus={onStatus}
+              ensureStepUpToken={ensureStepUpToken}
+              withStepUpHeaders={withStepUpHeaders}
+              initialStatus={initialEmailStatus}
+              initialQuery={initialEmailQuery}
+            />
           ) : null}
           {tab === "templates" ? (
             <TemplatesView

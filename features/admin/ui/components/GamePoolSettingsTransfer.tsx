@@ -138,10 +138,10 @@ export function GamePoolSettingsTransfer({
   };
 
   return (
-    <section className="border-t theme-border pt-4" aria-labelledby={`${textareaId}-title`}>
+    <section aria-labelledby={`${textareaId}-title`}>
       <div className="flex flex-wrap items-center gap-x-5 gap-y-2">
-        <p id={`${textareaId}-title`} className="font-mono text-xs theme-muted">
-          portable settings
+        <p id={`${textareaId}-title`} className="sr-only">
+          copy or move these settings
         </p>
         <button
           type="button"
@@ -149,7 +149,7 @@ export function GamePoolSettingsTransfer({
           onClick={() => void copy()}
           className="min-h-11 font-mono text-xs underline disabled:opacity-40"
         >
-          copy JSON
+          copy
         </button>
         <button
           type="button"
@@ -165,7 +165,7 @@ export function GamePoolSettingsTransfer({
           onClick={() => void paste()}
           className="min-h-11 font-mono text-xs underline disabled:opacity-40"
         >
-          paste JSON
+          paste
         </button>
         <button
           type="button"
@@ -191,7 +191,7 @@ export function GamePoolSettingsTransfer({
           onClick={duplicate}
           className="min-h-11 font-mono text-xs underline disabled:opacity-40"
         >
-          duplicate with new QR
+          make another with its own QR
         </button>
         <button
           type="button"
@@ -199,13 +199,9 @@ export function GamePoolSettingsTransfer({
           onClick={reset}
           className="min-h-11 font-mono text-xs underline disabled:opacity-40"
         >
-          reset to recommended
+          go back to our settings
         </button>
       </div>
-      <p className="font-mono text-micro leading-relaxed theme-faint">
-        Settings never include QR links, tokens, players, rooms, or game-night history.
-      </p>
-
       {open ? (
         <div className="mt-4 space-y-4">
           <label htmlFor={textareaId} className="block font-mono text-xs theme-muted">
@@ -238,7 +234,7 @@ export function GamePoolSettingsTransfer({
                 settings bundle valid
               </AdminStatus>
               <p className="mt-1 font-mono text-xs theme-muted">
-                {parsed.game} · {parsed.targetSize} per room · confirm every join
+                {parsed.game}, {parsed.targetSize} per room, confirm every join
               </p>
               <div className="mt-3 flex flex-wrap gap-4">
                 {parsed.game === entrance.game ? (
@@ -251,7 +247,7 @@ export function GamePoolSettingsTransfer({
                     }}
                     className="min-h-11 rounded-full border theme-border px-5 font-mono text-xs disabled:opacity-40"
                   >
-                    load into this entrance
+                    use here
                   </button>
                 ) : (
                   <AdminStatus tone="attention" className="font-mono text-xs">
@@ -265,7 +261,7 @@ export function GamePoolSettingsTransfer({
                   onClick={() => void onCreate(parsed)}
                   className="min-h-11 rounded-full bg-[var(--foreground)] px-5 font-mono text-xs text-[var(--background)] disabled:opacity-40"
                 >
-                  create new entrance
+                  add as a new game
                 </button>
               </div>
             </div>

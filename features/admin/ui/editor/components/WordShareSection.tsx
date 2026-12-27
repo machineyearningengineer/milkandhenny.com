@@ -1,5 +1,6 @@
 "use client";
 
+import { SITE_TIME_ZONE } from "@/lib/shared/config";
 import { AppSelect } from "@/components/AppSelect";
 import type { ShareLink, ShareStateFilter } from "../types";
 import { AdminStatus } from "../../components/AdminStatus";
@@ -95,12 +96,11 @@ export function WordShareSection({
                 <p className="font-mono text-xs">{link.id}</p>
                 <p className="font-mono text-micro theme-muted mt-1">
                   expires{" "}
-                  {new Date(link.expiresAt).toLocaleString("en-GB", { timeZone: "Europe/London" })}{" "}
-                  ·{" "}
+                  {new Date(link.expiresAt).toLocaleString("en-GB", { timeZone: SITE_TIME_ZONE })},{" "}
                   <AdminStatus tone={statusLabel === "active" ? "positive" : "neutral"}>
                     {statusLabel}
-                  </AdminStatus>{" "}
-                  · {link.pinRequired ? "pin on" : "pin off"}
+                  </AdminStatus>
+                  , {link.pinRequired ? "pin on" : "pin off"}
                 </p>
                 <div className="mt-3 flex flex-wrap gap-2 font-mono text-xs">
                   {!isRevoked ? (

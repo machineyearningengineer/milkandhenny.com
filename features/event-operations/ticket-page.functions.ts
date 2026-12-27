@@ -69,7 +69,7 @@ export const getTicketPageFn = createServerFn({ method: "GET" })
   .validator((data: { id: string; preview?: boolean }) => data)
   .handler(async ({ data }): Promise<TicketPageResult> => {
     if (data.preview) {
-      const auth = await authenticateRequest(getRequest(), "admin");
+      const auth = await authenticateRequest(getRequest(), "admin", "viewOperations");
       if (!auth.ok) return { found: false };
     }
     const loaded = await runEventOperationsResult(

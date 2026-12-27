@@ -3,7 +3,8 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { describe, expect, it } from "vitest";
 
-import { EventsPanel, TicketSalesBreakdown } from "@/features/admin/ui/components/EventsPanel";
+import { EventsPanel } from "@/features/admin/ui/components/EventsPanel";
+import { guestState, TicketSalesBreakdown } from "@/features/admin/ui/components/EventGuests";
 import { EventStaffAccessPanel } from "@/features/admin/ui/components/EventStaffAccessPanel";
 import { StaffRoleAccess } from "@/features/admin/ui/components/StaffAccessRegister";
 import { permissionsForGlobalRole } from "@/features/attendee-operations/types";
@@ -40,7 +41,6 @@ describe("admin events panel", () => {
     expect(html).toMatch(/<details\b/);
     expect(html).toContain("net ticket sales");
     expect(html).toContain("£60");
-    expect(html).toContain("ticket split");
     expect(html).toContain("Standard");
     expect(html).toContain("Concession");
     expect(html).toContain("1 + 1 held");
@@ -57,6 +57,7 @@ describe("admin events panel", () => {
           onStatus: () => undefined,
           ensureStepUpToken: async () => ({ ok: false as const, cancelled: true as const }),
           withStepUpHeaders: (_token: string, extra: Record<string, string> = {}) => extra,
+          onNavigate: () => undefined,
           permissions: permissionsForGlobalRole("support"),
         }),
       ),
@@ -64,6 +65,15 @@ describe("admin events panel", () => {
 
     expect(html).toContain("loading events…");
     expect(html).not.toContain("no events yet");
+  });
+
+  it("says where a guest is in one word", () => {
+    const ticket = { status: "valid" as const };
+    expect(guestState(ticket)).toBe("to arrive");
+    expect(guestState(ticket, { status: "claimed" })).toBe("to arrive");
+    expect(guestState(ticket, { status: "expired" })).toBe("invited");
+    expect(guestState({ ...ticket, redeemedAt: "2027-01-22T20:00:00Z" })).toBe("in");
+    expect(guestState({ status: "refunded" })).toBe("gone");
   });
 
   it("renders identity-first staff access and keeps shared stations explicit", () => {
@@ -147,20 +157,20 @@ describe("admin events panel", () => {
       }),
     );
 
-    expect(html).toContain("Roles that match the night");
-    expect(html).toContain("role &amp; access");
+    expect(html).toContain("Someone who does more");
+    expect(html).toContain("send invite");
+    expect(html).toContain("make your own role");
     expect(html).toContain("manage ↓");
     expect(accessHtml).toContain("a***@example.com");
     expect(accessHtml).toContain("shared-device link");
     expect(accessHtml).toContain("current access");
-    expect(accessHtml).toContain("Reusable by multiple helpers · 1 active device");
+    expect(accessHtml).toContain("Reusable by multiple helpers, 1 active device");
     expect(accessHtml).toContain("no person or email assigned");
     expect(accessHtml).toContain("disable shared link");
     expect(accessHtml).toContain("remove this person");
-    expect(accessHtml).toContain("recent access history · 1");
-    expect(accessHtml).toContain("no longer work");
+    expect(accessHtml).toContain("recent access history: 1");
     expect(accessHtml).toContain("cancel invitation");
-    expect(accessHtml).toContain("older link is revoked automatically");
+    expect(accessHtml).toContain("Invite the same email again to replace the link");
     expect(html).toContain("check guests in at entry");
   });
 });

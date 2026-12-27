@@ -3,6 +3,8 @@ import { useLocation } from "@tanstack/react-router";
 
 /** Routes where the button should be hidden */
 const HIDDEN_ROUTES = [
+  // On a phone the admin has its own bar along the bottom.
+  "/admin",
   "/party",
   "/icebreaker",
   "/things/icebreaker",

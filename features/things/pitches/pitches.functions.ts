@@ -2,7 +2,6 @@ import { createServerFn } from "@tanstack/react-start";
 import { getRequest, getRequestIP } from "@tanstack/react-start/server";
 import { Effect } from "effect";
 
-import { authenticateRequest } from "@/features/auth/auth.server";
 import { getAttendeeSession } from "@/features/attendee-access/session.server";
 import { describeEmailCapability } from "@/lib/platform/email.server";
 import { ObjectStorageService } from "@/lib/platform/provider-services.server";
@@ -523,51 +522,6 @@ export const recoverPitchAccessFn = createServerFn({ method: "POST" })
     return result.ok
       ? { ok: true, value: result.value }
       : { ok: false, status: result.status, error: result.error };
-  });
-
-export const listAdminPitchesFn = createServerFn({ method: "GET" }).handler(async () => {
-  const auth = await authenticateRequest(getRequest(), "admin");
-  if (!auth.ok) return { authorised: false as const };
-  const result = await runPitchesResult(
-    Effect.gen(function* () {
-      const pitches = yield* PitchesService;
-      return yield* pitches.listAdmin();
-    }),
-  );
-  return { authorised: true as const, pitches: result.ok ? result.value : [] };
-});
-
-export const readAdminPitchFn = createServerFn({ method: "GET" })
-  .validator((data: { deckId: string }) => data)
-  .handler(async ({ data }) => {
-    const auth = await authenticateRequest(getRequest(), "admin");
-    if (!auth.ok) return { authorised: false as const };
-    if (!isPitchDeckId(data.deckId)) return { authorised: true as const, pitch: null };
-    const result = await runPitchesResult(
-      Effect.gen(function* () {
-        const pitches = yield* PitchesService;
-        return yield* pitches.readAdmin(data.deckId);
-      }),
-    );
-    return { authorised: true as const, pitch: result.ok ? result.value : null };
-  });
-
-export const archivePitchFn = createServerFn({ method: "POST" })
-  .validator((data: { deckId: string; archived: boolean }) => data)
-  .handler(async ({ data }) => {
-    const auth = await authenticateRequest(getRequest(), "admin");
-    if (!auth.ok) return { authorised: false as const };
-    if (!isPitchDeckId(data.deckId) || typeof data.archived !== "boolean") {
-      return { authorised: true as const, pitch: null };
-    }
-    const result = await runPitchesResult(
-      Effect.gen(function* () {
-        const pitches = yield* PitchesService;
-        return yield* pitches.archive(data.deckId, data.archived);
-      }),
-    );
-    const pitch = result.ok ? result.value : null;
-    return { authorised: true as const, pitch };
   });
 
 export type { PitchDocument };

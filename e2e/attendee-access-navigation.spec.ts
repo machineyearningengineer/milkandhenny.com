@@ -173,10 +173,10 @@ test("an old sign-in is checked in place before a new way in is added", async ({
     await age();
     await page.goto("/my?show=signing-in");
     await waitForAppHydration(page);
-    await page.getByRole("button", { name: "set up this device" }).click();
+    await page.getByRole("button", { name: "set up a passkey" }).click();
     await answer();
     await expect(page.getByText("Now tap to set this one up.")).toBeVisible();
-    await expect(page.getByRole("button", { name: "set up this device" })).toBeEnabled();
+    await expect(page.getByRole("button", { name: "set up a passkey" })).toBeEnabled();
   } finally {
     redis.disconnect();
     await pool.end();

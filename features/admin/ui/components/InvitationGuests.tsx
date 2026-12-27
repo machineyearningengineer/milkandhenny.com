@@ -143,7 +143,7 @@ function Person({ guest, children }: { guest: ListedGuest; children?: ReactNode 
           </span>
         ) : null}
         <span className="mt-1 block break-words font-mono text-micro theme-muted">
-          {[guest.email, answer?.phone].filter(Boolean).join(" · ")}
+          {[guest.email, answer?.phone].filter(Boolean).join(", ")}
         </span>
         {answer?.instagram ? (
           <a
@@ -370,7 +370,7 @@ export function InvitationGuests({
           {groups.length === 0 ? "nobody has answered yet" : "nobody matches that"}
         </p>
       ) : (
-        <ul className="mt-2 divide-y theme-border border-y theme-border">
+        <ul className="mt-2 divide-y theme-divide border-y theme-border">
           {shown.map(({ guest, plusOnes, context }) => (
             <li key={guest.key} className="theme-border">
               {context ? (

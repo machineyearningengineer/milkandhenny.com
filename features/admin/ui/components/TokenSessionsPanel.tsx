@@ -48,7 +48,6 @@ export function TokenSessionsPanel(props: {
   const handleRevokeSingleSession = async (jti: string) => {
     if (
       !(await confirmAction({
-        eyebrow: "session security",
         title: "Revoke this session?",
         description: (
           <>
@@ -173,17 +172,17 @@ export function TokenSessionsPanel(props: {
                   <div className="flex items-center justify-between gap-3">
                     <div className="min-w-0">
                       <p className="font-mono text-sm truncate">
-                        {s.role} · <AdminStatus tone={status.tone}>{status.label}</AdminStatus>
+                        {s.role}, <AdminStatus tone={status.tone}>{status.label}</AdminStatus>
                       </p>
                       <p className="font-mono text-xs theme-muted truncate">
                         {s.source === "cli"
-                          ? "CLI · terminal session"
+                          ? "CLI, terminal session"
                           : s.source === "browser"
                             ? "browser session"
                             : "older session"}
                       </p>
                       <p className="font-mono text-xs theme-muted truncate">
-                        issued {issuedAgo === null ? "—" : `${formatRemaining(issuedAgo)} ago`} ·
+                        issued {issuedAgo === null ? "—" : `${formatRemaining(issuedAgo)} ago`},
                         expires in {expiresIn === null ? "—" : formatRemaining(expiresIn)}
                       </p>
                     </div>

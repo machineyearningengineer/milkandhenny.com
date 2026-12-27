@@ -265,7 +265,7 @@ export function CommunicationMessageEditor({
                     className="block max-h-80 w-full object-contain"
                   />
                 ) : (
-                  <p className="font-mono text-xs theme-muted">video link · {media.url}</p>
+                  <p className="font-mono text-xs theme-muted">video link: {media.url}</p>
                 )
               ) : (
                 <img
@@ -275,7 +275,7 @@ export function CommunicationMessageEditor({
                 />
               )}
               <figcaption className="mt-2 font-mono text-micro theme-faint">
-                {media.kind} · shown after the message body
+                {media.kind}, shown after the message body
               </figcaption>
             </figure>
           ) : null}

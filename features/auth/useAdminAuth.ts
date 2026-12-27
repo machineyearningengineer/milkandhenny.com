@@ -69,9 +69,8 @@ export function useAdminAuth() {
     if (data.code === "FRESH_PASSKEY_REQUIRED") {
       // Verify in place so the action the administrator pressed can carry on.
       const confirmed = await confirmStepUp({
-        eyebrow: "security check",
         title: "Confirm it’s you",
-        description: "Use your passkey again to continue with this protected action.",
+        description: "Use your passkey again to carry on.",
         confirmLabel: "use passkey",
       });
       if (!confirmed) return { ok: false, cancelled: true };
@@ -100,9 +99,9 @@ export function useAdminAuth() {
     }
 
     const password = await promptStepUp({
-      eyebrow: "security check",
       title: "Confirm it’s you",
-      description: "Re-enter your admin password to continue with this protected action.",
+      description:
+        "Type the admin password again to carry on. We won’t ask again for five minutes.",
       label: "Admin password",
       inputType: "password",
       autoComplete: "current-password",

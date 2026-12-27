@@ -12,6 +12,9 @@ const SITE_BRAND = "milk & henny";
 /** Where a guest reaches a human — door trouble, access needs, refunds after doors. */
 const CONTACT_EMAIL = "hello@milkandhenny.com";
 
+/** Where the parties are, so every time shown or typed means the same thing on any device. */
+const SITE_TIME_ZONE = "Europe/London";
+
 const viteEnv = import.meta.env as Record<string, string | undefined> | undefined;
 const runtimeEnv = typeof process === "undefined" ? undefined : process.env;
 
@@ -59,6 +62,7 @@ function hasMediaPublicUrl(): boolean {
 
 export {
   SITE_NAME,
+  SITE_TIME_ZONE,
   SITE_BRAND,
   CONTACT_EMAIL,
   BASE_URL,

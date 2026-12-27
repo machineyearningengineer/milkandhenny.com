@@ -95,7 +95,7 @@ type WordMediaCleanupResponse = {
 };
 
 type AuditView = "all" | "broken-refs" | "invalid-albums";
-type ContentWorkspace = "albums" | "sharing" | "recent" | "maintenance";
+type ContentWorkspace = "albums" | "words" | "maintenance";
 const EMPTY_SHARED_WORDS: [] = [];
 
 export function ContentPanel({
@@ -105,6 +105,7 @@ export function ContentPanel({
   onError,
   onStatus,
   content,
+  workspace,
   onContentChanged,
 }: {
   authFetch: AuthFetch;
@@ -113,18 +114,18 @@ export function ContentPanel({
   onError: (message: string) => void;
   onStatus: (message: string) => void;
   content: ContentRecents | null;
+  workspace: ContentWorkspace;
   onContentChanged: () => void;
 }) {
   const { confirm: confirmAction, dialog: actionDialog } = useActionDialog();
   const queryClient = useQueryClient();
-  const [workspace, setWorkspace] = useState<ContentWorkspace>("albums");
   const [audit, setAudit] = useState<ContentAuditResponse | null>(null);
   const [auditLoading, setAuditLoading] = useState(false);
   const [auditView, setAuditView] = useState<AuditView>("all");
   const [showAllBrokenRefs, setShowAllBrokenRefs] = useState(false);
   const sharedWordsQuery = useQuery({
     ...adminSharedWordsQuery,
-    enabled: workspace === "sharing" || workspace === "maintenance",
+    enabled: workspace === "words" || workspace === "maintenance",
   });
   const sharedWords = sharedWordsQuery.data ?? EMPTY_SHARED_WORDS;
   const sharedWordsLoading = sharedWordsQuery.isFetching;
@@ -216,7 +217,6 @@ export function ContentPanel({
   const handleRevokeSharedWord = async (slug: string) => {
     if (
       !(await confirmAction({
-        eyebrow: "shared pages",
         title: `Revoke links for “${slug}”?`,
         description: "Every active share URL for this page will immediately stop working.",
         confirmLabel: "revoke links",
@@ -254,7 +254,6 @@ export function ContentPanel({
   const handlePurgeStaleSharedWords = async () => {
     if (
       !(await confirmAction({
-        eyebrow: "shared pages",
         title: "Purge stale share links?",
         description:
           "This removes expired and revoked records plus stale index entries. Active links remain untouched.",
@@ -294,7 +293,6 @@ export function ContentPanel({
   const handleNukeSharedWords = async () => {
     if (
       !(await confirmAction({
-        eyebrow: "shared pages",
         title: "Delete every shared-page link?",
         description:
           "This permanently deletes all active, expired, and revoked share records across the site.",
@@ -335,7 +333,6 @@ export function ContentPanel({
   const handlePurgeStaleWordMedia = async () => {
     if (
       !(await confirmAction({
-        eyebrow: "word media",
         title: "Purge orphaned word media?",
         description: "This deletes stored media folders whose slug no longer has a word page.",
         confirmLabel: "purge media",
@@ -390,66 +387,17 @@ export function ContentPanel({
 
   return (
     <>
-      <div id="editorial-tools" className="border-t theme-border pt-6 scroll-mt-6">
-        <div className="mb-5 border-b theme-border pb-5">
-          <p className="font-mono text-micro font-bold uppercase tracking-widest theme-muted">
-            publishing
-          </p>
-          <h2 className="mt-2 font-serif text-3xl font-semibold tracking-tight">Content</h2>
-          <p className="mt-2 font-mono text-xs leading-relaxed theme-muted">
-            Write, publish, share, and keep media tidy.
-          </p>
-        </div>
-        <p className="font-mono text-xs theme-muted mb-2">common actions</p>
-        <div className="grid gap-3 sm:grid-cols-2">
-          <Link
-            to="/admin/editor"
-            search={{ slug: undefined }}
-            className="border theme-border rounded-md px-3 py-2 font-mono text-sm hover:border-[var(--stone-400)] transition-colors"
-          >
-            open editor
-          </Link>
-          <Link
-            to="/upload"
-            search={{ auth: undefined }}
-            className="border theme-border rounded-md px-3 py-2 font-mono text-sm hover:border-[var(--stone-400)] transition-colors"
-          >
-            open upload
-          </Link>
-        </div>
-        <div
-          className="mt-6 flex flex-wrap gap-x-5 gap-y-2 border-y theme-border py-3"
-          role="tablist"
-          aria-label="Content tools"
+      {workspace === "words" ? (
+        <Link
+          to="/admin/editor"
+          search={{ slug: undefined }}
+          className="mb-6 inline-flex min-h-11 items-center rounded bg-foreground px-4 font-mono text-xs text-background hover:opacity-80"
         >
-          {(
-            [
-              ["albums", "albums"],
-              ["sharing", "shared pages"],
-              ["recent", "recent content"],
-              ["maintenance", "maintenance"],
-            ] as const
-          ).map(([id, label]) => (
-            <button
-              key={id}
-              type="button"
-              role="tab"
-              aria-selected={workspace === id}
-              aria-controls="content-workspace-panel"
-              onClick={() => setWorkspace(id)}
-              className={`min-h-11 border-b font-mono text-xs hover:opacity-70 ${
-                workspace === id
-                  ? "theme-border-strong text-foreground"
-                  : "border-transparent theme-muted"
-              }`}
-            >
-              {label}
-            </button>
-          ))}
-        </div>
-      </div>
+          write something
+        </Link>
+      ) : null}
 
-      <div id="content-workspace-panel" role="tabpanel">
+      <div>
         {workspace === "albums" ? (
           <AlbumManagerPanel
             authFetch={authFetch}
@@ -459,7 +407,7 @@ export function ContentPanel({
           />
         ) : null}
 
-        {workspace === "sharing" ? (
+        {workspace === "words" ? (
           <div id="shared-pages" className="border-t theme-border pt-6 space-y-3 scroll-mt-6">
             <div className="flex flex-wrap items-center justify-between gap-3">
               <p className="font-mono text-xs theme-muted">currently shared pages</p>
@@ -542,11 +490,11 @@ export function ContentPanel({
                       <div className="min-w-0">
                         <p className="font-mono text-sm truncate">{word.title}</p>
                         <p className="font-mono text-xs theme-muted truncate">
-                          {word.slug} · {word.type} · {word.visibility}
+                          {word.slug}, {word.type}, {word.visibility}
                         </p>
                         <p className="font-mono text-micro theme-faint truncate">
                           <AdminStatus tone="positive">{word.activeShareCount} active</AdminStatus>{" "}
-                          · {word.pinProtectedCount} pin · next expires{" "}
+                          , {word.pinProtectedCount} pin, next expires{" "}
                           {formatDate(word.nextExpiryAt)}
                         </p>
                       </div>
@@ -599,23 +547,10 @@ export function ContentPanel({
 
         {workspace === "maintenance" ? (
           <>
-            <section
-              className="border-t theme-border pt-6"
-              aria-labelledby="content-maintenance-heading"
-            >
-              <p className="font-mono text-micro font-bold uppercase tracking-widest theme-muted">
-                diagnostics
-              </p>
-              <h3
-                id="content-maintenance-heading"
-                className="mt-2 font-serif text-2xl font-semibold"
-              >
+            <section aria-labelledby="content-maintenance-heading">
+              <h3 id="content-maintenance-heading" className="font-serif text-2xl font-semibold">
                 Content maintenance
               </h3>
-              <p className="mt-2 max-w-2xl font-mono text-xs leading-relaxed theme-muted">
-                Check references and storage health. Cleanup controls stay collapsed until they are
-                deliberately opened.
-              </p>
               <div className="mt-4 flex flex-wrap gap-3">
                 <button
                   type="button"
@@ -638,7 +573,7 @@ export function ContentPanel({
               </div>
               {audit ? (
                 <p className="mt-3 font-mono text-xs theme-muted">
-                  Audited {formatDate(audit.auditedAt)} ·{" "}
+                  Audited {formatDate(audit.auditedAt)},{" "}
                   <AdminStatus
                     tone={
                       audit.albumValidation.invalidCount > 0 ||
@@ -657,10 +592,6 @@ export function ContentPanel({
                 <DisclosureSummary className="min-h-11 cursor-pointer list-none py-3 font-mono text-xs text-foreground">
                   cleanup controls
                 </DisclosureSummary>
-                <p className="max-w-2xl font-mono text-micro leading-relaxed theme-muted">
-                  These actions delete stale records or stored files. Each action still asks for
-                  confirmation and elevated verification.
-                </p>
                 <div className="mt-4 flex flex-wrap gap-3">
                   <button
                     type="button"
@@ -780,7 +711,7 @@ export function ContentPanel({
                         <div className="min-w-0">
                           <p className="font-mono text-sm truncate">{folder.slug}</p>
                           <p className="font-mono text-xs theme-muted truncate">
-                            {folder.objectCount} object(s) · {formatBytes(folder.totalBytes)}
+                            {folder.objectCount} object(s), {formatBytes(folder.totalBytes)}
                           </p>
                         </div>
                         <p className="font-mono text-micro theme-faint shrink-0">
@@ -807,10 +738,10 @@ export function ContentPanel({
           </>
         ) : null}
 
-        {workspace === "recent" ? (
+        {workspace === "words" ? (
           <>
             {content?.blog.recent?.length ? (
-              <div className="border-t theme-border pt-6">
+              <div>
                 <p className="font-mono text-xs theme-muted mb-2">recent posts</p>
                 <ul className="space-y-1 font-mono text-sm">
                   {content.blog.recent.map((post) => (
@@ -849,7 +780,7 @@ export function ContentPanel({
               </div>
             ) : null}
             {!content?.blog.recent?.length && !content?.gallery.recent?.length ? (
-              <p className="border-t theme-border py-8 font-mono text-xs theme-muted">
+              <p className="font-mono text-xs theme-muted">
                 No recent posts or albums are available yet.
               </p>
             ) : null}
@@ -920,7 +851,7 @@ export function ContentPanel({
                       <li key={album.slug}>
                         <p className="theme-muted">{album.slug}</p>
                         <p>
-                          <AdminStatus tone="danger">{album.errors.join(" · ")}</AdminStatus>
+                          <AdminStatus tone="danger">{album.errors.join(", ")}</AdminStatus>
                         </p>
                       </li>
                     ))}
@@ -933,7 +864,7 @@ export function ContentPanel({
               <div className="border theme-border rounded-md p-3">
                 <p className="font-mono text-xs theme-muted mb-1">words media reference audit</p>
                 <p className="font-mono text-sm">
-                  refs checked: {audit.blogAudit.checkedRefs} ·{" "}
+                  refs checked: {audit.blogAudit.checkedRefs},{" "}
                   <AdminStatus tone={audit.blogAudit.brokenRefs.length > 0 ? "danger" : "positive"}>
                     {audit.blogAudit.brokenRefs.length} broken refs
                   </AdminStatus>

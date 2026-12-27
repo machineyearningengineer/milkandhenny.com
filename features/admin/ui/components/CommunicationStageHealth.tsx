@@ -76,7 +76,7 @@ export function communicationStageLifecyclePresentation(
     case "queued":
       return { label: "queued for sending", tone: "attention" };
     case "accepted":
-      return { label: "accepted · awaiting delivery confirmation", tone: "attention" };
+      return { label: "accepted, awaiting delivery confirmation", tone: "attention" };
     case "delivered":
     case "complete with issues":
       return { label: "complete", tone: "positive" };
@@ -118,22 +118,22 @@ function audienceLabel(stage: StageHealth, deliveryEventsConfigured: boolean): s
   if (stage.audienceCount === 0) return "no current attendees";
   const receivedLabel = `${Math.min(stage.receivedCount, stage.audienceCount)} / ${stage.audienceCount} received`;
   if (issues > 0) {
-    return `${receivedLabel} · ${issues} deliver${issues === 1 ? "y" : "ies"} need${issues === 1 ? "s" : ""} attention${stage.missingRecipientCount > 0 ? ` · ${stage.missingRecipientCount} not yet sent` : ""}`;
+    return `${receivedLabel}, ${issues} deliver${issues === 1 ? "y" : "ies"} need${issues === 1 ? "s" : ""} attention${stage.missingRecipientCount > 0 ? `, ${stage.missingRecipientCount} not yet sent` : ""}`;
   }
   if (stage.missingRecipientCount > 0) {
-    return `${receivedLabel} · ${stage.missingRecipientCount} not yet sent`;
+    return `${receivedLabel}, ${stage.missingRecipientCount} not yet sent`;
   }
   if (currentAudienceFullyReceived(stage)) {
     return receivedLabel;
   }
   if (stage.delivery.queued > 0 || stage.delivery.deferred > 0) {
-    return `${receivedLabel} · sending`;
+    return `${receivedLabel}, sending`;
   }
   if (stage.delivery.accepted > 0) {
-    return `${receivedLabel} · ${stage.delivery.accepted} awaiting confirmation`;
+    return `${receivedLabel}, ${stage.delivery.accepted} awaiting confirmation`;
   }
   if (!deliveryEventsConfigured) {
-    return `${stage.audienceCount - stage.missingRecipientCount} / ${stage.audienceCount} sent · confirmation unavailable`;
+    return `${stage.audienceCount - stage.missingRecipientCount} / ${stage.audienceCount} sent, confirmation unavailable`;
   }
   return receivedLabel;
 }
@@ -148,9 +148,9 @@ function linkLabel(linkKey: string): string {
 export function communicationLinkMetricsLabel(links: LinkMetric[]): string {
   const clickedLinks = links.filter((link) => link.uniqueRecipients > 0);
   if (clickedLinks.length === 0) return "";
-  return `link clicks · ${clickedLinks
+  return `link clicks: ${clickedLinks
     .map((link) => `${linkLabel(link.linkKey)} ${link.uniqueRecipients}`)
-    .join(" · ")}`;
+    .join(", ")}`;
 }
 
 export function CommunicationStageHealth({

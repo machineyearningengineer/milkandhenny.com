@@ -4,8 +4,11 @@ import { useMemo, useState } from "react";
 import { AppImage } from "@/components/AppImage";
 import { AppSelect } from "@/components/AppSelect";
 import { EmailAddressNotice } from "@/components/EmailAddressNotice";
+import { useActionDialog } from "@/hooks/useActionDialog";
 import { useQrCode } from "@/hooks/useQrCode";
 import type { AdminStaffAssignment, AdminStaffRole, StaffAccessAction } from "./staff-access-types";
+import { formatLondonDateTime } from "../format";
+import { AddRow } from "./AddRow";
 import { AdminStatus } from "./AdminStatus";
 import { StaffRoleAccess } from "./StaffAccessRegister";
 
@@ -98,7 +101,7 @@ function RoleSummary({
   if (role.permissions.addGuests) parts.push("add guests");
   if (role.permissions.approveRequests) parts.push("approve guests");
   if (role.permissions.manageGuestPhotos) parts.push("guest photos");
-  return <>{parts.length ? parts.join(" · ") : "no operational capabilities"}</>;
+  return <>{parts.length ? parts.join(", ") : "nothing yet"}</>;
 }
 
 export function EventStaffAccessPanel({
@@ -122,17 +125,16 @@ export function EventStaffAccessPanel({
     presetState(defaultPreset),
   );
   const [checkpointIds, setCheckpointIds] = useState<string[]>([]);
-  const [roleReason, setRoleReason] = useState("");
   const [expiresAt, setExpiresAt] = useState("");
   const [openRoleId, setOpenRoleId] = useState<string>();
   const [recipientEmail, setRecipientEmail] = useState("");
   const [delivery, setDelivery] = useState<Delivery>("email");
-  const [inviteReason, setInviteReason] = useState("");
   const [issuedUrl, setIssuedUrl] = useState("");
   const [issuedLabel, setIssuedLabel] = useState("");
   const [copyMessage, setCopyMessage] = useState("");
-  const [retireReason, setRetireReason] = useState("");
   const { dataUrl: issuedQr, failed: issuedQrFailed } = useQrCode(issuedUrl || null, 320);
+
+  const { confirm, dialog } = useActionDialog();
 
   const activeRoles = roles.filter((role) => role.status === "active");
   const archivedRoles = roles.filter((role) => role.status === "archived");
@@ -151,7 +153,7 @@ export function EventStaffAccessPanel({
       action: "create-staff-role",
       label: roleName,
       preset,
-      reason: roleReason,
+      reason: "From the door page",
       overrides: permissions,
       expiresAt: expiresAt ? new Date(expiresAt).toISOString() : undefined,
       scope: { checkpointIds },
@@ -159,7 +161,6 @@ export function EventStaffAccessPanel({
     const role = result?.role as { id?: string } | undefined;
     if (!role?.id) return;
     setRoleName("");
-    setRoleReason("");
     setOpenRoleId(role.id);
   }
 
@@ -169,7 +170,7 @@ export function EventStaffAccessPanel({
       roleId: role.id,
       delivery,
       recipientEmail: delivery === "station" ? undefined : recipientEmail,
-      reason: inviteReason,
+      reason: "From the door page",
     });
     const assignment = result?.assignment as
       | { id?: string; token?: string; actionUrl?: string }
@@ -190,44 +191,188 @@ export function EventStaffAccessPanel({
     );
     setCopyMessage("");
     setRecipientEmail("");
-    setInviteReason("");
   }
 
   async function retireRole(role: AdminStaffRole) {
-    const reason = retireReason.trim();
-    if (!reason) return;
-    if (
-      !window.confirm(
-        `Retire ${role.label}? This revokes every remaining link for this role and removes it from the active register.`,
-      )
-    )
-      return;
+    const confirmed = await confirm({
+      title: `Remove ${role.label}?`,
+      description: "Everyone who has it loses it, and any links for it stop working.",
+      confirmLabel: "remove role",
+      intent: "danger",
+    });
+    if (!confirmed) return;
     const result = await onAction({
       action: "archive-staff-role",
       roleId: role.id,
-      reason,
+      reason: "From the door page",
     });
     if (!result?.archived) return;
-    setRetireReason("");
     setOpenRoleId(undefined);
   }
 
-  return (
-    <section aria-labelledby="staff-access-heading" className="border-t theme-border pt-6">
-      <p className="font-mono text-micro uppercase tracking-widest theme-muted">
-        people &amp; access
-      </p>
-      <h4 id="staff-access-heading" className="mt-2 font-serif text-2xl">
-        Roles that match the night
-      </h4>
-      <p className="mt-2 max-w-xl font-mono text-xs leading-relaxed theme-muted">
-        Choose what a helper can do, then give that role to one or more people. Personal access is
-        tied to email; a shared-device link is the quick, supervised fallback.
-      </p>
+  const hasAccess = (role: AdminStaffRole) =>
+    (assignmentsByRole.get(role.id) ?? []).some(
+      (assignment) =>
+        assignmentIsActive(assignment) ||
+        (assignment.status === "active" && assignment.invitationState === "pending"),
+    );
+  const usedRoles = activeRoles.filter(hasAccess);
+  const unusedRoles = activeRoles.filter((role) => !hasAccess(role));
+  const roleRow = (role: AdminStaffRole) => {
+    const assignments = assignmentsByRole.get(role.id) ?? [];
+    const active = assignments.filter(assignmentIsActive);
+    const activePeople = active.filter((assignment) => assignment.assignmentType === "personal");
+    const activeStations = active.filter((assignment) => assignment.assignmentType === "station");
+    const pending = assignments.filter(
+      (assignment) => assignment.status === "active" && assignment.invitationState === "pending",
+    );
+    const isOpen = openRoleId === role.id;
+    return (
+      <article key={role.id} className="border-b theme-border last:border-b-0">
+        <button
+          type="button"
+          onClick={() => setOpenRoleId(isOpen ? undefined : role.id)}
+          aria-expanded={isOpen}
+          className="grid w-full gap-3 py-4 text-left transition-opacity hover:opacity-70 sm:grid-cols-[minmax(0,1fr)_auto_auto] sm:items-center"
+        >
+          <span className="min-w-0">
+            <div className="flex flex-wrap items-center gap-2">
+              <span className="font-serif text-lg text-foreground">{role.label}</span>
+            </div>
+            <span className="mt-1 block font-mono text-micro leading-relaxed theme-muted">
+              <RoleSummary role={role} checkpoints={checkpoints} />
+            </span>
+            <span className="mt-1 block font-mono text-micro theme-muted">
+              ends {formatLondonDateTime(role.expiresAt)}
+            </span>
+          </span>
+          <span className="flex flex-wrap items-center gap-2 font-mono text-xs">
+            {activePeople.length > 0 ? (
+              <AdminStatus tone="positive">
+                {activePeople.length} {activePeople.length === 1 ? "person" : "people"}
+              </AdminStatus>
+            ) : null}
+            {activeStations.length > 0 ? (
+              <AdminStatus tone="positive">
+                {activeStations.length} shared {activeStations.length === 1 ? "link" : "links"}
+              </AdminStatus>
+            ) : null}
+            {pending.length > 0 ? (
+              <AdminStatus tone="attention">
+                {pending.length} pending {pending.length === 1 ? "invite" : "invites"}
+              </AdminStatus>
+            ) : null}
+            {active.length === 0 && pending.length === 0 ? (
+              <AdminStatus tone="neutral">no access</AdminStatus>
+            ) : null}
+          </span>
+          <span className="font-mono text-xs text-foreground sm:w-16 sm:text-right">
+            {isOpen ? "close ↑" : "manage ↓"}
+          </span>
+        </button>
 
-      <Disclosure className="mt-6 border-y theme-border py-4" open={roles.length === 0}>
+        {isOpen && (
+          <div className="border-t theme-border bg-[var(--stone-50)] px-3 py-4 dark:bg-white/[0.02]">
+            <StaffRoleAccess role={role} staff={assignments} onAction={onAction} />
+            <form
+              onSubmit={(event) => {
+                event.preventDefault();
+                void assignRole(role);
+              }}
+              className="mt-5 grid gap-4 border-t theme-border pt-4 sm:grid-cols-2"
+            >
+              <p className="font-mono text-xs text-foreground sm:col-span-2">add someone</p>
+              <label className="font-mono text-xs">
+                how to add them
+                <AppSelect
+                  value={delivery}
+                  onValueChange={(value) => setDelivery(value as Delivery)}
+                  options={[
+                    { value: "email", label: "email invite + create account" },
+                    { value: "copy", label: "copy a private invite link" },
+                    { value: "direct", label: "assign an existing account" },
+                    { value: "station", label: "create a shared-device link" },
+                  ]}
+                  variant="field"
+                  ariaLabel="Invitation method"
+                  className="mt-2"
+                />
+              </label>
+              {delivery !== "station" ? (
+                <div>
+                  <label className="font-mono text-xs">
+                    {delivery === "direct" ? "verified account email" : "recipient email"}
+                    <input
+                      required
+                      type="email"
+                      autoComplete="email"
+                      value={recipientEmail}
+                      onChange={(event) => setRecipientEmail(event.target.value)}
+                      className="mt-2 min-h-11 w-full border theme-border bg-transparent px-3"
+                    />
+                  </label>
+                  <EmailAddressNotice
+                    email={recipientEmail}
+                    onAcceptSuggestion={setRecipientEmail}
+                  />
+                  <p className="mt-2 font-mono text-micro leading-relaxed theme-muted">
+                    {delivery === "email"
+                      ? "We send a one-use link. It verifies this email, creates their account if needed, signs them in and activates the role."
+                      : delivery === "copy"
+                        ? "The link works once and is reserved for this email. Send it privately."
+                        : "Access is added immediately. This email must already belong to a verified account."}
+                  </p>
+                </div>
+              ) : (
+                <p className="font-mono text-xs leading-relaxed theme-muted">
+                  No email is needed. This reusable link can be opened by multiple helpers, so use
+                  it only on supervised shared devices. You can disable it from this role.
+                </p>
+              )}
+              <button className="min-h-11 border border-foreground px-4 font-mono text-xs sm:col-span-2 sm:w-fit">
+                {delivery === "direct"
+                  ? "assign account"
+                  : delivery === "station"
+                    ? "create shared-device link"
+                    : delivery === "copy"
+                      ? "create private invite link"
+                      : "send account invitation"}
+              </button>
+            </form>
+            <button
+              type="button"
+              onClick={() => void retireRole(role)}
+              className="mt-4 min-h-11 font-mono text-xs text-[var(--status-danger)] underline underline-offset-4 hover:opacity-70"
+            >
+              remove this role
+            </button>
+          </div>
+        )}
+      </article>
+    );
+  };
+
+  return (
+    <section aria-labelledby="staff-access-heading">
+      <h2 id="staff-access-heading" className="font-serif text-2xl">
+        Someone who does more
+      </h2>
+      <QuickHelperInvite roles={activeRoles} onAction={onAction} />
+      {usedRoles.length ? (
+        <div className="mt-8 border-t theme-border">{usedRoles.map(roleRow)}</div>
+      ) : null}
+      {unusedRoles.length ? (
+        <Disclosure className={usedRoles.length ? "border-t theme-border" : "mt-6"}>
+          <DisclosureSummary className="flex min-h-11 cursor-pointer items-center font-mono text-xs">
+            roles nobody has yet ({unusedRoles.length})
+          </DisclosureSummary>
+          <div>{unusedRoles.map(roleRow)}</div>
+        </Disclosure>
+      ) : null}
+
+      <Disclosure className={activeRoles.length ? "border-t theme-border" : "mt-6"}>
         <DisclosureSummary className="flex min-h-11 cursor-pointer items-center font-mono text-xs">
-          create a role
+          make your own role
         </DisclosureSummary>
         <form
           onSubmit={(event) => void createRole(event)}
@@ -312,16 +457,6 @@ export function EventStaffAccessPanel({
           )}
 
           <label className="font-mono text-xs">
-            audit reason
-            <input
-              required
-              value={roleReason}
-              onChange={(event) => setRoleReason(event.target.value)}
-              placeholder="tomorrow’s event crew"
-              className="mt-2 min-h-11 w-full border theme-border bg-transparent px-3"
-            />
-          </label>
-          <label className="font-mono text-xs">
             earlier expiry (optional)
             <input
               type="datetime-local"
@@ -339,184 +474,12 @@ export function EventStaffAccessPanel({
         </form>
       </Disclosure>
 
-      <div className="mt-6 border-y theme-border">
-        <div className="hidden grid-cols-[minmax(0,1fr)_auto_auto] gap-4 border-b theme-border px-3 py-2 font-mono text-micro uppercase tracking-widest theme-faint sm:grid">
-          <span>role &amp; access</span>
-          <span>status</span>
-          <span className="w-16">control</span>
-        </div>
-        {activeRoles.map((role) => {
-          const assignments = assignmentsByRole.get(role.id) ?? [];
-          const active = assignments.filter(assignmentIsActive);
-          const activePeople = active.filter(
-            (assignment) => assignment.assignmentType === "personal",
-          );
-          const activeStations = active.filter(
-            (assignment) => assignment.assignmentType === "station",
-          );
-          const pending = assignments.filter(
-            (assignment) =>
-              assignment.status === "active" && assignment.invitationState === "pending",
-          );
-          const isOpen = openRoleId === role.id;
-          return (
-            <article key={role.id} className="border-b theme-border last:border-b-0">
-              <button
-                type="button"
-                onClick={() => setOpenRoleId(isOpen ? undefined : role.id)}
-                aria-expanded={isOpen}
-                className="grid w-full gap-3 px-3 py-4 text-left transition-opacity hover:opacity-70 sm:grid-cols-[minmax(0,1fr)_auto_auto] sm:items-center"
-              >
-                <span className="min-w-0">
-                  <div className="flex flex-wrap items-center gap-2">
-                    <span className="font-serif text-lg text-foreground">{role.label}</span>
-                  </div>
-                  <span className="mt-1 block font-mono text-micro leading-relaxed theme-muted">
-                    <RoleSummary role={role} checkpoints={checkpoints} />
-                  </span>
-                  <span className="mt-1 block font-mono text-micro theme-faint">
-                    ends {new Date(role.expiresAt).toLocaleString()}
-                  </span>
-                </span>
-                <span className="flex flex-wrap items-center gap-2">
-                  {activePeople.length > 0 ? (
-                    <AdminStatus tone="positive">
-                      {activePeople.length} {activePeople.length === 1 ? "person" : "people"}
-                    </AdminStatus>
-                  ) : null}
-                  {activeStations.length > 0 ? (
-                    <AdminStatus tone="positive">
-                      {activeStations.length} shared{" "}
-                      {activeStations.length === 1 ? "link" : "links"}
-                    </AdminStatus>
-                  ) : null}
-                  {pending.length > 0 ? (
-                    <AdminStatus tone="attention">
-                      {pending.length} pending {pending.length === 1 ? "invite" : "invites"}
-                    </AdminStatus>
-                  ) : null}
-                  {active.length === 0 && pending.length === 0 ? (
-                    <AdminStatus tone="neutral">no access</AdminStatus>
-                  ) : null}
-                </span>
-                <span className="font-mono text-xs text-foreground sm:w-16 sm:text-right">
-                  {isOpen ? "close ↑" : "manage ↓"}
-                </span>
-              </button>
-
-              {isOpen && (
-                <div className="border-t theme-border bg-[var(--stone-50)] px-3 py-4 dark:bg-white/[0.02]">
-                  <StaffRoleAccess role={role} staff={assignments} onAction={onAction} />
-                  <form
-                    onSubmit={(event) => {
-                      event.preventDefault();
-                      void assignRole(role);
-                    }}
-                    className="mt-5 grid gap-4 border-t theme-border pt-4 sm:grid-cols-2"
-                  >
-                    <p className="font-mono text-xs text-foreground sm:col-span-2">add someone</p>
-                    <label className="font-mono text-xs">
-                      how to add them
-                      <AppSelect
-                        value={delivery}
-                        onValueChange={(value) => setDelivery(value as Delivery)}
-                        options={[
-                          { value: "email", label: "email invite + create account" },
-                          { value: "copy", label: "copy a private invite link" },
-                          { value: "direct", label: "assign an existing account" },
-                          { value: "station", label: "create a shared-device link" },
-                        ]}
-                        variant="field"
-                        ariaLabel="Invitation method"
-                        className="mt-2"
-                      />
-                    </label>
-                    {delivery !== "station" ? (
-                      <div>
-                        <label className="font-mono text-xs">
-                          {delivery === "direct" ? "verified account email" : "recipient email"}
-                          <input
-                            required
-                            type="email"
-                            autoComplete="email"
-                            value={recipientEmail}
-                            onChange={(event) => setRecipientEmail(event.target.value)}
-                            className="mt-2 min-h-11 w-full border theme-border bg-transparent px-3"
-                          />
-                        </label>
-                        <EmailAddressNotice
-                          email={recipientEmail}
-                          onAcceptSuggestion={setRecipientEmail}
-                        />
-                        <p className="mt-2 font-mono text-micro leading-relaxed theme-muted">
-                          {delivery === "email"
-                            ? "We send a one-use link. It verifies this email, creates their account if needed, signs them in and activates the role."
-                            : delivery === "copy"
-                              ? "The link works once and is reserved for this email. Send it privately."
-                              : "Access is added immediately. This email must already belong to a verified account."}
-                        </p>
-                      </div>
-                    ) : (
-                      <p className="font-mono text-xs leading-relaxed theme-muted">
-                        No email is needed. This reusable link can be opened by multiple helpers, so
-                        use it only on supervised shared devices. You can disable it from this role.
-                      </p>
-                    )}
-                    <label className="font-mono text-xs">
-                      audit reason
-                      <input
-                        required
-                        value={inviteReason}
-                        onChange={(event) => setInviteReason(event.target.value)}
-                        className="mt-2 min-h-11 w-full border theme-border bg-transparent px-3"
-                      />
-                    </label>
-                    <button className="min-h-11 border border-foreground px-4 font-mono text-xs sm:col-span-2 sm:w-fit">
-                      {delivery === "direct"
-                        ? "assign account"
-                        : delivery === "station"
-                          ? "create shared-device link"
-                          : delivery === "copy"
-                            ? "create private invite link"
-                            : "send account invitation"}
-                    </button>
-                  </form>
-                  <form
-                    onSubmit={(event) => {
-                      event.preventDefault();
-                      void retireRole(role);
-                    }}
-                    className="mt-5 grid gap-3 border-t theme-border pt-4 sm:grid-cols-[minmax(0,1fr)_auto]"
-                  >
-                    <label className="font-mono text-xs">
-                      retirement reason
-                      <input
-                        required
-                        value={retireReason}
-                        onChange={(event) => setRetireReason(event.target.value)}
-                        placeholder="superseded after final crew setup"
-                        className="mt-2 min-h-11 w-full border theme-border bg-transparent px-3"
-                      />
-                    </label>
-                    <button className="mh-action mh-action--danger self-end">retire role</button>
-                    <p className="font-mono text-micro leading-relaxed theme-muted sm:col-span-2">
-                      Retiring preserves the audit history while revoking every remaining person,
-                      invite and shared-device link attached to this role.
-                    </p>
-                  </form>
-                </div>
-              )}
-            </article>
-          );
-        })}
-      </div>
-
       {archivedRoles.length > 0 ? (
-        <Disclosure className="mt-4 border-b theme-border pb-4">
+        <Disclosure className="border-t theme-border">
           <DisclosureSummary className="flex min-h-11 cursor-pointer items-center font-mono text-xs theme-muted">
             archived roles ({archivedRoles.length})
           </DisclosureSummary>
-          <ul className="mt-2 divide-y theme-border border-y theme-border">
+          <ul className="mt-2 divide-y theme-divide border-y theme-border">
             {archivedRoles.map((role) => (
               <li key={role.id} className="flex min-h-11 items-center justify-between gap-4 py-2">
                 <span className="font-serif text-base">{role.label}</span>
@@ -579,6 +542,120 @@ export function EventStaffAccessPanel({
           )}
         </div>
       )}
+      {dialog}
     </section>
+  );
+}
+
+const HELPER_JOBS: ReadonlyArray<{ preset: Preset; label: string; detail: string }> = [
+  {
+    preset: "door-manager",
+    label: "run the door",
+    detail: "scans, and adds people who are not on the list",
+  },
+  { preset: "event-manager", label: "help run it all", detail: "the door, teams and photos" },
+];
+
+/** Email, what they do, send. It uses the matching role if there is one, and makes it if not. */
+function QuickHelperInvite({
+  roles,
+  onAction,
+}: {
+  roles: readonly AdminStaffRole[];
+  onAction: StaffAccessAction;
+}) {
+  const [email, setEmail] = useState("");
+  const [preset, setPreset] = useState<Preset>("door-manager");
+  const [sending, setSending] = useState(false);
+  const [sentTo, setSentTo] = useState("");
+  const job = HELPER_JOBS.find((entry) => entry.preset === preset) ?? HELPER_JOBS[0]!;
+
+  async function send() {
+    const recipientEmail = email.trim();
+    const wanted = presetState(job.preset);
+    const existing = roles.find(
+      (role) =>
+        role.rolePreset === job.preset &&
+        !stringIds(role.scope.checkpointIds).length &&
+        Date.parse(role.expiresAt) > Date.now() &&
+        OPERATIONAL_PERMISSIONS.every(
+          (permission) => (role.permissions[permission] === true) === wanted[permission],
+        ),
+    );
+    setSending(true);
+    setSentTo("");
+    try {
+      const created = existing
+        ? undefined
+        : await onAction({
+            action: "create-staff-role",
+            label: job.label,
+            preset: job.preset,
+            reason: "From the door page",
+            overrides: wanted,
+            scope: { checkpointIds: [] },
+          });
+      const roleId = existing?.id ?? (created?.role as { id?: string } | undefined)?.id;
+      if (!roleId) return;
+      const invited = await onAction({
+        action: "assign-staff-role",
+        roleId,
+        delivery: "email",
+        recipientEmail,
+        reason: "From the door page",
+      });
+      if (!invited) return;
+      setSentTo(recipientEmail);
+      setEmail("");
+    } finally {
+      setSending(false);
+    }
+  }
+
+  return (
+    <div className="mt-3 max-w-xl">
+      <fieldset>
+        <legend className="sr-only">What they will do</legend>
+        <div className="flex flex-wrap gap-2">
+          {HELPER_JOBS.map((entry) => (
+            <label
+              key={entry.preset}
+              className={`flex min-h-11 cursor-pointer items-center rounded border px-3 font-mono text-xs hover:opacity-70 has-focus-visible:ring-2 has-focus-visible:ring-[var(--prose-hashtag)] ${
+                entry.preset === job.preset
+                  ? "border-foreground bg-foreground text-background"
+                  : "theme-border"
+              }`}
+            >
+              <input
+                type="radio"
+                name="helper-job"
+                checked={entry.preset === job.preset}
+                onChange={() => setPreset(entry.preset)}
+                className="sr-only"
+              />
+              {entry.label}
+            </label>
+          ))}
+        </div>
+        <p className="mt-2 font-mono text-micro theme-muted">{job.detail}</p>
+      </fieldset>
+      <AddRow
+        type="email"
+        label="Helper's email"
+        placeholder="their email"
+        value={email}
+        onChange={setEmail}
+        onAdd={() => void send()}
+        busy={sending}
+        button={sending ? "sending…" : "send invite"}
+        className="mt-3"
+      />
+      <EmailAddressNotice email={email} onAcceptSuggestion={setEmail} />
+      {sentTo ? (
+        <p role="status" className="mt-2 font-mono text-xs">
+          <AdminStatus tone="positive">Invite sent to {sentTo}. It works once.</AdminStatus>
+        </p>
+      ) : null}
+    </div>
   );
 }

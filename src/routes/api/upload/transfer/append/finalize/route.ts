@@ -1,12 +1,10 @@
 import { createFileRoute } from "@tanstack/react-router";
 import { appendFinalize } from "@/features/transfers/append.server";
+import { getTransfer, validateDeleteToken } from "@/features/transfers/store.server";
 import {
-  getTransfer,
-  MAX_TRANSFER_FILE_BYTES,
-  MAX_TRANSFER_TOTAL_BYTES,
-  validateDeleteToken,
-} from "@/features/transfers/store.server";
-import { requireTransferUploadAccess } from "@/features/transfers/upload-access.server";
+  requireTransferUploadAccess,
+  transferUploadLimits,
+} from "@/features/transfers/upload-access.server";
 import type { TransferUploadFileInput } from "@/features/transfers/upload-types";
 
 export const maxDuration = 300;
@@ -29,7 +27,7 @@ async function handlePOST(request: Request) {
   ]);
   if (auth.error && !ownerAccess) return auth.error;
   const isAdmin = auth.access?.isAdmin === true;
-  const transfer = auth.access?.ownerPersonId ? await getTransfer(transferId) : null;
+  const transfer = isAdmin ? null : await getTransfer(transferId);
   const accountOwner = Boolean(
     auth.access?.ownerPersonId && transfer?.ownerPersonId === auth.access.ownerPersonId,
   );
@@ -41,9 +39,7 @@ async function handlePOST(request: Request) {
     request,
     transferId,
     body.files,
-    isAdmin
-      ? {}
-      : { maxFileBytes: MAX_TRANSFER_FILE_BYTES, maxTotalBytes: MAX_TRANSFER_TOTAL_BYTES },
+    isAdmin ? {} : await transferUploadLimits(transfer?.ownerPersonId),
   );
 }
 

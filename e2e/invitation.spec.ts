@@ -401,7 +401,7 @@ test("a code signs somebody in on its last character, and a passkey replaces it 
   await page.getByText("I already have a code").click();
   await page.getByLabel("Code from the email").pressSequentially("abcd2345");
   await expect(page.getByRole("heading", { name: "Skip the code next time?" })).toBeVisible();
-  await page.getByRole("button", { name: /^Set up this/ }).click();
+  await page.getByRole("button", { name: /^Set up a passkey/ }).click();
   await expect(page.getByRole("heading", { name: "I've got you down, Ife." })).toBeVisible({
     timeout: 15_000,
   });

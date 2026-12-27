@@ -92,7 +92,7 @@ export function FooterPartyLinkSettings({
   };
 
   return (
-    <div className="border-y theme-border py-5">
+    <div className="pt-5">
       {settingsQuery.error ? (
         <p role="alert" className="font-mono text-xs">
           {settingsQuery.error.message}
@@ -100,8 +100,7 @@ export function FooterPartyLinkSettings({
       ) : null}
       <p className="font-mono text-micro theme-muted tracking-wide">footer party link</p>
       <p className="mt-1 max-w-xl font-mono text-micro theme-faint">
-        Choose where “the party” in the public footer goes. Automatic mode follows the latest
-        published or sold-out event, then falls back to the existing party page.
+        Automatic goes to the latest event.
       </p>
 
       <div className="mt-4 grid gap-3 sm:grid-cols-[minmax(0,1fr)_auto] sm:items-end">
@@ -160,7 +159,7 @@ export function FooterPartyLinkSettings({
               : "live destination"
             : "loading destination"}
         </AdminStatus>{" "}
-        · currently opens <span className="text-foreground">{effectivePath || "loading…"}</span>
+        , currently opens <span className="text-foreground">{effectivePath || "loading…"}</span>
       </p>
     </div>
   );

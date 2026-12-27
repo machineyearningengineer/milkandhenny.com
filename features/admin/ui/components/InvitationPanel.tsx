@@ -30,7 +30,7 @@ function csvCell(value: string | undefined): string {
   return `"${safe.replaceAll('"', '""')}"`;
 }
 
-function downloadList(groups: GuestGroup[]): void {
+function downloadList(eventSlug: string, groups: GuestGroup[]): void {
   const status = { in: "in", waiting: "waiting", out: "said no", unanswered: "not answered" };
   const rows = [
     ["status", "name", "+1 of", "who they are", "email", "phone", "instagram", "invitation"].concat(
@@ -60,12 +60,12 @@ function downloadList(groups: GuestGroup[]): void {
   const url = URL.createObjectURL(new Blob(["\ufeff", csv], { type: "text/csv" }));
   const link = document.createElement("a");
   link.href = url;
-  link.download = "shiny-shokoto-guests.csv";
+  link.download = `${eventSlug}-guests.csv`;
   link.click();
   setTimeout(() => URL.revokeObjectURL(url), 4_000);
 }
 
-const LIST = "mt-4 divide-y theme-border border-y theme-border";
+const LIST = "mt-4 divide-y theme-divide border-y theme-border";
 const HELP = "mt-2 max-w-xl font-mono text-micro leading-relaxed theme-muted";
 
 /** Who gets in, what the wall says at the party, and whether the invitation is the homepage. */
@@ -203,7 +203,7 @@ export function InvitationPanel({
               `${view.spaces} ${view.spaces === 1 ? "space" : "spaces"} left`,
           ]
             .filter(Boolean)
-            .join(" · ")}
+            .join(", ")}
         </p>
         {view.spaces !== undefined && counts.waiting > view.spaces ? (
           <p className="mt-1 font-mono text-micro text-foreground">
@@ -246,7 +246,7 @@ export function InvitationPanel({
           change={change}
           turnAway={turnAway}
           onRefresh={() => void load()}
-          onDownload={() => downloadList(groups)}
+          onDownload={() => downloadList(eventSlug, groups)}
         />
       </div>
 

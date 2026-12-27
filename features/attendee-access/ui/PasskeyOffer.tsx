@@ -48,8 +48,8 @@ export function PasskeyOffer({
       <h1 className="font-serif text-5xl leading-tight">Skip the code next time?</h1>
       <p className="mt-3 font-serif text-lg leading-relaxed theme-muted">
         {method
-          ? `Get in with ${method}, the way you unlock your phone. It never leaves your phone.`
-          : `Get in the way you unlock ${thing}. No code, no email.`}
+          ? `Get in with ${method}, the way you unlock your phone. That’s your passkey.`
+          : `Get in the way you unlock ${thing}. That’s your passkey.`}
       </p>
       <div className="mt-8 grid grid-cols-[4fr_minmax(4.5rem,1fr)] gap-2">
         <button
@@ -59,7 +59,7 @@ export function PasskeyOffer({
           onClick={() => void add()}
           className="mh-action mh-action--primary disabled:opacity-45"
         >
-          {busy ? "One sec…" : method ? `Set up ${method}` : `Set up ${thing}`}
+          {busy ? "One sec…" : method ? `Set up ${method}` : "Set up a passkey"}
         </button>
         <button
           type="button"

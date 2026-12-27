@@ -80,7 +80,7 @@ export const getUploadAccessFn = createServerFn({ method: "GET" }).handler(async
   );
   const [auth, adminAuth] = await Promise.all([
     authenticateRequest(request, "upload"),
-    authenticateRequest(request, "admin"),
+    authenticateRequest(request, "admin", "manageContent"),
   ]);
   const accountAccess =
     auth.ok || openWindow ? null : await transferUploadAccessForCurrentAccount();

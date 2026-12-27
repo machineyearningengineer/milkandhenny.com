@@ -126,7 +126,6 @@ export function PitchRemindersPanel({
   async function sendSelected() {
     if (selectedCandidates.length === 0) return;
     const confirmed = await confirm({
-      eyebrow: "pitch nudges",
       title: `Send ${TEMPLATE_LABELS[template]} message?`,
       description: `This will queue a ${TEMPLATE_LABELS[template]} message for ${selectedCandidates.length} selected ${selectedCandidates.length === 1 ? "pitch" : "pitches"}.`,
       confirmLabel: "queue messages",
@@ -163,7 +162,7 @@ export function PitchRemindersPanel({
   }
 
   return (
-    <section className="border-y theme-border py-6" aria-labelledby="pitch-reminders-heading">
+    <section aria-labelledby="pitch-reminders-heading">
       {dialog}
       {remindersQuery.error ? (
         <p role="alert" className="font-mono text-xs">
@@ -172,16 +171,9 @@ export function PitchRemindersPanel({
       ) : null}
       <div className="flex flex-wrap items-start justify-between gap-4">
         <div>
-          <p className="font-mono text-micro uppercase tracking-[0.14em] theme-muted">
-            pitch nudges
-          </p>
-          <h3 id="pitch-reminders-heading" className="mt-1 font-serif text-2xl text-foreground">
+          <h3 id="pitch-reminders-heading" className="font-serif text-2xl text-foreground">
             Gentle reminders for unfinished pitches
           </h3>
-          <p className="mt-2 max-w-2xl font-mono text-micro leading-relaxed theme-muted">
-            Automatic messages wait for inactivity, stop after publishing, and group pitches sent to
-            the same person.
-          </p>
         </div>
         <button
           type="button"
@@ -299,12 +291,7 @@ export function PitchRemindersPanel({
       <div className="mt-8 border-t theme-border-faint pt-6">
         <div className="flex flex-wrap items-end justify-between gap-4">
           <div>
-            <p className="font-mono text-micro uppercase tracking-[0.14em] theme-muted">
-              manual wave
-            </p>
-            <p className="mt-1 font-mono text-xs theme-muted">
-              Choose any active unfinished pitches, even if they are not due automatically.
-            </p>
+            <p className="font-mono text-micro theme-muted">manual wave</p>
           </div>
           <div className="flex flex-wrap items-end gap-2">
             <label className="font-mono text-micro theme-muted">
@@ -342,12 +329,12 @@ export function PitchRemindersPanel({
               disabled={busy === "send" || selectedCandidates.length === 0}
               className="min-h-11 bg-foreground px-4 font-mono text-xs text-background hover:opacity-80 disabled:opacity-40"
             >
-              {busy === "send" ? "queueing…" : `send selected · ${selectedCandidates.length}`}
+              {busy === "send" ? "queueing…" : `send selected: ${selectedCandidates.length}`}
             </button>
           </div>
         </div>
 
-        <div className="mt-5 divide-y theme-border border-y">
+        <div className="mt-5 divide-y theme-divide border-y">
           {(snapshot?.candidates ?? []).map((candidate) => (
             <label
               key={candidate.id}
@@ -365,8 +352,8 @@ export function PitchRemindersPanel({
                   {candidate.title}
                 </span>
                 <span className="mt-1 block font-mono text-micro theme-muted">
-                  {candidate.ownerName} · {candidate.ownerEmail} · {candidate.slideCount}{" "}
-                  {candidate.slideCount === 1 ? "slide" : "slides"} · last edited{" "}
+                  {candidate.ownerName}, {candidate.ownerEmail}, {candidate.slideCount}{" "}
+                  {candidate.slideCount === 1 ? "slide" : "slides"}, last edited{" "}
                   {when(candidate.updatedAt)}
                 </span>
               </span>
@@ -394,20 +381,18 @@ export function PitchRemindersPanel({
 
       {snapshot?.recent.length ? (
         <div className="mt-8 border-t theme-border-faint pt-6">
-          <p className="font-mono text-micro uppercase tracking-[0.14em] theme-muted">
-            recent reminder activity
-          </p>
-          <div className="mt-3 divide-y theme-border border-y">
+          <p className="font-mono text-micro theme-muted">recent reminder activity</p>
+          <div className="mt-3 divide-y theme-divide border-y">
             {snapshot.recent.slice(0, 8).map((item) => (
               <div
                 key={item.id}
                 className="flex flex-wrap items-center justify-between gap-2 py-3 font-mono text-micro"
               >
                 <AdminStatus tone={item.action === "failed" ? "danger" : "attention"}>
-                  {item.action} · {item.title} · {item.ownerEmail}
+                  {item.action}, {item.title}, {item.ownerEmail}
                 </AdminStatus>
                 <span className="theme-faint">
-                  {item.template ? TEMPLATE_LABELS[item.template] : ""} · {when(item.createdAt)}
+                  {item.template ? TEMPLATE_LABELS[item.template] : ""}, {when(item.createdAt)}
                 </span>
               </div>
             ))}

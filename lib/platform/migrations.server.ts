@@ -5383,6 +5383,14 @@ const MIGRATIONS: Migration[] = [
       create index invitation_plus_ones_guest_idx on invitation_plus_ones (guest_email);
     `,
   },
+  {
+    id: "0130_account_upload_limit",
+    sql: `
+      -- Null means the site's own limit.
+      alter table account_permission_grants
+        add column max_total_bytes bigint check (max_total_bytes > 0);
+    `,
+  },
 ];
 
 interface PitchDocumentSchemaRow extends QueryResultRow {

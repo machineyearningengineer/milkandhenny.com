@@ -2,12 +2,16 @@ import { Effect } from "effect";
 import { createFileRoute } from "@tanstack/react-router";
 
 import {
+  getAdminWorkspaceAccess,
   requireAdminStepUp,
   requireAuth,
   requireAuthWithPayload,
 } from "@/features/auth/auth.server";
 import { EventOperationsService } from "@/features/event-operations/event-operations-service.server";
-import { readAdminEventOperations } from "@/features/event-operations/admin-event-read.server";
+import {
+  adminTicketsFor,
+  readAdminEventOperations,
+} from "@/features/event-operations/admin-event-read.server";
 import { apiErrorFromRequest } from "@/lib/platform/api-error";
 import { EventsService } from "@/features/events/events-service.server";
 import { runEventsResult as runEventOperationsResult } from "@/features/events/events-runtime.server";
@@ -23,13 +27,19 @@ import { log } from "@/lib/platform/logger.server";
 async function handleGET(request: Request, slug: string) {
   const authErr = await requireAuth(request, "admin");
   if (authErr) return authErr;
+  const access = await getAdminWorkspaceAccess(request);
+  if (!access.ok) return Response.json({ error: "Unauthorized" }, { status: 401 });
 
   try {
     const result = await readAdminEventOperations(slug, request.signal);
 
     if (!result.ok) return Response.json({ error: result.error }, { status: result.status });
     if (!result.value.event) return Response.json({ error: "Event not found" }, { status: 404 });
-    return Response.json(result.value);
+    const { event, tickets } = result.value;
+    return Response.json({
+      event,
+      tickets: tickets && adminTicketsFor(tickets, access.permissions),
+    });
   } catch (error) {
     return apiErrorFromRequest(request, "events.admin.read", "Failed to read event", error);
   }

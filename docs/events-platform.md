@@ -117,6 +117,12 @@ for current verification.
 
 ## Door and event-night verification
 
+Anyone can be put on the door by pointing their phone at the QR on the event's door page. That QR is a
+scanner link: it needs no app or account, works on any number of phones, shows names but never emails
+or payments, stops when the event ends, and can be turned off at once. "Door team" is the shared one;
+adding a name makes another, so one person can be stopped without stopping the rest. People who need
+to do more, or whose actions should carry their own name, are invited by email instead.
+
 The scanner is QR-first with manual search or entry as a recovery path. Offline admission may use a
 signed, privacy-bounded manifest and queue, but the server redemption transaction remains the only
 authoritative way to detect a duplicate across devices.

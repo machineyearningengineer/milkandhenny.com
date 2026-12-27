@@ -1,12 +1,14 @@
 import { Disclosure, DisclosureSummary } from "@/components/Disclosure";
-import { FormEvent, useState } from "react";
+import { useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { adminAlertSettingsQuery } from "@/features/attendee-operations/admin-alerts.queries";
 
 import { AppSelect } from "@/components/AppSelect";
 import { EmailAddressNotice } from "@/components/EmailAddressNotice";
 import { ADMIN_ALERT_CATEGORIES } from "@/features/attendee-operations/alert-categories";
+import { adminEventsQuery } from "@/features/events/events.queries";
 import { useActionDialog } from "@/hooks/useActionDialog";
+import { AddRow } from "./AddRow";
 import {
   AdminStatus,
   adminToneForStatus,
@@ -27,7 +29,6 @@ type Recipient = {
   fallback: boolean;
   status: string;
 };
-const CATEGORIES = ["all", ...ADMIN_ALERT_CATEGORIES.map((category) => category.id)] as const;
 
 function deliveryTone(status: string): AdminStatusTone {
   switch (status.toLowerCase()) {
@@ -59,20 +60,32 @@ export function AlertSettings({
   const alertsQuery = useQuery(adminAlertSettingsQuery);
   const recipients = alertsQuery.data?.recipients ?? [];
   const deliveries = alertsQuery.data?.deliveries ?? [];
+  const events = useQuery(adminEventsQuery).data ?? [];
   const [email, setEmail] = useState("");
   const [categories, setCategories] = useState<string[]>(["all"]);
-  const [eventSlugs, setEventSlugs] = useState("");
+  const [eventSlugs, setEventSlugs] = useState<string[]>([]);
   const [cadence, setCadence] = useState<Recipient["cadence"]>("immediate");
   const [digestHour, setDigestHour] = useState(9);
   const [quietStart, setQuietStart] = useState(22);
   const [quietEnd, setQuietEnd] = useState(7);
   const [criticalOverride, setCriticalOverride] = useState(true);
   const [fallback, setFallback] = useState(false);
-  const [reason, setReason] = useState("");
   const [busy, setBusy] = useState(false);
   const loading = alertsQuery.isPending;
   const loadError = alertsQuery.error?.message ?? null;
-  const { prompt, dialog } = useActionDialog();
+  const { confirm, dialog } = useActionDialog();
+
+  const hour = (value: number) => `${String(value).padStart(2, "0")}:00`;
+  const summary = [
+    categories.includes("all") ? "about everything" : `about ${categories.length} things`,
+    eventSlugs.length
+      ? `for ${eventSlugs.length} ${eventSlugs.length === 1 ? "event" : "events"}`
+      : "",
+    cadence === "immediate" ? "straight away" : `once a day at ${hour(digestHour)}`,
+    `quiet ${hour(quietStart)} to ${hour(quietEnd)}`,
+  ]
+    .filter(Boolean)
+    .join(", ");
 
   function toggleCategory(category: string) {
     setCategories((current) =>
@@ -82,8 +95,7 @@ export function AlertSettings({
     );
   }
 
-  async function save(event: FormEvent) {
-    event.preventDefault();
+  async function save() {
     setBusy(true);
     try {
       const step = await ensureStepUpToken();
@@ -94,23 +106,19 @@ export function AlertSettings({
         body: JSON.stringify({
           email,
           categories,
-          eventSlugs: eventSlugs
-            .split(",")
-            .map((value) => value.trim())
-            .filter(Boolean),
+          eventSlugs,
           cadence,
           digestHour,
           quietHours: { start: quietStart, end: quietEnd },
           criticalOverride,
           fallback,
-          reason,
+          reason: "Changed in settings",
         }),
       });
       const body = (await response.json().catch(() => ({}))) as { error?: string };
       if (!response.ok) throw new Error(body.error ?? "Alert recipient could not be saved");
-      onStatus("Alert recipient saved.");
+      onStatus("Added. They'll get alerts now");
       setEmail("");
-      setReason("");
       await queryClient.invalidateQueries({ queryKey: adminAlertSettingsQuery.queryKey });
     } catch (error) {
       onError(error instanceof Error ? error.message : "Alert recipient could not be saved");
@@ -132,7 +140,7 @@ export function AlertSettings({
         error?: string;
       };
       if (!response.ok) throw new Error(body.error ?? "Test alert could not be sent");
-      onStatus(body.queued ? "Test alert queued." : "Test alert failed; review delivery history.");
+      onStatus(body.queued ? "Test on its way" : "Test alert failed; review delivery history.");
       await queryClient.invalidateQueries({ queryKey: adminAlertSettingsQuery.queryKey });
     } catch (error) {
       onError(error instanceof Error ? error.message : "Test alert could not be sent");
@@ -142,20 +150,13 @@ export function AlertSettings({
   }
 
   async function revoke(recipient: Recipient) {
-    const changeReason = (
-      await prompt({
-        eyebrow: "operational alerts",
-        title: `Remove ${recipient.emailHint}?`,
-        description: "This mailbox will stop receiving its configured alerts and digests.",
-        label: "reason for the audit log",
-        required: true,
-        confirmLabel: "remove recipient",
-        intent: "danger",
-        validate: (value) =>
-          value.trim().length < 3 ? "Enter a reason of at least 3 characters." : null,
-      })
-    )?.trim();
-    if (!changeReason) return;
+    const confirmed = await confirm({
+      title: `Remove ${recipient.emailHint}?`,
+      description: "They stop getting alerts straight away.",
+      confirmLabel: "remove",
+      intent: "danger",
+    });
+    if (!confirmed) return;
     setBusy(true);
     try {
       const step = await ensureStepUpToken();
@@ -163,11 +164,11 @@ export function AlertSettings({
       const response = await authFetch("/api/admin/operations/alerts", {
         method: "DELETE",
         headers: withStepUpHeaders(step.token, { "content-type": "application/json" }),
-        body: JSON.stringify({ id: recipient.id, reason: changeReason }),
+        body: JSON.stringify({ id: recipient.id, reason: "Changed in settings" }),
       });
       const body = (await response.json().catch(() => ({}))) as { error?: string };
       if (!response.ok) throw new Error(body.error ?? "Alert recipient could not be removed");
-      onStatus("Alert recipient removed.");
+      onStatus("Removed");
       await queryClient.invalidateQueries({ queryKey: adminAlertSettingsQuery.queryKey });
     } catch (error) {
       onError(error instanceof Error ? error.message : "Alert recipient could not be removed");
@@ -177,162 +178,118 @@ export function AlertSettings({
   }
 
   return (
-    <section className="border-t theme-border pt-8" aria-labelledby="alert-settings-heading">
-      <p className="font-mono text-micro uppercase tracking-widest theme-muted">notifications</p>
-      <h3 id="alert-settings-heading" className="mt-2 font-serif text-2xl">
-        Alerts and digests
-      </h3>
-      <p className="mt-3 max-w-2xl font-mono text-xs leading-relaxed theme-muted">
-        Recipients must already own the verified mailbox. Alert emails contain minimal detail and
-        link back to the authorised inbox. Times are UTC.
+    <section aria-labelledby="alert-settings-heading">
+      <h2 id="alert-settings-heading" className="sr-only">
+        Alerts
+      </h2>
+      <p className="max-w-xl font-mono text-xs leading-relaxed theme-muted">
+        They need to have signed in once.
       </p>
-      <Disclosure className="mt-4 border-y theme-border py-2">
-        <DisclosureSummary className="min-h-11 cursor-pointer py-3 font-mono text-xs underline">
-          what can trigger an alert?
+      <AddRow
+        type="email"
+        label="Their email"
+        placeholder="their email"
+        value={email}
+        onChange={setEmail}
+        onAdd={() => void save()}
+        busy={busy || categories.length === 0}
+        button="+ add"
+        className="mt-4"
+      />
+      <EmailAddressNotice email={email} onAcceptSuggestion={setEmail} />
+      <Disclosure className="mt-2 max-w-xl font-mono text-xs">
+        <DisclosureSummary className="flex min-h-11 items-center theme-muted">
+          {summary}
         </DisclosureSummary>
-        <dl className="divide-y theme-border">
-          {ADMIN_ALERT_CATEGORIES.map((category) => (
-            <div key={category.id} className="py-3">
-              <dt className="font-mono text-xs">{category.label}</dt>
-              <dd className="mt-1 font-mono text-micro leading-relaxed theme-muted">
-                {category.description}
-              </dd>
-            </div>
-          ))}
-        </dl>
-        <p className="mt-3 font-mono text-micro leading-relaxed theme-muted">
-          The in-admin inbox records every notification. Email alerts are sent only for warning and
-          critical events, using each recipient’s category, event, cadence, and quiet-hour rules.
-        </p>
-      </Disclosure>
-      <form onSubmit={(event) => void save(event)} className="mt-5 grid gap-4 sm:grid-cols-2">
-        <div>
-          <label className="font-mono text-xs">
-            verified email
-            <input
-              type="email"
-              required
-              value={email}
-              onChange={(event) => setEmail(event.target.value)}
-              className="mt-2 min-h-11 w-full border theme-border bg-background px-3"
+        <div className="space-y-6 pb-5">
+          <fieldset>
+            <legend className="font-serif text-xl">What about</legend>
+            <Tick
+              label="everything"
+              checked={categories.includes("all")}
+              onChange={(all) => setCategories(all ? ["all"] : [])}
             />
-          </label>
-          <EmailAddressNotice email={email} onAcceptSuggestion={setEmail} />
+            {categories.includes("all")
+              ? null
+              : ADMIN_ALERT_CATEGORIES.map((category) => (
+                  <Tick
+                    key={category.id}
+                    label={category.label}
+                    note={category.description}
+                    checked={categories.includes(category.id)}
+                    onChange={() => toggleCategory(category.id)}
+                  />
+                ))}
+          </fieldset>
+          {events.length ? (
+            <fieldset>
+              <legend className="font-serif text-xl">Which events</legend>
+              <Tick
+                label="all of them"
+                checked={!eventSlugs.length}
+                onChange={(all) =>
+                  setEventSlugs(all ? [] : events.slice(0, 1).map(({ slug }) => slug))
+                }
+              />
+              {eventSlugs.length
+                ? events.map((event) => (
+                    <Tick
+                      key={event.slug}
+                      label={event.title}
+                      checked={eventSlugs.includes(event.slug)}
+                      onChange={(chosen) =>
+                        setEventSlugs((current) =>
+                          chosen
+                            ? [...current, event.slug]
+                            : current.filter((slug) => slug !== event.slug),
+                        )
+                      }
+                    />
+                  ))
+                : null}
+            </fieldset>
+          ) : null}
+          <fieldset>
+            <legend className="font-serif text-xl">When</legend>
+            <Tick
+              label="straight away"
+              checked={cadence === "immediate"}
+              onChange={(now) => setCadence(now ? "immediate" : "digest")}
+            />
+            {cadence === "digest" ? (
+              <Hour label="one email a day, at" value={digestHour} onChange={setDigestHour} />
+            ) : null}
+            <Hour label="quiet from" value={quietStart} onChange={setQuietStart} />
+            <Hour label="until" value={quietEnd} onChange={setQuietEnd} />
+            <Tick
+              label="still send the serious ones then"
+              checked={criticalOverride}
+              onChange={setCriticalOverride}
+            />
+            <Tick
+              label="send here if nobody else gets it"
+              checked={fallback}
+              onChange={setFallback}
+            />
+            <p className="mt-1 text-micro theme-muted">Times are UTC.</p>
+          </fieldset>
         </div>
-        <label className="font-mono text-xs">
-          event slugs (optional, comma separated)
-          <input
-            value={eventSlugs}
-            onChange={(event) => setEventSlugs(event.target.value)}
-            className="mt-2 min-h-11 w-full border theme-border bg-background px-3"
-          />
-        </label>
-        <fieldset className="sm:col-span-2">
-          <legend className="font-mono text-xs">categories</legend>
-          <div className="mt-2 flex flex-wrap gap-3">
-            {CATEGORIES.map((category) => (
-              <label key={category} className="flex min-h-11 items-center gap-2 font-mono text-xs">
-                <input
-                  type="checkbox"
-                  checked={categories.includes(category)}
-                  onChange={() => toggleCategory(category)}
-                />
-                {category === "all"
-                  ? "all operational alerts"
-                  : (ADMIN_ALERT_CATEGORIES.find((item) => item.id === category)?.label ??
-                    category)}
-              </label>
-            ))}
-          </div>
-        </fieldset>
-        <label className="font-mono text-xs">
-          cadence
-          <AppSelect
-            value={cadence}
-            onValueChange={(value) => setCadence(value as Recipient["cadence"])}
-            options={[
-              { value: "immediate", label: "immediate" },
-              { value: "digest", label: "daily digest" },
-            ]}
-            variant="field"
-            ariaLabel="Cadence"
-            className="mt-2"
-          />
-        </label>
-        <label className="font-mono text-xs">
-          digest hour
-          <input
-            type="number"
-            min={0}
-            max={23}
-            value={digestHour}
-            disabled={cadence !== "digest"}
-            onChange={(event) => setDigestHour(Number(event.target.value))}
-            className="mt-2 min-h-11 w-full border theme-border bg-background px-3 disabled:opacity-50"
-          />
-        </label>
-        <label className="font-mono text-xs">
-          quiet from
-          <input
-            type="number"
-            min={0}
-            max={23}
-            value={quietStart}
-            onChange={(event) => setQuietStart(Number(event.target.value))}
-            className="mt-2 min-h-11 w-full border theme-border bg-background px-3"
-          />
-        </label>
-        <label className="font-mono text-xs">
-          quiet until
-          <input
-            type="number"
-            min={0}
-            max={23}
-            value={quietEnd}
-            onChange={(event) => setQuietEnd(Number(event.target.value))}
-            className="mt-2 min-h-11 w-full border theme-border bg-background px-3"
-          />
-        </label>
-        <label className="flex min-h-11 items-center gap-2 font-mono text-xs">
-          <input
-            type="checkbox"
-            checked={criticalOverride}
-            onChange={(event) => setCriticalOverride(event.target.checked)}
-          />
-          allow critical alerts during quiet hours
-        </label>
-        <label className="flex min-h-11 items-center gap-2 font-mono text-xs">
-          <input
-            type="checkbox"
-            checked={fallback}
-            onChange={(event) => setFallback(event.target.checked)}
-          />
-          fallback recipient
-        </label>
-        <label className="font-mono text-xs sm:col-span-2">
-          reason
-          <input
-            required
-            value={reason}
-            onChange={(event) => setReason(event.target.value)}
-            className="mt-2 min-h-11 w-full border theme-border bg-background px-3"
-          />
-        </label>
-        <button
-          disabled={busy || categories.length === 0}
-          className="min-h-11 border border-foreground px-4 font-mono text-xs hover:opacity-70 disabled:opacity-50"
-        >
-          save recipient
-        </button>
-      </form>
-      <ul className="mt-6 divide-y border-y theme-border">
+      </Disclosure>
+      <ul className="mt-6 divide-y theme-divide border-y theme-border">
         {recipients.map((recipient) => (
           <li key={recipient.id} className="flex flex-wrap items-center gap-3 py-4">
             <div className="min-w-0 flex-1">
               <p className="font-serif">{recipient.emailHint}</p>
               <div className="mt-1 flex flex-wrap items-center gap-x-2 gap-y-1 font-mono text-micro">
                 <span className="theme-muted">
-                  {recipient.cadence} · {recipient.categories.join(", ")}
+                  {recipient.cadence === "immediate" ? "straight away" : "once a day"},{" "}
+                  {recipient.categories
+                    .map((id) =>
+                      id === "all"
+                        ? "everything"
+                        : (ADMIN_ALERT_CATEGORIES.find((item) => item.id === id)?.label ?? id),
+                    )
+                    .join(", ")}
                 </span>
                 <AdminStatus tone={adminToneForStatus(recipient.status)}>
                   {recipient.status}
@@ -362,7 +319,7 @@ export function AlertSettings({
           </li>
         ))}
         {!loading && !loadError && recipients.length === 0 ? (
-          <li className="py-4 font-mono text-xs theme-muted">No alert recipients configured.</li>
+          <li className="py-4 font-mono text-xs theme-muted">Nobody yet.</li>
         ) : null}
       </ul>
       {loading ? (
@@ -372,7 +329,7 @@ export function AlertSettings({
       ) : null}
       {loadError ? (
         <div className="mt-3 flex flex-wrap items-center justify-between gap-3" role="alert">
-          <p className={`font-mono text-xs ${adminToneTextClass("danger")}`}>error · {loadError}</p>
+          <p className={`font-mono text-xs ${adminToneTextClass("danger")}`}>error: {loadError}</p>
           <button
             type="button"
             onClick={() => void alertsQuery.refetch()}
@@ -382,17 +339,17 @@ export function AlertSettings({
           </button>
         </div>
       ) : null}
-      <Disclosure className="mt-6 border-y theme-border py-4">
-        <DisclosureSummary className="cursor-pointer font-mono text-xs">
-          delivery history and failures
+      <Disclosure className="mt-6">
+        <DisclosureSummary className="flex min-h-11 items-center font-mono text-xs">
+          what was sent
         </DisclosureSummary>
-        <ul className="mt-3 divide-y theme-border">
+        <ul className="mt-3 divide-y theme-divide">
           {deliveries.map((delivery) => (
             <li key={delivery.id} className="py-3 font-mono text-micro">
               <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
                 <AdminStatus tone={deliveryTone(delivery.status)}>{delivery.status}</AdminStatus>
                 <span className="theme-muted">
-                  {delivery.recipientHint} · {delivery.subjectHint}
+                  {delivery.recipientHint}, {delivery.subjectHint}
                 </span>
                 <span
                   className={
@@ -404,7 +361,7 @@ export function AlertSettings({
               </div>
               {delivery.lastError ? (
                 <p className={`mt-1 text-balance ${adminToneTextClass("danger")}`}>
-                  error · {delivery.lastError}
+                  error: {delivery.lastError}
                 </p>
               ) : null}
             </li>
@@ -413,5 +370,57 @@ export function AlertSettings({
       </Disclosure>
       {dialog}
     </section>
+  );
+}
+
+function Tick({
+  label,
+  note,
+  checked,
+  onChange,
+}: {
+  label: string;
+  note?: string;
+  checked: boolean;
+  onChange: (checked: boolean) => void;
+}) {
+  return (
+    <label className="flex min-h-11 cursor-pointer items-center justify-between gap-4 py-1">
+      <span>
+        {label}
+        {note ? <span className="block text-micro theme-muted">{note}</span> : null}
+      </span>
+      <input
+        type="checkbox"
+        className="shrink-0"
+        checked={checked}
+        onChange={(event) => onChange(event.target.checked)}
+      />
+    </label>
+  );
+}
+
+function Hour({
+  label,
+  value,
+  onChange,
+}: {
+  label: string;
+  value: number;
+  onChange: (value: number) => void;
+}) {
+  return (
+    <div className="flex min-h-11 items-center justify-between gap-4">
+      <span>{label}</span>
+      <AppSelect
+        value={value}
+        onValueChange={(next) => onChange(Number(next))}
+        options={Array.from({ length: 24 }, (_, hour) => ({
+          value: hour,
+          label: `${String(hour).padStart(2, "0")}:00`,
+        }))}
+        ariaLabel={label}
+      />
+    </div>
   );
 }
