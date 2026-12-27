@@ -438,8 +438,7 @@ export function TicketPage({
           // An RSVP is for the person Abel said yes to, so there is nothing to pass on.
           <TicketIdentityControls
             ticketId={ticketReference}
-            canManageOrder={canManageOrder}
-            initialIdentity={attendeeIdentity ?? { account: null, personallyClaimed: false }}
+            initialIdentity={attendeeIdentity ?? { account: null, standing: "open" }}
           />
         )}
 

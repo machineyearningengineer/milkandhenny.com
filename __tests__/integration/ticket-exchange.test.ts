@@ -14,7 +14,7 @@ vi.mock("@/lib/platform/stripe.server", () => ({
   refundPayment: stripe.refundPayment,
   retrievePaymentBalance: stripe.retrievePaymentBalance,
   retrieveSession: stripe.retrieveSession,
-  listPaymentRefunds: vi.fn(),
+  listPaymentRefunds: vi.fn().mockResolvedValue([]),
   expireCheckoutSession: vi.fn(),
   isPaymentsConfigured: () => true,
 }));
@@ -398,7 +398,7 @@ describeWithDatabase("ticket exchanges (postgres)", () => {
     expect((await getTicket(ticket.id))?.amountPaidMinor).toBe(500);
   });
 
-  it("keeps a partially completed multi-payment refund blocked for attention", async () => {
+  it("leaves a partially completed multi-payment refund for a person", async () => {
     const [ticket] = await paidOrder();
     stripe.createCheckoutSession.mockResolvedValue({
       id: "cs_exchange_partial_refund_123456",
@@ -462,19 +462,14 @@ describeWithDatabase("ticket exchanges (postgres)", () => {
         [downgrade.value.exchangeId],
       ),
     ).toEqual({
-      status: "refund_pending",
-      error_message: "Part of the refund succeeded, but the remainder needs attention",
+      status: "failed",
+      error_message:
+        "Part of the refund succeeded, but Stripe could not finish it. Message us and we'll complete it.",
     });
     expect((await getTicket(ticket.id))?.ticketTypeId).toBe("vip");
     expect(
       (await getEventTickets(SLUG)).tickets.find((entry) => entry.id === ticket.id)?.activeExchange,
-    ).toEqual(
-      expect.objectContaining({
-        status: "refund_pending",
-        toTicketTypeName: "Early",
-        errorMessage: "Part of the refund succeeded, but the remainder needs attention",
-      }),
-    );
+    ).toBeUndefined();
   });
 
   it("voids an order when one payment refund succeeds before another fails", async () => {

@@ -522,7 +522,8 @@ export function MyAccountPage({
             {next.length > 1 ? <EventList groups={next.slice(1)} /> : null}
             {groups.length === 0 ? (
               <p className="mt-3 font-mono text-xs theme-muted">
-                No tickets yet. When you have one, open its link and save it here.
+                No tickets yet. Ones bought with your email show up here. If a friend bought yours,
+                open its link and press “this is my ticket”.
               </p>
             ) : null}
             <ul className="mt-6 border-t theme-border pt-3">

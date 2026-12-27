@@ -341,6 +341,11 @@ describe("auth security flows", () => {
     await expect(
       permissionFor("/api/admin/events/summer/tickets", "POST", { action: "refund" }),
     ).resolves.toBe("executeRefunds");
+    await expect(
+      permissionFor("/api/admin/events/summer/tickets", "POST", {
+        action: "retry-cancellation-refunds",
+      }),
+    ).resolves.toBe("executeRefunds");
     await expect(permissionFor("/api/admin/unmapped-mutation")).resolves.toBe(
       "manageGlobalSettings",
     );

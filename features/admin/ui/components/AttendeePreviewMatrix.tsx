@@ -3,16 +3,19 @@ import { type FormEvent, useEffect, useMemo, useState } from "react";
 import { AppSelect } from "@/components/AppSelect";
 import { TicketIdentityControlsView } from "@/features/attendee-access/ui/TicketIdentityControls";
 import { AttendeeOperationRow } from "@/features/attendee-access/ui/AccountSections";
-import type { AttendeeTicketOperation } from "@/features/attendee-access/types";
+import type {
+  AttendeeTicketIdentity,
+  AttendeeTicketOperation,
+} from "@/features/attendee-access/types";
 import type { TicketHolderEvent } from "@/features/events/types";
 import { TicketPage } from "@/features/tickets/ui/TicketPage";
 
 const VARIANTS = [
   "single ticket",
   "multi-ticket purchaser",
-  "unassigned group ticket",
+  "bought by a friend",
   "claimed ticket",
-  "already using another ticket",
+  "someone else's ticket",
   "pending incoming transfer",
   "pending outgoing transfer",
   "accepted transfer",
@@ -107,21 +110,13 @@ export function AttendeePreviewMatrix() {
     setOperationStatus(variant === "accepted transfer" ? "accepted" : "pending");
   }, [variant]);
 
-  const identityState = useMemo(() => {
-    if (variant === "claimed ticket") {
-      return { account: { name: "Avery Finch" }, personallyClaimed: true } as const;
-    }
-    if (variant === "already using another ticket") {
-      return {
-        account: { name: "Avery Finch" },
-        personallyClaimed: false,
-        anotherClaimedTicketName: "Morgan Finch",
-      } as const;
-    }
-    if (variant === "unassigned group ticket") {
-      return { account: { name: "Avery Finch" }, personallyClaimed: false } as const;
-    }
-    return { account: null, personallyClaimed: false } as const;
+  const identityState = useMemo((): AttendeeTicketIdentity => {
+    const account = { name: "Avery Finch" };
+    if (variant === "claimed ticket") return { account, standing: "yours" };
+    if (variant === "multi-ticket purchaser") return { account, standing: "bought" };
+    if (variant === "someone else's ticket") return { account, standing: "taken" };
+    if (variant === "bought by a friend") return { account, standing: "open" };
+    return { account: null, standing: "open" };
   }, [variant]);
 
   const move = (offset: number) => {
@@ -132,7 +127,7 @@ export function AttendeePreviewMatrix() {
   function previewSend(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     setMessage(
-      identityState.personallyClaimed
+      identityState.standing === "yours"
         ? "Transfer invitation sent. You keep the ticket until it is accepted."
         : "Assignment invitation sent. You can cancel it from You while it is pending.",
     );
@@ -144,15 +139,13 @@ export function AttendeePreviewMatrix() {
     <TicketIdentityControlsView
       ticketId="01J6PREVIEWTICKET1"
       account={identityState.account}
-      personallyClaimed={identityState.personallyClaimed}
-      anotherClaimedTicketName={identityState.anotherClaimedTicketName}
-      canManageOrder={variant === "multi-ticket purchaser" || variant === "unassigned group ticket"}
+      standing={identityState.standing}
       busy={false}
       message={message}
       inAppBrowser={false}
       recipientEmail={recipientEmail}
       showSend={showSend}
-      onClaim={() => setMessage("This ticket is now saved to You across devices.")}
+      onClaim={() => setMessage("It’s on your account now. The QR code is the same.")}
       onRecipientEmailChange={setRecipientEmail}
       onSend={previewSend}
       onToggleSend={() => setShowSend((current) => !current)}
@@ -270,7 +263,7 @@ export function AttendeePreviewMatrix() {
               }
               orderSize={multiTicket ? 3 : 1}
               orderPosition={1}
-              canManageOrder={multiTicket || variant === "unassigned group ticket"}
+              canManageOrder={multiTicket}
               managerTicketId="01J6PREVIEWTICKET1"
               checkpointNames={["cloakroom", "welcome drink"]}
               album={{
