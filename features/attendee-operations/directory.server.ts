@@ -1,3 +1,4 @@
+import { HOSTS } from "@/features/invitation/plus-one-link.server";
 import { query } from "@/lib/platform/postgres.server";
 import { attendeeSessionSummaries } from "@/features/attendee-access/session.server";
 import { actionEmailHash, maskActionEmail } from "./action-links.server";
@@ -89,9 +90,9 @@ export type PersonDirectoryEntry = {
 };
 
 const TICKET_FACTS = `event.starts_at,coalesce(ticket.amount_paid_minor,0) > 0 as paid,
-       (select host.holder_name
+       (select host.name
           from invitation_plus_ones guest
-          join tickets host on host.id = guest.ticket_id
+          join ${HOSTS} host on host.id = guest.host_id
          where host.event_slug = ticket.event_slug and host.id <> ticket.id
            and guest.guest_email = lower(ticket.email)
          order by guest.created_at limit 1) as brought_by,

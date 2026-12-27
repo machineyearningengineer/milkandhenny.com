@@ -59,12 +59,13 @@ export function ticketStage(ticket: string, name: string, event: EventRecord): s
   );
 }
 
-export function plusOneStage(ticket: string): string {
+/** Somebody still waiting has no ticket, so `id` names their answer instead. */
+export function plusOneStage(ticket: string | null, id: string): string {
   return stage(
     "plus-one",
     "Who's your +1?",
     `<p>They get their own invite, and they RSVP from it.</p>
-    <form data-send="plus-one" data-ticket="${escapeHtml(ticket)}" novalidate>
+    <form data-send="plus-one" ${ticket ? `data-ticket="${escapeHtml(ticket)}"` : `data-id="${escapeHtml(id)}"`} novalidate>
       ${field("Their name", 'name="name" autocomplete="off" maxlength="120" required')}
       ${field("Their email", 'name="email" type="email" inputmode="email" autocomplete="off" autocapitalize="none" spellcheck="false" required')}
       ${field("Who are they to you? (optional)", `name="relation" autocomplete="off" maxlength="${MAX_RELATION}"`)}

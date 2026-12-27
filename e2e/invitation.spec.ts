@@ -172,6 +172,13 @@ test("a guest who has to be let in is told so, with no ticket", async ({ page })
       )
     ).rows[0].signature,
   ).toEqual({ typed: "Tobi B" });
+  // They can bring someone before they've had a yes, even after correcting their email.
+  await page.getByRole("button", { name: "Add a +1" }).click();
+  await page.getByLabel("Their name").fill("Zara Plus");
+  await page.getByLabel("Their email").fill("zara.invitation@example.com");
+  await page.getByRole("button", { name: "SEND THEIRS" }).click();
+  await expect(page.getByText("I've emailed Zara their own invite.")).toBeVisible();
+  await expect(page.getByRole("button", { name: "Add a +1" })).toBeHidden();
   await pool.query("update invitations set approval = false where event_slug = $1", [SLUG]);
 });
 
@@ -239,6 +246,13 @@ test("a returning guest verifies their inbox and edits an existing RSVP", async 
   });
   await expect(page.getByRole("link", { name: "Join the WhatsApp" })).toBeVisible();
   await expect(page.getByRole("link", { name: /Message me/ })).toBeVisible();
+  // They can bring someone before they've had a yes.
+  await page.getByRole("link", { name: /Your \+1: Add them/ }).click();
+  await page.getByLabel("Their name").fill("Remi Plus");
+  await page.getByLabel("Their email").fill("remi.invitation@example.com");
+  await page.getByRole("button", { name: "Send their invite" }).click();
+  await expect(page.getByText("I've emailed Remi their own invite.")).toBeVisible();
+  await expect(page.getByRole("link", { name: /Your \+1: Remi/ })).toBeVisible();
   // Everything opens in place: one way back, the phone's own button included, and nothing is reloaded.
   await page.evaluate(() => (document.body.dataset.same = "page"));
   await page.getByRole("link", { name: "My details" }).click();

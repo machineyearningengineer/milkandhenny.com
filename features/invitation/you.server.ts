@@ -13,6 +13,7 @@ import { LOOKS, SERIF } from "./email-frame.server";
 import { invitationDateLine } from "./email.server";
 import { createReturnToken, idFromReturnToken } from "./fix-token.server";
 import { cookie, DESIGN_COOKIE, fill, html } from "./page.server";
+import { HOSTS } from "./plus-one-link.server";
 import { plusOnesLeft } from "./store.server";
 import { invitationIsOpen, partyStage } from "./takeover.server";
 import {
@@ -134,7 +135,7 @@ type PlusOne = {
   invited?: InvitedPlusOne;
 };
 
-async function plusOnes(ticketId: string): Promise<PlusOne[]> {
+async function plusOnes(hostId: string): Promise<PlusOne[]> {
   const rows = await query<{
     guest_name: string;
     guest_email: string;
@@ -147,9 +148,9 @@ async function plusOnes(ticketId: string): Promise<PlusOne[]> {
                        and t.status = 'valid' and lower(t.email) = p.guest_email) as is_in,
             (select q.status from invitation_requests q
               where q.event_slug = mine.event_slug and q.email = p.guest_email) as status
-       from invitation_plus_ones p join tickets mine on mine.id = p.ticket_id
-      where p.ticket_id = $1 order by p.created_at`,
-    [ticketId],
+       from invitation_plus_ones p join ${HOSTS} mine on mine.id = p.host_id
+      where p.host_id = $1 order by p.created_at`,
+    [hostId],
   );
   return rows.map((row) => ({
     name: firstName(row.guest_name),
@@ -363,23 +364,41 @@ async function page(
   let action = "";
   let lines: string[] = [];
 
+  // Who they're bringing is their business, so it waits for the sign-in.
+  const host = guest.ticket_id ?? guest.id;
+  const bringing = signedIn ? await plusOnes(host) : [];
+  const change = (index: number) => `change-plus-one-${index + 1}`;
+  const plus = bringing.map((one, index) =>
+    line(
+      `Your +1: ${one.name}`,
+      one.invited && stage === "before" ? "Not answered. Change" : one.standing,
+      one.invited && stage === "before" ? `#${change(index)}` : undefined,
+    ),
+  );
+  if (signedIn && stage === "before") {
+    if ((await plusOnesLeft(host)).left > 0) {
+      stages.push(plusOneStage(guest.ticket, guest.id));
+      plus.push(line(plus.length ? "Another +1" : "Your +1", "Add them", "#plus-one"));
+    }
+    bringing.forEach((one, index) => {
+      if (one.invited) stages.push(changePlusOneStage(change(index), guest.id, one.invited));
+    });
+  }
+
   if (!guest.ticket) {
     title = `I've got you down, ${name}.`;
     words = "I'll let you know when I accept your RSVP.";
     if (whatsapp) action = main("Join the WhatsApp", whatsapp);
     const message = guest.instagram ? undefined : messageHostUrl(guest.name);
-    lines = [message ? line("Will I know who you are?", "Message me", message) : "", replay];
+    // Without a sign-in there's nothing else here to send them to it.
+    if (!signedIn && stage === "before" && (await plusOnesLeft(host)).allowed > 0)
+      plus.push(line("Your +1", "Add or change", signIn));
+    lines = [
+      ...plus,
+      message ? line("Will I know who you are?", "Message me", message) : "",
+      replay,
+    ];
   } else {
-    // Who they're bringing is their business, so it waits for the sign-in.
-    const bringing = signedIn && guest.ticket_id ? await plusOnes(guest.ticket_id) : [];
-    const change = (index: number) => `change-plus-one-${index + 1}`;
-    const plus = bringing.map((one, index) =>
-      line(
-        `Your +1: ${one.name}`,
-        one.invited && stage === "before" ? "Not answered. Change" : one.standing,
-        one.invited && stage === "before" ? `#${change(index)}` : undefined,
-      ),
-    );
     const group = whatsapp ? line("WhatsApp", "Join", whatsapp) : "";
     if (stage === "tonight") {
       title = guest.arrived ? `You're here, ${name}.` : `It's tonight, ${name}.`;
@@ -417,15 +436,8 @@ async function page(
       words = date;
       action = main("Show my ticket", signedIn ? "#ticket" : ticket);
       if (signedIn) stages.push(ticketStage(guest.ticket, guest.name, event));
-      const { left } =
-        signedIn && guest.ticket_id ? await plusOnesLeft(guest.ticket_id) : { left: 0 };
-      if (left > 0) stages.push(plusOneStage(guest.ticket));
-      bringing.forEach((one, index) => {
-        if (one.invited) stages.push(changePlusOneStage(change(index), guest.id, one.invited));
-      });
       lines = [
         ...plus,
-        left > 0 ? line(plus.length ? "Another +1" : "Your +1", "Add them", "#plus-one") : "",
         group,
         line("Songs", "Request one", "/songs"),
         isPaymentsConfigured()

@@ -151,7 +151,7 @@ export type PlusOneView = {
   relation?: string;
   createdAt: string;
   inviter: string;
-  /** The guest's reply, while they still hold a ticket. */
+  /** The guest's reply while they hold a ticket, or their request while they don't. */
   inviterId?: string;
 };
 

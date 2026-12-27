@@ -103,10 +103,10 @@
   }
   const send = {
     async "plus-one"(form, given) {
-      const { name } = await post("/api/invitation/plus-one", {
-        ticket: form.dataset.ticket,
-        ...given,
-      });
+      const { ticket, id } = form.dataset;
+      const { name } = ticket
+        ? await post("/api/invitation/plus-one", { ticket, ...given })
+        : await post("/shiny-shokoto", { action: "add-plus-one", id, ...given });
       await refresh(`I've emailed ${name} their own invite.`);
     },
     async "change-plus-one"(form, given) {
