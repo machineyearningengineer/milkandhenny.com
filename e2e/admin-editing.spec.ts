@@ -111,7 +111,7 @@ test("an attendee email must be previewed again after it changes", async ({ page
       .getByRole("button", { name: "messages", exact: true })
       .click();
     const subject = page.getByLabel("subject", { exact: true });
-    const message = page.getByLabel(/^message/);
+    const message = page.getByRole("textbox", { name: /^message/ });
     const preview = page.getByRole("button", { name: "preview", exact: true });
     const send = page.getByRole("button", { name: "send", exact: true });
     const frame = page.getByTitle("Email preview");
@@ -120,7 +120,9 @@ test("an attendee email must be previewed again after it changes", async ({ page
     await expect(send).toBeDisabled();
     await preview.click();
     await expect(send).toBeEnabled();
-    await expect(frame.contentFrame().getByText("Doors open at eight.")).toBeVisible();
+    await expect(
+      frame.contentFrame().getByText("Doors open at eight.").filter({ visible: true }),
+    ).toBeVisible();
 
     await message.fill("Doors open at nine.");
     await expect(send).toBeDisabled();
