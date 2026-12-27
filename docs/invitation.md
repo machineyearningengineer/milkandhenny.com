@@ -208,6 +208,7 @@ Between dances it shows three other things:
 
 - **Words**, one at a time on the beat. Edit them on the invitation tab, one line each.
   A 👍 straight after a 🧍 is turned to point at them.
+  Two words with a slash, like girl/boy, glitch from one to the other.
 - **Notes** from the room, once **open notes** is pressed. That puts a code on the wall which opens
   `/note/<token>`. Notes go straight up. Press X at the wall, or **take down** on the tab.
 - **Films and pictures** dropped on the page. They stay in that browser and are gone on a reload. A

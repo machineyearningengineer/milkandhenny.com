@@ -198,6 +198,11 @@
       }
     }
   }
+  /* girl/boy is one word that can't make its mind up */
+  const either = (w) => {
+    const two = w.match(/^([\p{L}'’]+)\/([\p{L}'’]+)(\P{L}*)$/u);
+    return two ? [two[1] + two[3], two[2] + two[3]] : [w];
+  };
   /* the biggest type that fits: lines are broken wherever that leaves the most room */
   function fit(tx, wide, high, most) {
     const W_ = tx.split(" ");
@@ -209,7 +214,7 @@
       let x = 0,
         ok = true;
       for (const w of W_) {
-        const m = c.measureText(w).width;
+        const m = Math.max(...either(w).map((one) => c.measureText(one).width));
         if (m > wide) ok = false;
         if (x && x + m > wide) {
           rows.push([]);
@@ -297,7 +302,22 @@
           c.translate(W * 0.06 + x + m / 2, top + y * card.z * 1.02 - card.z * 0.35);
           c.scale(k, k);
           if (points) c.rotate(-TAU / 4);
-          c.fillText(w, -m / 2, card.z * 0.35);
+          const [one, other = one] = either(w),
+            turned = at % 2 < 1 ? one : other,
+            tear = !RM && other !== one && at % 1 < 0.22;
+          if (tear) {
+            // caught between the two: strips of each, knocked sideways
+            const tick = Math.floor(now * 22);
+            for (let j = 0; j < 6; j++) {
+              const r = rnd(tick * 7 + j);
+              c.save();
+              c.beginPath();
+              c.rect(-m, card.z * (-0.6 + j * 0.2), m * 2, card.z * 0.2);
+              c.clip();
+              c.fillText(r > 0.5 ? one : other, -m / 2 + (r - 0.5) * card.z * 0.5, card.z * 0.35);
+              c.restore();
+            }
+          } else c.fillText(turned, -m / 2, card.z * 0.35);
           c.restore();
         }),
       );

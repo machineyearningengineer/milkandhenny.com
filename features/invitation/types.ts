@@ -196,6 +196,15 @@ export const WALL_WORDS = [
   "Life is short. Tell your crush how you feel and get rejected early!",
   "If Frank Ocean can make a comeback, so can you!",
   "Hear my man 🧍🏾‍♂️ 👍🏾",
+  "I'd read your favourite book so I could talk to you about it.",
+  "I actually like this girl/boy so much, I wish I never met her/him.",
+  "I don't wanna be single lol, but it's the best thing for me rn.",
+  "Beautiful gowns. She is very smart.",
+  "I think we lost the art of introducing our single friends to one another.",
+  "You are bigger than your faults.",
+  "hbd",
+  "I am not stingy, you are just not my princess.",
+  "Stay a little longer... please.",
 ];
 export const MAX_WALL_WORDS = 40;
 export const MAX_WALL_LINE = 90;
