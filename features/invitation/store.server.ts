@@ -1,5 +1,7 @@
-import { movePlusOneEmail } from "./plus-one-link.server";
+import { HOSTS, movePlusOneEmail } from "./plus-one-link.server";
 import { randomBytes } from "node:crypto";
+
+import type { PoolClient } from "pg";
 
 import { query, queryOne, transaction } from "@/lib/platform/postgres.server";
 import {
@@ -391,56 +393,83 @@ const ALLOWED = `coalesce(
   case when exists (
     select 1
       from invitation_plus_ones named
-      join tickets theirs on theirs.id = named.ticket_id
-     where named.guest_email = lower(mine.email)
+      join ${HOSTS} theirs on theirs.id = named.host_id
+     where named.guest_email = mine.email
        and theirs.id <> mine.id
        and theirs.event_slug = mine.event_slug
-       and named.created_at <= mine.issued_at
+       and named.created_at <= mine.since
   ) then 0 else 1 end
 )`;
-const USED = "(select count(*)::int from invitation_plus_ones u where u.ticket_id = mine.id)";
+const USED = "(select count(*)::int from invitation_plus_ones u where u.host_id = mine.id)";
 
-export async function plusOnesLeft(ticketId: string): Promise<{ allowed: number; left: number }> {
+/** `hostId` is a ticket, or the answer of somebody still waiting. */
+export async function plusOnesLeft(hostId: string): Promise<{ allowed: number; left: number }> {
   const row = await queryOne<{ allowed: number; used: number }>(
-    `select ${ALLOWED} as allowed, ${USED} as used from tickets mine where mine.id = $1`,
-    [ticketId],
+    `select ${ALLOWED} as allowed, ${USED} as used from ${HOSTS} mine where mine.id = $1`,
+    [hostId],
   );
   const allowed = row?.allowed ?? 0;
   return { allowed, left: Math.max(0, allowed - (row?.used ?? 0)) };
 }
 
-/** Holds the guest's ticket while counting, so two at once can't both take the last place. */
+/**
+ * Holds the guest's ticket or answer, so two at once can't both take the last place and a yes can't
+ * land halfway through. False once they've stopped waiting.
+ */
+async function lockHost(client: PoolClient, hostId: string): Promise<boolean> {
+  const { rowCount } = await client.query(
+    UUID.test(hostId)
+      ? "select id from invitation_requests where id = $1 and status = 'waiting' for update"
+      : "select id from tickets where id = $1 for update",
+    [hostId],
+  );
+  return Boolean(rowCount);
+}
+
 export async function savePlusOne(
-  ticketId: string,
+  hostId: string,
   guest: { name: string; email: string; relation?: string },
-): Promise<"saved" | "again" | "full"> {
+): Promise<"saved" | "again" | "full" | "moved"> {
   return transaction(async (client) => {
-    await client.query("select id from tickets where id = $1 for update", [ticketId]);
+    if (!(await lockHost(client, hostId))) return "moved";
     const [row] = (
       await client.query<{ allowed: number; used: number; again: boolean }>(
         `select ${ALLOWED} as allowed, ${USED} as used,
                 exists (select 1 from invitation_plus_ones
-                         where ticket_id = mine.id and guest_email = $2) as again
-           from tickets mine where mine.id = $1`,
-        [ticketId, guest.email],
+                         where host_id = mine.id and guest_email = $2) as again
+           from ${HOSTS} mine where mine.id = $1`,
+        [hostId, guest.email],
       )
     ).rows;
     if (row?.again) return "again";
     if (!row || row.used >= row.allowed) return "full";
     await client.query(
-      `insert into invitation_plus_ones (ticket_id, guest_name, guest_email, relation)
+      `insert into invitation_plus_ones (${UUID.test(hostId) ? "request_id" : "ticket_id"}, guest_name, guest_email, relation)
        values ($1, $2, $3, $4)`,
-      [ticketId, guest.name, guest.email, guest.relation ?? null],
+      [hostId, guest.name, guest.email, guest.relation ?? null],
     );
     return "saved";
   });
 }
 
-export async function removePlusOne(ticketId: string, email: string): Promise<void> {
-  await query("delete from invitation_plus_ones where ticket_id = $1 and guest_email = $2", [
-    ticketId,
+export async function removePlusOne(hostId: string, email: string): Promise<void> {
+  await query("delete from invitation_plus_ones where host_id = $1 and guest_email = $2", [
+    hostId,
     email,
   ]);
+}
+
+/** Somebody who was waiting is in, so whoever they named hangs off their ticket from now on. */
+export async function movePlusOnesToTicket(
+  eventSlug: string,
+  email: string,
+  ticketId: string,
+): Promise<void> {
+  await query(
+    `update invitation_plus_ones set ticket_id = $3, request_id = null
+      where request_id = (select id from invitation_requests where event_slug = $1 and email = $2)`,
+    [eventSlug, email, ticketId],
+  );
 }
 
 /** Named by somebody, and yet to answer. Once they do, they are their own guest. */
@@ -452,47 +481,47 @@ const UNANSWERED = `not exists (select 1 from invitation_requests q
 
 /** Puts a different person in the same place. `previous` comes back so it can be undone. */
 export async function changePlusOne(
-  ticketId: string,
+  hostId: string,
   previous: string,
   guest: { name: string; email: string; relation?: string },
 ): Promise<"answered" | "again" | { name: string; email: string; relation: string | null }> {
   return transaction(async (client) => {
-    await client.query("select id from tickets where id = $1 for update", [ticketId]);
+    await lockHost(client, hostId);
     const [old] = (
       await client.query<{ name: string; email: string; relation: string | null }>(
         `select p.guest_name as name, p.guest_email as email, p.relation
-           from invitation_plus_ones p join tickets mine on mine.id = p.ticket_id
-          where p.ticket_id = $1 and p.guest_email = $2 and ${UNANSWERED}`,
-        [ticketId, previous],
+           from invitation_plus_ones p join ${HOSTS} mine on mine.id = p.host_id
+          where p.host_id = $1 and p.guest_email = $2 and ${UNANSWERED}`,
+        [hostId, previous],
       )
     ).rows;
     if (!old) return "answered";
     const clash = await client.query(
-      "select 1 from invitation_plus_ones where ticket_id = $1 and guest_email = $2 and guest_email <> $3",
-      [ticketId, guest.email, previous],
+      "select 1 from invitation_plus_ones where host_id = $1 and guest_email = $2 and guest_email <> $3",
+      [hostId, guest.email, previous],
     );
     if (clash.rowCount) return "again";
     await client.query(
       `update invitation_plus_ones set guest_name = $3, guest_email = $4, relation = $5
-        where ticket_id = $1 and guest_email = $2`,
-      [ticketId, previous, guest.name, guest.email, guest.relation ?? null],
+        where host_id = $1 and guest_email = $2`,
+      [hostId, previous, guest.name, guest.email, guest.relation ?? null],
     );
     return old;
   });
 }
 
-/** Frees the place of a +1 who hasn't answered, for one guest or, without a ticket, for the host. */
+/** Frees the place of a +1 who hasn't answered, for one guest or, without `hostId`, for the admin. */
 export async function removeUnansweredPlusOne(
   eventSlug: string,
   email: string,
-  ticketId?: string,
+  hostId?: string,
 ): Promise<boolean> {
   const rows = await query(
-    `delete from invitation_plus_ones p using tickets mine
-      where mine.id = p.ticket_id and mine.event_slug = $1 and p.guest_email = $2
-        and ($3::text is null or p.ticket_id = $3) and ${UNANSWERED}
+    `delete from invitation_plus_ones p using ${HOSTS} mine
+      where mine.id = p.host_id and mine.event_slug = $1 and p.guest_email = $2
+        and ($3::text is null or p.host_id = $3) and ${UNANSWERED}
       returning p.guest_email`,
-    [eventSlug, email, ticketId ?? null],
+    [eventSlug, email, hostId ?? null],
   );
   return rows.length > 0;
 }
@@ -511,8 +540,8 @@ export async function setPlusOnes(slug: string, replyId: string, count: number):
 export async function waitingNames(): Promise<string[]> {
   const rows = await query<{ name: string; inviter: string | null }>(
     `select q.name,
-            (select t.holder_name from invitation_plus_ones p join tickets t on t.id = p.ticket_id
-              where p.guest_email = q.email and t.event_slug = q.event_slug
+            (select host.name from invitation_plus_ones p join ${HOSTS} host on host.id = p.host_id
+              where p.guest_email = q.email and host.event_slug = q.event_slug
               order by p.created_at limit 1) as inviter
        from invitation_requests q join events e on e.slug = q.event_slug
       where q.status = 'waiting' and coalesce(e.ends_at, e.starts_at) > now()
@@ -543,9 +572,9 @@ export async function readAdminView(eventSlug: string): Promise<InvitationAdminV
       }
     >(
       `select q.id, q.email, q.name, q.phone, q.instagram, q.design, q.signature, q.status, q.created_at,
-              (select t.holder_name
-                 from invitation_plus_ones p join tickets t on t.id = p.ticket_id
-                where p.guest_email = q.email and t.event_slug = q.event_slug
+              (select host.name
+                 from invitation_plus_ones p join ${HOSTS} host on host.id = p.host_id
+                where p.guest_email = q.email and host.event_slug = q.event_slug
                 order by p.created_at limit 1) as brought_by,
               (select o.status = 'failed'
                  from email_outbox o
@@ -575,11 +604,12 @@ export async function readAdminView(eventSlug: string): Promise<InvitationAdminV
       created_at: Date;
       allowed: number;
     }>(
-      `select r.id, mine.holder_name, mine.email, r.phone, r.instagram, r.design, r.signature, r.hidden_at,
-              mine.redeemed_at, r.created_at, ${ALLOWED} as allowed
+      `select r.id, t.holder_name, t.email, r.phone, r.instagram, r.design, r.signature, r.hidden_at,
+              t.redeemed_at, r.created_at, ${ALLOWED} as allowed
          from invitation_replies r
-         join tickets mine on mine.id = r.ticket_id
-        where r.event_slug = $1 and mine.status = 'valid'
+         join tickets t on t.id = r.ticket_id
+         join ${HOSTS} mine on mine.id = t.id
+        where r.event_slug = $1 and t.status = 'valid'
         order by r.created_at desc, r.id`,
       [eventSlug],
     ),
@@ -591,12 +621,14 @@ export async function readAdminView(eventSlug: string): Promise<InvitationAdminV
       inviter: string;
       inviter_id: string | null;
     }>(
-      `select p.guest_name, p.guest_email, p.relation, p.created_at, t.holder_name as inviter,
-              r.id as inviter_id
+      `select p.guest_name, p.guest_email, p.relation, p.created_at, host.name as inviter,
+              coalesce(r.id, q.id) as inviter_id
          from invitation_plus_ones p
-         join tickets t on t.id = p.ticket_id
-         left join invitation_replies r on r.ticket_id = t.id and t.status = 'valid'
-        where t.event_slug = $1
+         join ${HOSTS} host on host.id = p.host_id
+         left join tickets t on t.id = p.ticket_id and t.status = 'valid'
+         left join invitation_replies r on r.ticket_id = t.id
+         left join invitation_requests q on q.id = p.request_id and q.status <> 'in'
+        where host.event_slug = $1
         order by p.created_at, p.guest_email`,
       [eventSlug],
     ),

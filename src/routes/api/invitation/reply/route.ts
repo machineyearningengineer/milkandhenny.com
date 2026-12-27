@@ -10,6 +10,7 @@ import {
   tooMany,
 } from "@/features/invitation/request.server";
 import { isInvitationDesign, parseInstagram, parseSignature } from "@/features/invitation/types";
+import { plusOnesLeft } from "@/features/invitation/store.server";
 import { rememberPhone } from "@/features/invitation/you.server";
 import { messageHostUrl, whatsappGroupUrl } from "@/features/invitation/whatsapp.server";
 import { apiErrorFromRequest } from "@/lib/platform/api-error";
@@ -63,6 +64,8 @@ async function handlePOST(request: Request) {
           waiting: true,
           emailed: result.emailed,
           check: result.check,
+          plusOnesLeft:
+            result.check && (await plusOnesLeft(requestIdFromFixToken(result.check.fix))).left,
           whatsapp,
           // Their Instagram would have told him who they are.
           message: result.check && !instagram ? messageHostUrl(name) : undefined,
@@ -83,6 +86,7 @@ async function handlePOST(request: Request) {
             already: false,
             emailed: result.emailed,
             ticket: result.ticketId,
+            plusOnesLeft: (await plusOnesLeft(result.ticketId)).left,
             redo: createFixToken({ id: result.ticketId, email: email.normalized }),
             whatsapp,
           },

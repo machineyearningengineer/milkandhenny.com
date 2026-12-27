@@ -26,6 +26,7 @@ async function handlePOST(request: Request) {
     const result = await invitePlusOne(
       {
         ticketId: typeof body?.ticket === "string" ? body.ticket : "",
+        fix: typeof body?.fix === "string" ? body.fix : undefined,
         name,
         email: email.normalized,
         relation: readRelation(body?.relation),

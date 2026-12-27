@@ -58,6 +58,7 @@ import {
   eventForNote,
   eventForWall,
   listWall,
+  plusOnesLeft,
   readAdminView,
   readWallExtras,
   rotateWallToken,
@@ -74,7 +75,7 @@ import {
 import { forgetTakeover } from "@/features/invitation/takeover.server";
 import { INVITATION_EVENT_SLUG as SLUG, WALL_WORDS } from "@/features/invitation/types";
 import { buildTicketQrPayload } from "@/features/tickets/qr.server";
-import { redeemTicket, voidTicket } from "@/features/tickets/tickets.server";
+import { getDoorParties, redeemTicket, voidTicket } from "@/features/tickets/tickets.server";
 import { query } from "@/lib/platform/postgres.server";
 
 const context = { origin: "http://localhost", signal: new AbortController().signal };
@@ -441,6 +442,75 @@ describeWithDatabase("invitation (postgres)", () => {
     expect(await bring(tobi, "ada@example.com")).toMatchObject({ ok: true });
     expect(await guestOf(ada)).toMatchObject({ plusOnesLeft: 0 });
     expect(await guestOf(tobi)).toMatchObject({ plusOnesLeft: 0 });
+  });
+
+  it("lets somebody bring a +1 before they've had a yes, and keeps it once they're in", async () => {
+    await seed("published", 9, { approval: true });
+    const reply = await answer();
+    if (!("waiting" in reply) || !reply.check) throw new Error("Expected a waiting reply");
+    const { fix } = reply.check;
+    const lastEmail = () => sendEmail.mock.calls.at(-1)![0];
+    expect(lastEmail().text).toContain(
+      "Add my +1: http://localhost/shiny-shokoto?manage=1#plus-one",
+    );
+    const bring = (email: string, token = fix) =>
+      invitePlusOne({ fix: token, name: "Kemi Ade", email, relation: "my sister" }, context);
+
+    expect(await bring("kemi@example.com", `${fix}x`)).toMatchObject({ ok: false, status: 404 });
+    expect(await bring("ada@example.com")).toMatchObject({ ok: false, status: 400 });
+    // Two at once can't both take the only place.
+    const both = await Promise.all([bring("kemi@example.com"), bring("tobi@example.com")]);
+    expect(both.filter(({ ok }) => ok)).toHaveLength(1);
+    const [{ guest_email: email }] = await query<{ guest_email: string }>(
+      "select guest_email from invitation_plus_ones",
+    );
+    expect(lastEmail()).toMatchObject({ to: email, subject: "Ada wants you there" });
+
+    // The +1 waits like anyone else, under the person who named them, and can't bring anybody.
+    await answer(email, "Kemi Ade");
+    expect(lastEmail().text).not.toContain("Add my +1");
+    expect(await waitingNames()).toEqual(["Ada Lovelace", "Kemi Ade (Ada Lovelace's +1)"]);
+    let view = await readAdminView(SLUG);
+    const ada = view.requests.find(({ name }) => name === "Ada Lovelace")!;
+    const kemi = view.requests.find(({ name }) => name === "Kemi Ade")!;
+    expect(view.plusOnes).toMatchObject([{ inviter: "Ada Lovelace", inviterId: ada.id }]);
+    expect(kemi.broughtBy).toBe("Ada Lovelace");
+    expect(await plusOnesLeft(kemi.id)).toMatchObject({ allowed: 0 });
+
+    // A yes moves the +1 to the ticket, so there isn't a second one to give away.
+    await approveRequest(ada.id, context);
+    expect(lastEmail().text).not.toContain("Add my +1");
+    view = await readAdminView(SLUG);
+    expect(view.plusOnes).toMatchObject([
+      { inviter: "Ada Lovelace", inviterId: view.replies[0].id, relation: "my sister" },
+    ]);
+    const [{ id: ticketId }] = await query<{ id: string }>("select id from tickets");
+    expect(await plusOnesLeft(ticketId)).toEqual({ allowed: 1, left: 0 });
+    expect(await bring("sam@example.com")).toMatchObject({ ok: false, status: 404 });
+    await approveRequest(kemi.id, context);
+    expect((await getDoorParties(SLUG)).size).toBe(1);
+  });
+
+  it("leaves a +1's own answer standing when whoever named them is turned down", async () => {
+    await seed("published", 9, { approval: true });
+    const reply = await answer();
+    if (!("waiting" in reply) || !reply.check) throw new Error("Expected a waiting reply");
+    const guest = { name: "Kemi Ade", email: "kemi@example.com" };
+    await invitePlusOne({ fix: reply.check.fix, ...guest }, context);
+    const [ada] = (await readAdminView(SLUG)).requests;
+    await declineRequest(ada.id, context);
+    await answer(guest.email, guest.name);
+    const view = await readAdminView(SLUG);
+    expect(view.requests.map(({ name, status }) => `${name} ${status}`)).toEqual([
+      "Ada Lovelace out",
+      "Kemi Ade waiting",
+    ]);
+    expect(
+      await invitePlusOne(
+        { fix: reply.check.fix, name: "Tobi", email: "tobi@example.com" },
+        context,
+      ),
+    ).toMatchObject({ ok: false, status: 404 });
   });
 
   it("gives the +1 back when their email could not be sent", async () => {

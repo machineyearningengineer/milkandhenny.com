@@ -169,6 +169,8 @@ again after a design changes). It shows first, and stays for reduced motion, dat
 - A guest has one +1 unless you give them another number, from 0 to 5, on the invitation tab. Extra places aren't
   mentioned to guests. The +1 gets an email, signs for themselves, and is let in like anyone else. They're matched by
   email, so signing with another address loses the link. A +1 starts with none of their own.
+- They can add their +1 as soon as they've answered, before you've said yes. The +1's invite goes straight away and
+  they wait for a yes like anyone else, so you can let in one without the other.
 - Until their +1 answers, a guest can change who it is or take them off on their own page, and you can
   **take off** on the invitation tab. A new address gets its own invite. Once they answer, they're their own guest.
 - **Add my +1** in the ticket email opens the form straight away (`&bring=1`). "Who are they to you?" is optional and

@@ -241,6 +241,8 @@ export function renderStandingEmail(input: {
   design: InvitationDesign;
   name: string;
   standing: "waiting" | "declined" | "removed";
+  /** They can name a +1 while they wait. */
+  canBring?: boolean;
   origin: string;
 }): { subject: string; text: string; html: string } {
   const design = savedDesign(input.design);
@@ -269,6 +271,7 @@ export function renderStandingEmail(input: {
   }[input.standing];
   const manage = input.standing === "waiting" ? buildAppUrl(input.origin, MANAGE_PATH) : null;
   const whatsapp = input.standing === "waiting" ? whatsappGroupUrl() : null;
+  const bring = manage && input.canBring ? `${manage}#plus-one` : null;
   const html = shell(l, subject, lines[0], [
     input.standing === "waiting" ? picture(input.origin, design) : "",
     row(heading(l, subject), "30px 28px 0"),
@@ -287,6 +290,15 @@ export function renderStandingEmail(input: {
           "14px 28px 0",
         )
       : "",
+    ...(bring
+      ? [
+          row(
+            `<p style="margin:0;font-size:17px;line-height:1.5"><strong>Bringing someone?</strong><br>${PLUS_ONE_LINE}</p>`,
+            "34px 28px 0",
+          ),
+          row(button(l, "Add my +1", bring), "16px 28px 0"),
+        ]
+      : []),
     row(
       `<p style="margin:0;font-size:15px;line-height:1.6;color:${l.quiet}">${escapeHtml(foot)}</p>`,
       "18px 28px 0",
@@ -308,6 +320,7 @@ export function renderStandingEmail(input: {
       "",
       ...lines,
       ...(whatsapp ? ["", `Join the WhatsApp: ${whatsapp}`, WHATSAPP_LINE] : []),
+      ...(bring ? ["", `Bringing someone? ${PLUS_ONE_LINE}`, `Add my +1: ${bring}`] : []),
       "",
       foot,
       ...(manage ? [`Something wrong? Fix it: ${manage}`] : []),

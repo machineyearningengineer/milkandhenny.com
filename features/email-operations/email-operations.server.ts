@@ -1,3 +1,4 @@
+import { HOSTS } from "@/features/invitation/plus-one-link.server";
 import { randomUUID } from "node:crypto";
 
 import { keepEmailDeliveryBlock, resolveEmailDeliveryBlock } from "./delivery-feedback.server";
@@ -437,8 +438,8 @@ export async function revealEmailLedgerRecipient(id: string): Promise<string> {
     const guests = await query<{ email: string }>(
       `select email from invitation_requests where event_slug = $1
        union
-       select p.guest_email from invitation_plus_ones p join tickets t on t.id = p.ticket_id
-        where t.event_slug = $1
+       select p.guest_email from invitation_plus_ones p join ${HOSTS} host on host.id = p.host_id
+        where host.event_slug = $1
        union
        select t.email from invitation_replies r join tickets t on t.id = r.ticket_id
         where r.event_slug = $1 and t.email is not null`,

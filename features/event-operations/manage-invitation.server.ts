@@ -9,7 +9,12 @@ import {
 } from "@/features/tickets/store.server";
 import { invitationIsOpen } from "@/features/invitation/takeover.server";
 import { signedInGuest } from "@/features/invitation/you.server";
-import { changeOwnPlusOne, inviteGuestToNext, removeOwnPlusOne } from "./invitation-reply.server";
+import {
+  changeOwnPlusOne,
+  inviteGuestToNext,
+  invitePlusOne,
+  removeOwnPlusOne,
+} from "./invitation-reply.server";
 import {
   cleanName,
   readPhone,
@@ -187,13 +192,14 @@ export async function redoSignature(body: Record<string, unknown>, { slug }: Rsv
   });
 }
 
-/** Only the signed-in guest who named them, and only until they answer. */
+/** Only the signed-in guest who names them, waiting or in, and only until the +1 answers. */
 async function managePlusOne(request: Request, body: Record<string, unknown>) {
   const you = await signedInGuest(request, typeof body.id === "string" ? body.id : null);
-  if (!you?.ticket || !you.ticket_id) return failed(401, "Sign in again.");
+  if (!you) return failed(401, "Sign in again.");
+  const host = { ...you, id: you.ticket_id ?? you.id };
   const previousEmail = typeof body.previousEmail === "string" ? body.previousEmail : "";
   if (body.action === "remove-plus-one") {
-    const removed = await removeOwnPlusOne(you.ticket_id, previousEmail);
+    const removed = await removeOwnPlusOne(host.id, previousEmail);
     return removed.ok
       ? Response.json({ removed: true }, { headers })
       : failed(removed.status, removed.error);
@@ -202,16 +208,15 @@ async function managePlusOne(request: Request, body: Record<string, unknown>) {
   if (!name) return failed(400, "What's their name?");
   const email = assessEmailAddress(body.email);
   if (!email.valid) return failed(400, "That email doesn't look right.");
-  const result = await changeOwnPlusOne(
-    {
-      ticketId: you.ticket,
-      previousEmail,
-      name,
-      email: email.normalized,
-      relation: readRelation(body.relation),
-    },
-    { origin: getBaseUrlForRequest(request), signal: request.signal },
-  );
+  const guest = { host, name, email: email.normalized, relation: readRelation(body.relation) };
+  const context = { origin: getBaseUrlForRequest(request), signal: request.signal };
+  if (body.action === "add-plus-one") {
+    const added = await invitePlusOne(guest, context);
+    return added.ok
+      ? Response.json({ name: added.name }, { headers })
+      : failed(added.status, added.error);
+  }
+  const result = await changeOwnPlusOne({ ...guest, previousEmail }, context);
   return result.ok
     ? Response.json({ name: result.name, emailed: result.emailed }, { headers })
     : failed(result.status, result.error);
@@ -237,7 +242,7 @@ export async function manageRequest(request: Request, event: RsvpEvent) {
     if (!body || !(await invitationIsOpen(event.slug)))
       return failed(400, "This invitation is closed.");
     if (body.action === "redo") return await redoSignature(body, event);
-    if (body.action === "change-plus-one" || body.action === "remove-plus-one")
+    if (["add-plus-one", "change-plus-one", "remove-plus-one"].includes(String(body.action)))
       return await managePlusOne(request, body);
     const session = await getAttendeeSessionForRequest(request);
     if (!session?.personId || session.pendingMfa) return failed(401, "Verify your email again.");

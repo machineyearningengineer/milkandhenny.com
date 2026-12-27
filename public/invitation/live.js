@@ -381,7 +381,7 @@ const live = (() => {
           JSON.stringify({ ...known, name, email }),
         );
       } catch {}
-      this.guest = { ticket: answer.ticket, plusOnesLeft: 1 };
+      this.guest = { ticket: answer.ticket, plusOnesLeft: answer.plusOnesLeft };
       document.documentElement.classList.add("on-hold");
       return answer;
     },
@@ -498,16 +498,23 @@ const live = (() => {
       return group;
     },
 
-    /* Only somebody holding their own ticket can bring someone, and only as many as they've been given. */
+    /* Anybody who has just answered or holds their own ticket can bring someone, waiting or in,
+       and only as many as they've been given. */
     canBring() {
       const { ticket, plusOnesLeft } = this.guest || {};
-      return Boolean(ticket && plusOnesLeft > 0);
+      return Boolean((ticket || answer?.check?.fix) && plusOnesLeft > 0);
     },
     /* Said once their +1's email has gone. True whether or not Abel says who gets in. */
     brought: (name) =>
       `I've emailed ${name} their own invite. They're not on the list until they RSVP from it.`,
     async bring(name, email, relation) {
-      const sent = await post("plus-one", { ticket: this.guest.ticket, name, email, relation });
+      const sent = await post("plus-one", {
+        ticket: this.guest.ticket,
+        fix: this.guest.ticket ? undefined : answer.check.fix,
+        name,
+        email,
+        relation,
+      });
       this.guest.plusOnesLeft = sent.left;
       return sent;
     },

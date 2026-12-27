@@ -5391,6 +5391,21 @@ const MIGRATIONS: Migration[] = [
         add column max_total_bytes bigint check (max_total_bytes > 0);
     `,
   },
+  {
+    id: "0131_invitation_waiting_plus_ones",
+    sql: `
+      -- Somebody still waiting for a yes can name their +1. It moves to their ticket once they're in.
+      alter table invitation_plus_ones drop constraint invitation_plus_ones_pkey;
+      alter table invitation_plus_ones
+        alter column ticket_id drop not null,
+        add column request_id uuid references invitation_requests (id) on delete cascade,
+        add column host_id text generated always as (coalesce(ticket_id, request_id::text)) stored,
+        add constraint invitation_plus_ones_one_host check (num_nonnulls(ticket_id, request_id) = 1),
+        add primary key (host_id, guest_email);
+      create index invitation_plus_ones_ticket_idx on invitation_plus_ones (ticket_id);
+      create index invitation_plus_ones_request_idx on invitation_plus_ones (request_id);
+    `,
+  },
 ];
 
 interface PitchDocumentSchemaRow extends QueryResultRow {

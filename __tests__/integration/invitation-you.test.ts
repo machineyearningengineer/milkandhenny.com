@@ -301,6 +301,43 @@ describeWithDatabase("a guest's own page (postgres)", () => {
     expect(await named()).toHaveLength(1);
   });
 
+  it("lets a guest who's still waiting add, change and take back a +1", async () => {
+    await seed({ approval: true });
+    const reply = await answer();
+    if (!("waiting" in reply) || !reply.check) throw new Error("Expected a waiting reply");
+    const id = reply.check.fix.split(".")[0]!;
+    const ask = async (body: Record<string, unknown>) =>
+      (
+        await manageRequest(
+          new Request("http://localhost/shiny-shokoto", {
+            method: "POST",
+            headers: { origin: "http://localhost", "content-type": "application/json" },
+            body: JSON.stringify({ id, name: "Kemi Ade", ...body }),
+          }),
+          shinyInvitation,
+        )
+      ).status;
+    const add = { action: "add-plus-one", email: "kemmi@example.com" };
+    expect(await ask(add)).toBe(401);
+    // The phone alone says there's a +1 to add, and nothing about who it is.
+    expect(await (await visit("/shiny-shokoto", phone(id))).text()).toContain("Add or change");
+
+    await signInAs("ada@example.com");
+    let html = await (await visit()).text();
+    expect(html).toContain('href="#plus-one"');
+    expect(html).toContain(`data-send="plus-one" data-id="${id}"`);
+    expect(await ask(add)).toBe(200);
+    html = await (await visit()).text();
+    expect(html).toContain("Your +1: Kemi");
+    expect(html).not.toContain('"#plus-one"');
+    const previousEmail = "kemmi@example.com";
+    expect(await ask({ action: "change-plus-one", previousEmail, email: "kemi@example.com" })).toBe(
+      200,
+    );
+    expect(await ask({ action: "remove-plus-one", previousEmail: "kemi@example.com" })).toBe(200);
+    expect(await (await visit()).text()).toContain('href="#plus-one"');
+  });
+
   it("keeps a ticket with the person who RSVP'd", async () => {
     await seed();
     const ticketId = await ticketFor();

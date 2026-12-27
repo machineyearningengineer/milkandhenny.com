@@ -26,6 +26,7 @@ import {
   approveLocked,
   changePlusOne,
   markRemoved,
+  movePlusOnesToTicket,
   readApproval,
   plusOnesLeft,
   removePlusOne,
@@ -210,6 +211,12 @@ async function letIn(
     // The ticket exists, so they are coming. Losing a signature must not say otherwise.
     log.error("invitation.reply", "Signature could not be saved", { slug: event.slug }, error);
   }
+  try {
+    // Before the email, which offers a +1 only to somebody who hasn't named one.
+    await movePlusOnesToTicket(event.slug, normaliseEmail(guest.email), ticket.id);
+  } catch (error) {
+    log.error("invitation.reply", "Their +1 stayed with their request", {}, error);
+  }
   const sent = await sendTicketEmail({
     event,
     tickets: [ticket],
@@ -265,13 +272,20 @@ async function askFirst(
 
 async function sendStanding(
   event: EventRecord,
-  guest: Pick<InvitationRequest, "design" | "name" | "email">,
+  guest: Pick<InvitationRequest, "design" | "name" | "email"> & { id?: string },
   standing: "waiting" | "declined" | "removed",
   context: SendContext,
   reference: string,
   replacesRecipient?: string,
 ): Promise<boolean> {
-  const message = renderStandingEmail({ event, ...guest, standing, origin: context.origin });
+  const canBring = standing === "waiting" && !!guest.id && (await plusOnesLeft(guest.id)).left > 0;
+  const message = renderStandingEmail({
+    event,
+    ...guest,
+    standing,
+    canBring,
+    origin: context.origin,
+  });
   const sent = await sendEmail(
     { channel: "tickets", to: guest.email, ...message },
     {
@@ -461,19 +475,46 @@ export async function removeGuest(replyId: string, context: SendContext): Promis
 
 const publicId = (ticket: TicketRecord) => ticket.accessReference ?? ticket.id;
 
+/** Whoever is bringing someone: a guest with a ticket, or one still waiting for a yes. */
+export type PlusOneHost = {
+  /** The ticket, or the request while they wait. */
+  id: string;
+  name: string;
+  email: string | null;
+  design: InvitationDesign;
+};
+
+async function ticketHost(reference: string): Promise<PlusOneHost | null> {
+  const ticket = await getTicketByCurrentReference(reference);
+  if (!ticket || ticket.eventSlug !== INVITATION_EVENT_SLUG || ticket.status !== "valid")
+    return null;
+  const reply = await replyForTicket(ticket.id);
+  return {
+    id: ticket.id,
+    name: ticket.holderName,
+    email: ticket.email ?? null,
+    design: reply?.design ?? "letter",
+  };
+}
+
+/** The browser that has just answered, proved by the same token that corrects its email. */
+async function waitingHost(fix: string): Promise<PlusOneHost | null> {
+  const request = await requestById(INVITATION_EVENT_SLUG, requestIdFromFixToken(fix));
+  return request?.status === "waiting" && isFixTokenFor(fix, request) ? request : null;
+}
+
 /** The window lets somebody taken off be asked again, and still stops repeated taps. */
 async function sendPlusOne(
   event: EventRecord,
-  ticket: Pick<TicketRecord, "id" | "holderName">,
-  design: InvitationDesign | undefined,
+  host: PlusOneHost,
   guest: { name: string; email: string },
   context: SendContext,
 ): Promise<boolean> {
   const message = renderPlusOneEmail({
     event,
     approval: await readApproval(event.slug),
-    design: design ?? "letter",
-    inviterName: ticket.holderName,
+    design: host.design,
+    inviterName: host.name,
     guestName: guest.name,
     origin: context.origin,
   });
@@ -481,7 +522,7 @@ async function sendPlusOne(
   const sent = await sendEmail(
     { channel: "tickets", to: guest.email, ...message },
     {
-      idempotencyKey: `invitation:plus-one:${ticket.id}:${hashEmail(guest.email)}:${window}`,
+      idempotencyKey: `invitation:plus-one:${host.id}:${hashEmail(guest.email)}:${window}`,
       kind: "invitation",
       source: "self-service",
       context: { eventSlug: event.slug },
@@ -499,7 +540,7 @@ const ANSWERED: Failure = {
 /** A guest puts their own +1 right. Only a new address is sent an invite. */
 export async function changeOwnPlusOne(
   input: {
-    ticketId: string;
+    host: PlusOneHost;
     previousEmail: string;
     name: string;
     email: string;
@@ -507,62 +548,69 @@ export async function changeOwnPlusOne(
   },
   context: SendContext,
 ): Promise<{ ok: true; name: string; emailed: boolean } | Failure> {
-  const [event, ticket] = await Promise.all([
-    openEvent(context.signal),
-    getTicketByCurrentReference(input.ticketId),
-  ]);
+  const { host } = input;
+  const event = await openEvent(context.signal);
   if (!event) return CLOSED;
-  if (!ticket || ticket.eventSlug !== event.slug || ticket.status !== "valid") return CLOSED;
   const email = normaliseEmail(input.email);
-  if (ticket.email && normaliseEmail(ticket.email) === email)
+  if (host.email && normaliseEmail(host.email) === email)
     return { ok: false, status: 400, error: "That's you. Who's coming with you?" };
   const guest = { name: input.name, email, relation: input.relation };
-  const old = await changePlusOne(ticket.id, input.previousEmail, guest);
+  const old = await changePlusOne(host.id, input.previousEmail, guest);
   if (old === "answered") return ANSWERED;
   if (old === "again") return { ok: false, status: 409, error: "You've already added them." };
   const name = firstName(input.name);
   if (old.email === email) return { ok: true, name, emailed: false };
-  const reply = await replyForTicket(ticket.id);
-  if (!(await sendPlusOne(event, ticket, reply?.design, guest, context))) {
-    await changePlusOne(ticket.id, email, { ...old, relation: old.relation ?? undefined });
+  if (!(await sendPlusOne(event, host, guest, context))) {
+    await changePlusOne(host.id, email, { ...old, relation: old.relation ?? undefined });
     return { ok: false, status: 502, error: "That didn't send. Try again in a minute." };
   }
   return { ok: true, name, emailed: true };
 }
 
 /** A guest takes back an invite nobody has answered, and has their +1 again. */
-export async function removeOwnPlusOne(ticketId: string, email: string) {
-  return (await removeUnansweredPlusOne(INVITATION_EVENT_SLUG, email, ticketId))
+export async function removeOwnPlusOne(hostId: string, email: string) {
+  return (await removeUnansweredPlusOne(INVITATION_EVENT_SLUG, email, hostId))
     ? ({ ok: true } as const)
     : ANSWERED;
 }
 
 /** Sends one invitation on a guest's behalf. The +1 still answers for themselves. */
 export async function invitePlusOne(
-  input: { ticketId: string; name: string; email: string; relation?: string },
+  input: {
+    /** One of these says who's asking. */
+    ticketId?: string;
+    fix?: string;
+    host?: PlusOneHost;
+    name: string;
+    email: string;
+    relation?: string;
+  },
   context: SendContext,
 ): Promise<{ ok: true; name: string; left: number } | Failure> {
-  const [event, ticket] = await Promise.all([
-    openEvent(context.signal),
-    getTicketByCurrentReference(input.ticketId),
-  ]);
+  const event = await openEvent(context.signal);
   if (!event) return CLOSED;
-  if (!ticket || ticket.eventSlug !== event.slug || ticket.status !== "valid") {
-    return { ok: false, status: 404, error: "I can't find your ticket. Open it from your email." };
+  const host =
+    input.host ??
+    (input.fix ? await waitingHost(input.fix) : await ticketHost(input.ticketId ?? ""));
+  if (!host) {
+    const what = input.fix ? "RSVP" : "ticket";
+    return { ok: false, status: 404, error: `I can't find your ${what}. Open it from your email.` };
   }
   const email = normaliseEmail(input.email);
-  if (ticket.email && normaliseEmail(ticket.email) === email) {
+  if (host.email && normaliseEmail(host.email) === email) {
     return { ok: false, status: 400, error: "That's you. Who's coming with you?" };
   }
-  if ((await plusOnesLeft(ticket.id)).allowed === 0) {
+  if ((await plusOnesLeft(host.id)).allowed === 0) {
     return { ok: false, status: 403, error: "You can't bring anyone this time." };
   }
-  const reply = await replyForTicket(ticket.id);
-  const saved = await savePlusOne(ticket.id, {
+  const saved = await savePlusOne(host.id, {
     name: input.name,
     email,
     relation: input.relation,
   });
+  if (saved === "moved") {
+    return { ok: false, status: 409, error: "Your RSVP has changed. Open it from your email." };
+  }
   if (saved !== "saved") {
     return {
       ok: false,
@@ -571,9 +619,9 @@ export async function invitePlusOne(
     };
   }
 
-  if (!(await sendPlusOne(event, ticket, reply?.design, { name: input.name, email }, context))) {
-    await removePlusOne(ticket.id, email);
+  if (!(await sendPlusOne(event, host, { name: input.name, email }, context))) {
+    await removePlusOne(host.id, email);
     return { ok: false, status: 502, error: "That didn't send. Try again in a minute." };
   }
-  return { ok: true, name: firstName(input.name), left: (await plusOnesLeft(ticket.id)).left };
+  return { ok: true, name: firstName(input.name), left: (await plusOnesLeft(host.id)).left };
 }
