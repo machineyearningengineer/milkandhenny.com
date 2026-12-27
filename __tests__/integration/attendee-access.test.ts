@@ -366,6 +366,42 @@ describeWithDatabase("attendee person access", () => {
     });
   });
 
+  it("counts a night for the buyer once they are in, when it is clear which ticket was theirs", async () => {
+    const buyer = await createVerifiedPerson("person_attended", BUYER_EMAIL);
+    const attend = (id: string) =>
+      query(
+        `with scanned as (update tickets set redeemed_at = now() where id = $1)
+         update event_participants set checked_in_at = now() where ticket_id = $1`,
+        [id],
+      );
+    const present = async () =>
+      (await attendeeAccount(buyer.personId))?.achievements.find(({ key }) => key === "present")
+        ?.unlockedAt;
+
+    await attend(PRIMARY);
+    // Either ticket could still be theirs.
+    expect(await present()).toBeUndefined();
+    expect((await participantForTicket(PRIMARY))?.personId).toBeUndefined();
+
+    const guest = await createVerifiedPerson("person_attended_guest", GUEST_EMAIL);
+    await claimTicketForPerson({
+      personId: guest.personId,
+      verifiedEmailHash: guest.emailHash,
+      ticketId: CHILD,
+      permittedParticipantId: (await participantForTicket(CHILD))!.id,
+    });
+    expect(await present()).toBeDefined();
+    expect((await participantForTicket(PRIMARY))?.personId).toBe(buyer.personId);
+    expect((await participantForTicket(CHILD))?.personId).toBe(guest.personId);
+  });
+
+  it("leaves a bought ticket unclaimed until it is used, so it can still be sent on", async () => {
+    const buyer = await createVerifiedPerson("person_not_yet", BUYER_EMAIL);
+    await query(`update tickets set status = 'void' where id = $1`, [CHILD]);
+    await attendeeAccount(buyer.personId);
+    expect((await participantForTicket(PRIMARY))?.personId).toBeUndefined();
+  });
+
   it("opens a ticket only from its current link", async () => {
     expect(await ticketAccessForReference(SPARE)).toMatchObject({ ticketId: SPARE });
     await query(`update tickets set access_reference = $2 where id = $1`, [

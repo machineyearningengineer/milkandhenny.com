@@ -752,6 +752,38 @@ async function connectPurchases(personId: string): Promise<void> {
   );
 }
 
+/**
+ * Once they are through the door, the one ticket they bought for an event and nobody else took is theirs, so the
+ * night counts towards their achievements. Before that it stays unclaimed, because they may still send it on.
+ */
+async function claimAttendedPurchases(personId: string): Promise<void> {
+  const rows = await query<{ ticket_id: string; participant_id: string; email_hash: string }>(
+    `select min(t.id) as ticket_id, min(p.id) as participant_id, min(mine.value_hash) as email_hash
+       from event_order_managers om
+       join event_person_identifiers mine
+         on mine.id = om.identifier_id and mine.person_id = om.person_id
+        and mine.verified_at is not null
+       join tickets t on t.order_id = om.order_id and t.status = 'valid'
+       join event_participants p
+         on p.ticket_id = t.id and p.status = 'active' and p.person_id is null
+      where om.person_id = $1 and om.status = 'active'
+        and not exists (
+          select 1 from event_participants own
+           where own.event_slug = t.event_slug and own.person_id = $1 and own.status = 'active')
+      group by t.event_slug
+     having count(*) = 1 and bool_and(t.redeemed_at is not null)`,
+    [personId],
+  );
+  for (const row of rows) {
+    await claimTicketForPerson({
+      personId,
+      verifiedEmailHash: row.email_hash,
+      ticketId: row.ticket_id,
+      permittedParticipantId: row.participant_id,
+    });
+  }
+}
+
 export async function managedOrderIdsForPerson(personId: string): Promise<string[]> {
   await connectPurchases(personId);
   const rows = await query<{ order_id: string }>(
@@ -774,6 +806,7 @@ export async function attendeeAccount(personId: string): Promise<AttendeeAccount
   );
   if (!person) return null;
   await connectPurchases(personId);
+  await claimAttendedPurchases(personId);
   const [
     emails,
     pitches,
