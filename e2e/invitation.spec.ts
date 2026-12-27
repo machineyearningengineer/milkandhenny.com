@@ -211,6 +211,8 @@ test("the gold cloth keeps the last screen if the phone drops its graphics", asy
 });
 
 test("a returning guest verifies their inbox and edits an existing RSVP", async ({ page }) => {
+  // CI has no graphics card, so moving pages made each tap take seconds. Nothing here is about motion.
+  await page.emulateMedia({ reducedMotion: "reduce" });
   test.setTimeout(90_000);
   await page.setViewportSize({ width: 390, height: 844 });
   const email = "returning@example.com",
@@ -273,6 +275,7 @@ test("a returning guest verifies their inbox and edits an existing RSVP", async 
 test("the phone they answered on shows where they stand, and keeps the ticket behind a sign-in", async ({
   page,
 }) => {
+  await page.emulateMedia({ reducedMotion: "reduce" });
   test.setTimeout(90_000);
   const { ticket } = await answer(page, "Tolu Bright", "tolu.invitation@example.com");
   await page.goto("/shiny-shokoto");
@@ -295,6 +298,7 @@ test("a signed-in guest opens their ticket and adds a +1 without leaving their p
   page,
   baseURL,
 }) => {
+  await page.emulateMedia({ reducedMotion: "reduce" });
   await page.setViewportSize({ width: 390, height: 844 });
   const email = "stages.invitation@example.com",
     challenge = randomUUID(),
@@ -356,6 +360,7 @@ test("a code signs somebody in on its last character, and a passkey replaces it 
   page,
   context,
 }) => {
+  await page.emulateMedia({ reducedMotion: "reduce" });
   test.setTimeout(90_000);
   const email = `passkey-${Date.now()}@example.com`;
   const hash = (value: string) => createHash("sha256").update(value).digest("hex");
@@ -449,6 +454,7 @@ test("a code signs somebody in on its last character, and a passkey replaces it 
 });
 
 test("a guest adds their +1 from the email, and Abel sees who's bringing who", async ({ page }) => {
+  await page.emulateMedia({ reducedMotion: "reduce" });
   test.setTimeout(90_000);
   const { ticket } = await answer(page, "Bola Reed", "bola.invitation@example.com");
   // The email's "Make a clip" makes that the button to press.
