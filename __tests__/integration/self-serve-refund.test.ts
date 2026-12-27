@@ -55,6 +55,7 @@ import {
 import { normaliseEventInput } from "@/features/events/events.server";
 import { putEvent } from "@/features/events/store.server";
 import { refundOwnTicketFn } from "@/features/tickets/tickets.functions";
+import { generateTicketId } from "@/features/tickets/qr.server";
 import { issueTickets } from "@/features/tickets/tickets.server";
 import { query } from "@/lib/platform/postgres.server";
 import { applySchema, closeDatabase, describeWithDatabase, truncateAll } from "../helpers/postgres";
@@ -120,7 +121,13 @@ async function claim(ticketId: string) {
     permittedParticipantId: participant!.id,
   });
   if (!claimed.ok) throw new Error(claimed.error);
-  return claimed.value.publicTicketId;
+}
+
+/** A ticket passed on in the past has a link that is no longer its id. */
+async function replaceLink(ticketId: string): Promise<string> {
+  const reference = generateTicketId();
+  await query(`update tickets set access_reference = $2 where id = $1`, [ticketId, reference]);
+  return reference;
 }
 
 function latestActionToken(): string {
@@ -182,11 +189,27 @@ describeWithDatabase("self-serve ticket refunds (postgres)", () => {
     email.send.mockReset().mockResolvedValue({ ok: true, id: "email_queued" });
   });
 
+  for (const signedIn of [true, false]) {
+    it(`refunds a bought ticket nobody claimed, ${signedIn ? "signed in" : "from the buying browser"}`, async () => {
+      const { id, otherId } = await seed();
+      if (signedIn) {
+        browser.orders = [];
+        browser.personId = BUYER;
+      }
+      expect(await refundOwnTicketFn({ data: { ticketId: id } })).toMatchObject({
+        ok: true,
+        state: "succeeded",
+        refunded: 1,
+      });
+      expect(await statuses([id, otherId])).toEqual(["refunded", "valid"]);
+    });
+  }
+
   for (const link of ["new", "old"] as const) {
     it(`refunds a claimed ticket from its ${link} link`, async () => {
       const { id, otherId } = await seed();
-      const current = await claim(id);
-      expect(current).not.toBe(id);
+      await claim(id);
+      const current = await replaceLink(id);
       expect(
         await refundOwnTicketFn({ data: { ticketId: link === "new" ? current : id } }),
       ).toMatchObject({ ok: true, state: "succeeded", refunded: 1 });
@@ -197,14 +220,14 @@ describeWithDatabase("self-serve ticket refunds (postgres)", () => {
 
   it("asks the current holder before refunding a transferred ticket", async () => {
     const { id, otherId } = await seed();
-    const current = await claim(id);
+    await claim(id);
     await transfer(id);
     browser.personId = BUYER;
     const [row] = await query<{ access_reference: string }>(
       `select access_reference from tickets where id = $1`,
       [id],
     );
-    expect(row!.access_reference).not.toBe(current);
+    expect(row!.access_reference).not.toBe(id);
     expect(await refundOwnTicketFn({ data: { ticketId: row!.access_reference } })).toMatchObject({
       ok: true,
       state: "consent-pending",
