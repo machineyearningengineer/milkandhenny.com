@@ -113,7 +113,7 @@ function Contact({
     >
       <input
         ref={(input) => input?.focus()}
-        className="min-h-11 min-w-0 basis-48 grow rounded border theme-border bg-transparent px-2 text-base text-foreground"
+        className="min-h-11 min-w-0 basis-full sm:basis-48 grow rounded border theme-border bg-transparent px-2 text-base text-foreground"
         type={field === "phone" ? "tel" : field === "email" ? "email" : "text"}
         name={field}
         autoComplete="off"
