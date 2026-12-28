@@ -348,6 +348,7 @@ export async function correctRequestEmail(
   id: string,
   address: unknown,
   context: SendContext,
+  previous?: string,
 ): Promise<Decision> {
   const event = await openEvent(context.signal);
   if (!event) return { ok: false, status: 409, error: "The event is not open" };
@@ -357,7 +358,9 @@ export async function correctRequestEmail(
   if (!request || request.status === "in") {
     return { ok: false, status: 404, error: "They're not waiting any more" };
   }
-  const saved = await setRequestEmail(request.id, normalized);
+  if (previous !== undefined && request.email !== previous)
+    return { ok: false, status: 409, error: "Their email has changed. Refresh the list." };
+  const saved = await setRequestEmail(request.id, normalized, request.email);
   if (!saved) {
     return { ok: false, status: 409, error: "Somebody has already answered with that email" };
   }

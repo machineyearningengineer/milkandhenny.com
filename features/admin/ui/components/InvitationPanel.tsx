@@ -50,7 +50,7 @@ function downloadList(eventSlug: string, groups: GuestGroup[]): void {
           guest.email,
           answer?.phone,
           answer?.instagram,
-          answer?.design,
+          guest.state === "unanswered" ? guest.design : answer?.design,
           answer?.createdAt,
           guest.state === "in" ? guest.reply.arrivedAt : undefined,
         ];

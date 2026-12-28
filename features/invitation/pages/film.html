@@ -4,8 +4,7 @@
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover" />
     <meta name="theme-color" content="#000000" />
-    {{head}}
-    <link rel="stylesheet" href="/invitation/film.css?v={{v}}" />
+    {{head}} {{style}}
   </head>
   <body>
     {{noscript}}
@@ -396,10 +395,10 @@
        gl_FragColor=vec4(col,1.);}
     </script>
     {{config}}
-    <script src="/invitation/pad.js?v={{v}}"></script>
-    <script src="/invitation/live.js?v={{v}}"></script>
-    <script src="/invitation/dance.js?v={{v}}"></script>
-    <script src="/invitation/after.js?v={{v}}"></script>
-    <script src="/invitation/film.js?v={{v}}"></script>
+    <script defer src="/invitation/pad.js?v={{v}}"></script>
+    <script defer src="/invitation/live.js?v={{v}}"></script>
+    <script defer src="/invitation/dance.js?v={{v}}"></script>
+    <script defer src="/invitation/after.js?v={{v}}"></script>
+    <script defer src="/invitation/film.js?v={{v}}"></script>
   </body>
 </html>

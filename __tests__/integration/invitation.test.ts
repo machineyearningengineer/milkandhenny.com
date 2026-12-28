@@ -11,6 +11,8 @@ import {
 } from "@/features/invitation/types";
 import {
   editInvitation,
+  editGuestContact,
+  editInvitee,
   managedInvitation,
   redoSignature,
 } from "@/features/event-operations/manage-invitation.server";
@@ -356,6 +358,31 @@ describeWithDatabase("invitation (postgres)", () => {
     ]);
   });
 
+  it("keeps the inviter and relation when admin corrects an unanswered +1", async () => {
+    await seed();
+    const ticketId = await signIn();
+    const previousEmail = "kemi@example.com";
+    await invitePlusOne(
+      { ticketId, name: "Kemi", email: previousEmail, relation: "sister" },
+      context,
+    );
+    sendEmail.mockClear();
+    const edit = (field: string, value: string) =>
+      editInvitee(SLUG, { previousEmail, field, value }, new Request("http://localhost/"));
+    expect(await edit("name", "Kemi Ade")).toBeNull();
+    expect(sendEmail).not.toHaveBeenCalled();
+    expect(await edit("email", "kemi.ade@example.com")).toBeNull();
+    expect(sendEmail).toHaveBeenCalledTimes(1);
+    expect((await readAdminView(SLUG)).plusOnes).toMatchObject([
+      {
+        name: "Kemi Ade",
+        email: "kemi.ade@example.com",
+        relation: "sister",
+        inviter: "Ada Lovelace",
+      },
+    ]);
+  });
+
   it("keeps a +1 with whoever brought them when their email is corrected", async () => {
     await seed();
     const ticketId = await signIn();
@@ -687,6 +714,36 @@ describeWithDatabase("invitation (postgres)", () => {
       ]);
       expect(requests.filter((request) => request.status === "waiting")).toHaveLength(0);
       expect(await answer()).toMatchObject({ already: true });
+    });
+
+    it("edits one field without changing the signature, losing a ticket or sending mail", async () => {
+      const id = await ask();
+      const edit = (field: string, previous: string, value: string) =>
+        editGuestContact(SLUG, { id, field, previous, value, state: "waiting" });
+      expect(await edit("phone", "07700900123", "+44 7700 900234")).toBeNull();
+      expect((await edit("phone", "07700900123", ""))?.status).toBe(409);
+      expect((await edit("name", "Ada", " "))?.status).toBe(400);
+      const [request] = (await readAdminView(SLUG)).requests;
+      expect(await edit("name", request.name, "Ada King")).toBeNull();
+      expect(subjects()).toEqual([]);
+      await approveRequest(id, context);
+      const [reply] = (await readAdminView(SLUG)).replies;
+      expect(reply).toMatchObject({ name: "Ada King", phone: "+447700900234", signature });
+      expect(
+        await editGuestContact(SLUG, {
+          id: reply.id,
+          state: "in",
+          field: "email",
+          previous: reply.email,
+          value: "ada.king@example.com",
+        }),
+      ).toBeNull();
+      expect((await readAdminView(SLUG)).replies[0]).toMatchObject({
+        id: reply.id,
+        email: "ada.king@example.com",
+        signature,
+      });
+      expect(subjects()).toHaveLength(1);
     });
 
     it("corrects a mistyped address and sends the email again", async () => {

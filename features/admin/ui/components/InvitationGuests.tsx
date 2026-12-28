@@ -15,7 +15,7 @@ import {
 } from "@/features/invitation/guest-list";
 import {
   MAX_PLUS_ONES,
-  type InvitationRequestView,
+  INVITATION_PATH,
   type InvitationSignature,
 } from "@/features/invitation/types";
 import { AdminStatus } from "./AdminStatus";
@@ -51,43 +51,85 @@ function Signature({ name, signature }: { name: string; signature: InvitationSig
   );
 }
 
-/** Open by itself when their email came back; tucked away otherwise. */
-function FixEmail({
-  request,
+type ContactField = "name" | "email" | "phone";
+
+function Contact({
+  guest,
+  field,
   busy,
-  onFix,
+  change,
 }: {
-  request: InvitationRequestView;
+  guest: ListedGuest;
+  field: ContactField;
   busy: boolean;
-  onFix: (email: string) => void;
+  change: Change;
 }) {
-  return (
-    <details open={request.emailFailed} className="open:basis-full">
-      <summary className="min-h-11 cursor-pointer list-none px-2 py-3.5 font-mono text-micro theme-muted underline underline-offset-4 hover:text-foreground">
-        {request.emailFailed ? "their email bounced, fix the address" : "fix their email"}
-      </summary>
-      <form
-        className="flex flex-wrap items-center gap-2"
-        onSubmit={(event) => {
-          event.preventDefault();
-          onFix(String(new FormData(event.currentTarget).get("email")));
-        }}
+  const [editing, setEditing] = useState(false);
+  const answer = "request" in guest ? guest.request : "reply" in guest ? guest.reply : undefined;
+  const value = (field === "phone" ? answer?.phone : guest[field]) ?? "";
+  const label = field === "phone" ? "phone number" : field;
+  if (guest.state === "in" && guest.reply.arrivedAt) return <span>{value}</span>;
+  const send = field === "email" && (guest.state === "waiting" || guest.state === "unanswered");
+  if (!editing)
+    return (
+      <button
+        type="button"
+        disabled={busy}
+        aria-label={`Edit ${guest.name}’s ${label}`}
+        className="min-h-11 min-w-11 max-w-full text-foreground text-left [overflow-wrap:anywhere] underline decoration-dotted underline-offset-4 hover:text-foreground"
+        onClick={() => setEditing(true)}
       >
-        <input
-          key={request.email}
-          name="email"
-          type="email"
-          required
-          autoComplete="off"
-          defaultValue={request.email}
-          aria-label={`${request.name}'s email`}
-          className="min-h-11 min-w-0 flex-1 basis-52 rounded border theme-border bg-transparent px-3 font-mono text-base"
-        />
-        <button type="submit" disabled={busy} className={ACTION}>
-          save and send again
-        </button>
-      </form>
-    </details>
+        {value || `add ${label}`}
+      </button>
+    );
+  return (
+    <form
+      className="flex min-w-0 w-full flex-wrap items-center gap-1"
+      onKeyDown={(event) => {
+        if (event.key === "Escape" && !busy) setEditing(false);
+      }}
+      onSubmit={async (event) => {
+        event.preventDefault();
+        const next = String(new FormData(event.currentTarget).get(field)).trim();
+        if (next === value) {
+          setEditing(false);
+          return;
+        }
+        const body =
+          guest.state === "unanswered"
+            ? { action: "edit-invitee", previousEmail: guest.email, field, value: next }
+            : field === "email" && guest.state !== "in"
+              ? { action: "correct-email", id: guest.key, email: next, previous: value }
+              : {
+                  action: "edit-contact",
+                  id: guest.key,
+                  state: guest.state,
+                  field,
+                  value: next,
+                  previous: value,
+                };
+        if (await change(body, `Saved ${guest.name}’s ${label}`)) setEditing(false);
+      }}
+    >
+      <input
+        ref={(input) => input?.focus()}
+        className="min-h-11 min-w-0 basis-full sm:basis-48 grow rounded border theme-border bg-transparent px-2 text-base text-foreground"
+        type={field === "phone" ? "tel" : field === "email" ? "email" : "text"}
+        name={field}
+        autoComplete="off"
+        required={field !== "phone"}
+        maxLength={field === "name" ? 120 : 254}
+        defaultValue={value}
+        disabled={busy}
+        aria-label={`${guest.name}’s ${label}`}
+      />
+      <button type="submit" disabled={busy} className={ACTION + " font-bold text-foreground"}>
+        {send ? "save and send again" : "save"}
+      </button>
+      <button type="button" disabled={busy} className={ACTION} onClick={() => setEditing(false)}>
+        cancel
+      </button>
+    </form>
   );
 }
 
@@ -118,33 +160,62 @@ type TurnAway = (
 ) => Promise<void>;
 
 /** One person: their signature, how to reach them, and who they are. */
-function Person({ guest, children }: { guest: ListedGuest; children?: ReactNode }) {
+function Person({
+  guest,
+  children,
+  busy,
+  change,
+}: {
+  guest: ListedGuest;
+  children?: ReactNode;
+  busy: boolean;
+  change: Change;
+}) {
+  const props = { guest, busy, change };
   const answer = "request" in guest ? guest.request : "reply" in guest ? guest.reply : undefined;
+  const design = guest.state === "unanswered" ? guest.design : answer?.design;
   const { label, tone } = STATE[guest.state];
   const hidden = guest.state === "in" && guest.reply.hidden;
   return (
-    <div className="flex flex-wrap items-center gap-x-5 gap-y-2 py-4">
+    <div className="flex flex-wrap items-center gap-x-5 gap-y-2 py-4 has-[form]:[&>span:not(:first-child)]:hidden has-[form]:[&>button]:hidden max-sm:has-[form]:[&>span:first-child]:hidden">
       <span
         className={`w-24 shrink-0 overflow-hidden empty:hidden sm:w-28 ${hidden ? "opacity-30" : ""}`}
       >
         {answer ? <Signature name={guest.name} signature={answer.signature} /> : null}
       </span>
-      <span className="min-w-0 flex-1 basis-40">
-        <span className="flex flex-wrap items-center gap-x-3 gap-y-1 font-mono text-micro">
-          <span className="break-words font-mono text-xs text-foreground">{guest.name}</span>
+      <div className="min-w-0 flex-1 basis-40">
+        <div className="flex flex-wrap items-center gap-x-3 font-mono text-micro">
+          <div className="min-w-0 text-xs text-foreground has-[form]:w-full">
+            <Contact {...props} field="name" />
+          </div>
           <AdminStatus tone={tone}>
             {guest.state === "in" && guest.reply.arrivedAt ? "here" : label}
           </AdminStatus>
-        </span>
+          {design ? (
+            <a
+              className="inline-flex min-h-11 items-center text-foreground underline decoration-dotted underline-offset-4 hover:decoration-solid"
+              href={INVITATION_PATH + "?design=" + design}
+              target="_blank"
+              rel="noreferrer"
+              aria-label={`Preview ${guest.name}’s ${design} invitation`}
+            >
+              {design}
+            </a>
+          ) : null}
+        </div>
         {guest.inviter || guest.relation ? (
           <span className="mt-1 block break-words font-mono text-micro text-foreground">
             {guest.inviter?.split(" ")[0]}&rsquo;s +1
             {guest.relation ? `: \u201c${guest.relation}\u201d` : ""}
           </span>
         ) : null}
-        <span className="mt-1 block break-words font-mono text-micro theme-muted">
-          {[guest.email, answer?.phone].filter(Boolean).join(", ")}
-        </span>
+        <div className="flex flex-wrap items-center gap-x-4 font-mono text-micro theme-muted">
+          <Contact {...props} field="email" />
+          {"request" in guest && guest.request.emailFailed ? (
+            <span className="text-foreground">email bounced</span>
+          ) : null}
+          {answer ? <Contact {...props} field="phone" /> : null}
+        </div>
         {answer?.instagram ? (
           <a
             href={`https://www.instagram.com/${answer.instagram}/`}
@@ -161,7 +232,7 @@ function Person({ guest, children }: { guest: ListedGuest; children?: ReactNode 
             left no Instagram, and nobody&rsquo;s said who they are
           </span>
         ) : null}
-      </span>
+      </div>
       {children}
     </div>
   );
@@ -305,18 +376,6 @@ function Actions({
           </button>
         ) : null}
       </span>
-      {waiting ? (
-        <FixEmail
-          request={request}
-          busy={busy}
-          onFix={(email) =>
-            void change(
-              { action: "correct-email", id: request.id, email },
-              `Saved, and ${request.name} has been emailed`,
-            )
-          }
-        />
-      ) : null}
     </>
   );
 }
@@ -394,7 +453,7 @@ export function InvitationGuests({
                   {guest.name} is {STATE[guest.state].label}, and bringing
                 </p>
               ) : (
-                <Person guest={guest}>
+                <Person busy={busy} change={change} guest={guest}>
                   <Actions guest={guest} {...row} />
                 </Person>
               )}
@@ -402,7 +461,7 @@ export function InvitationGuests({
                 <ul aria-label={`${guest.name}'s +1s`} className="mb-4 pl-6 sm:pl-12">
                   {plusOnes.map((plusOne) => (
                     <li key={plusOne.key}>
-                      <Person guest={plusOne}>
+                      <Person busy={busy} change={change} guest={plusOne}>
                         <Actions guest={plusOne} {...row} />
                       </Person>
                     </li>

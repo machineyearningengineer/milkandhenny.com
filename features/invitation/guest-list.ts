@@ -13,7 +13,7 @@ export type ListedGuest = {
 } & (
   | { state: "waiting" | "out"; request: InvitationRequestView }
   | { state: "in"; reply: InvitationReplyView; brought: number }
-  | { state: "unanswered" }
+  | { state: "unanswered"; design?: InvitationReplyView["design"] }
 );
 
 /** Somebody, and the people they're bringing. */
@@ -75,6 +75,15 @@ export function groupGuests(
     const parent = people.find(
       (other) => other.key === plusOne?.inviterId && other.key !== person.key,
     );
+    // The invite email uses the inviter's artwork until the +1 answers for themselves.
+    if (person.state === "unanswered" && parent) {
+      person.design =
+        "reply" in parent
+          ? parent.reply.design
+          : "request" in parent
+            ? parent.request.design
+            : undefined;
+    }
     const cameFirst = parent && plusOne && person.state === "in" && person.at < plusOne.createdAt;
     const guest =
       plusOne && !cameFirst

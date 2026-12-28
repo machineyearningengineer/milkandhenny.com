@@ -1,7 +1,7 @@
-import { movePlusOneEmail } from "@/features/invitation/plus-one-link.server";
+import { HOSTS, movePlusOneEmail } from "@/features/invitation/plus-one-link.server";
 import { isValidTicketId } from "@/features/tickets/types";
 import type { PoolClient } from "pg";
-import { transaction } from "@/lib/platform/postgres.server";
+import { queryOne, transaction } from "@/lib/platform/postgres.server";
 import { getAttendeeSessionForRequest } from "@/features/attendee-access/session.server";
 import {
   markTicketStatusInTransaction,
@@ -148,6 +148,109 @@ export async function editInvitation(
       [...values, email, slug, entry.email, ticket ? "in" : "waiting"],
     );
     return Response.json({ saved: true }, { headers });
+  });
+}
+
+export async function editInvitee(slug: string, body: Record<string, unknown>, request: Request) {
+  const { field, previousEmail, value } = body;
+  if (
+    typeof previousEmail !== "string" ||
+    typeof value !== "string" ||
+    (field !== "email" && field !== "name")
+  )
+    return failed(400, "Check their details.");
+  const invite = await queryOne<{
+    id: string;
+    name: string;
+    email: string | null;
+    design: InvitationDesign;
+    guest_name: string;
+    relation: string | null;
+  }>(
+    `select h.id,h.name,h.email,coalesce(r.design,q.design) as design,p.guest_name,p.relation
+ from invitation_plus_ones p join ${HOSTS} h on h.id=p.host_id
+ left join invitation_requests q on q.id=p.request_id
+ left join invitation_replies r on r.ticket_id=p.ticket_id
+ where h.event_slug=$1 and p.guest_email=$2 order by p.created_at limit 1`,
+    [slug, previousEmail],
+  );
+  if (!invite?.design) return changed();
+  const name = field === "name" ? cleanName(value) : invite.guest_name;
+  const email = field === "email" ? normaliseEmail(value) : previousEmail;
+  if (!name || !assessEmailAddress(email).valid) return failed(400, "Check the name and email.");
+  const result = await changeOwnPlusOne(
+    { host: invite, previousEmail, name, email, relation: invite.relation ?? undefined },
+    { origin: getBaseUrlForRequest(request), signal: request.signal },
+  );
+  return result.ok ? null : failed(result.status, result.error);
+}
+
+/** Edit one field at a time. Lock the current record so an old tab cannot overwrite a correction. */
+export async function editGuestContact(slug: string, body: Record<string, unknown>) {
+  const { id, field, value, previous, state } = body;
+  if (
+    typeof id !== "string" ||
+    typeof value !== "string" ||
+    typeof previous !== "string" ||
+    (field !== "name" && field !== "phone" && field !== "email")
+  )
+    return failed(400, "Check the guest details.");
+  const next =
+    field === "name"
+      ? cleanName(value)
+      : field === "phone"
+        ? readPhone(value)
+        : normaliseEmail(value);
+  if (next === null || (field === "email" && !assessEmailAddress(value).valid))
+    return failed(400, "Check the " + field + ".");
+  return transaction(async (client) => {
+    if (state === "waiting" || state === "out") {
+      // Email corrections have their own route, including consent and delivery.
+      if (field === "email") return failed(400, "Use the email correction.");
+      const saved = await client.query(
+        `update invitation_requests set ${field}=$1 where event_slug=$2 and id::text=$3
+         and status=$4 and coalesce(${field},'')=$5 returning id`,
+        [next ?? null, slug, id, state, previous],
+      );
+      return saved.rowCount ? null : changed();
+    }
+    if (state !== "in") return changed();
+    const {
+      rows: [row],
+    } = await client.query<{
+      ticket_id: string;
+      name: string;
+      email: string | null;
+      phone: string | null;
+    }>(
+      `select t.id as ticket_id,t.holder_name as name,t.email,r.phone from invitation_replies r
+       join tickets t on t.id=r.ticket_id where r.event_slug=$1 and t.event_slug=$1 and r.id::text=$2
+       and t.status='valid' and t.kind='free' and t.redeemed_at is null for update of t,r`,
+      [slug, id],
+    );
+    if (!row || (row[field] ?? "") !== previous) return changed();
+    if (field === "email") {
+      if (next === row.email?.toLowerCase()) return null;
+      const clash = await client.query(
+        `select 1 from invitation_requests where event_slug=$1 and email=$2
+         union all select 1 from tickets where event_slug=$1 and lower(email)=$2 and status='valid'`,
+        [slug, next],
+      );
+      if (clash.rowCount) return failed(409, "That address already has an RSVP.");
+    }
+    if (field === "phone")
+      await client.query("update invitation_replies set phone=$1 where id=$2", [next ?? null, id]);
+    else
+      await updateTicketHolderInTransaction(
+        client,
+        row.ticket_id,
+        field === "name" ? { holderName: next } : { email: next },
+      );
+    await client.query(
+      `update invitation_requests set ${field}=$1 where event_slug=$2 and email=$3 and status='in'`,
+      [next ?? null, slug, row.email?.toLowerCase()],
+    );
+    return null;
   });
 }
 

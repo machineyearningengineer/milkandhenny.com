@@ -1,3 +1,8 @@
+import ringStyle from "../../public/invitation/ring.css?raw";
+import letterStyle from "../../public/invitation/letter.css?raw";
+import filmStyle from "../../public/invitation/film.css?raw";
+import clothStyle from "../../public/invitation/cloth.css?raw";
+import playerStyle from "../../public/invitation/player.css?raw";
 import type { managedInvitation } from "@/features/event-operations/manage-invitation.server";
 import { randomInt } from "node:crypto";
 
@@ -7,6 +12,7 @@ import { escapeEmailHtml as escapeHtml } from "@/lib/shared/email-design";
 import { CONTACT_EMAIL } from "@/lib/shared/config";
 import { absoluteUrl } from "@/lib/shared/seo";
 import { getTicketByCurrentReference } from "@/features/tickets/store.server";
+import recovery from "./pages/recovery.html?raw";
 import cloth from "./pages/cloth.html?raw";
 import film from "./pages/film.html?raw";
 import letter from "./pages/letter.html?raw";
@@ -31,6 +37,13 @@ import { cookie, DESIGN_COOKIE, fill, html } from "./page.server";
 import { whatsappGroupUrl } from "./whatsapp.server";
 import { youDocument } from "./you.server";
 
+const STYLES = {
+  ring: ringStyle,
+  letter: letterStyle,
+  film: filmStyle,
+  cloth: clothStyle,
+  player: playerStyle,
+};
 const PAGES: Record<InvitationDesign, string> = { letter, film, player, ring, cloth };
 
 const DESIGN_COOKIE_SECONDS = 60 * 60 * 24 * 60;
@@ -135,7 +148,8 @@ export async function invitationDocument(
         : {}),
   };
   const page = fill(PAGES[design], {
-    head: head(),
+    style: `<style>${STYLES[design]}</style>`,
+    head: head() + fill(recovery, { contact: escapeHtml(CONTACT_EMAIL) }),
     config: `<script type="application/json" id="invitation">${inlineJson(config)}</script>`,
     noscript: NOSCRIPT,
     v: encodeURIComponent(__BUILD_ID__),
@@ -165,6 +179,7 @@ export function danceDocument(request: Request): Response {
   };
   return html(
     fill(PAGES[design], {
+      style: `<link rel="stylesheet" href="/invitation/${design}.css?v=${v}">`,
       head: `<title>Trousers, dancing</title><meta name="robots" content="noindex"><link rel="stylesheet" href="/invitation/stage.css?v=${v}">`,
       config: `<script type="application/json" id="invitation">${inlineJson(config)}</script>`,
       noscript: "",
