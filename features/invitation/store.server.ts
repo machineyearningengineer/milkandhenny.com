@@ -153,15 +153,18 @@ export async function setRequestStatus(
 export async function setRequestEmail(
   id: string,
   email: string,
+  previous?: string,
 ): Promise<InvitationRequest | null> {
   return transaction(async (client) => {
     const before = await client.query<{ email: string; event_slug: string }>(
       "select email,event_slug from invitation_requests where id = $1 for update",
       [id],
     );
+    if (previous !== undefined && before.rows[0]?.email !== previous) return null;
     const saved = await client.query<InvitationRequest>(
       `update invitation_requests q set email = $2
         where id = $1 and status <> 'in'
+          and not exists (select 1 from tickets t where t.event_slug=q.event_slug and lower(t.email)=$2 and t.status='valid')
           and not exists (select 1 from invitation_requests o
                            where o.event_slug = q.event_slug and o.email = $2)
         returning ${REQUEST_COLUMNS}`,

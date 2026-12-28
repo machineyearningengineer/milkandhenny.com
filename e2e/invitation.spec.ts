@@ -59,6 +59,23 @@ for (const design of INVITATION_DESIGNS) {
   });
 }
 
+test("the invite survives a blocked stylesheet and offers a retry if a script fails", async ({
+  page,
+}) => {
+  await page.route("**/invitation/*.css*", (route) => route.abort());
+  await page.route("**/invitation/live.js*", (route) => route.abort(), { times: 1 });
+  await page.goto("/shiny-shokoto?design=ring&fbclid=example");
+  const help = page.getByRole("dialog", { name: "Trouble opening the invitation" });
+  await expect(help).toBeVisible();
+  await expect(help.getByRole("link")).toHaveAttribute("href", /^mailto:/);
+  await Promise.all([
+    page.waitForEvent("domcontentloaded"),
+    help.getByRole("button", { name: "Try again" }).click(),
+  ]);
+  await expect(help).toHaveCount(0);
+  await expect(page.locator("body")).toHaveCSS("background-color", "rgb(185, 180, 28)");
+});
+
 test("the envelope's song starts even when the first tap lands on Abel's head", async ({
   page,
 }) => {
@@ -494,6 +511,10 @@ test("a guest adds their +1 from the email, and Abel sees who's bringing who", a
   await expect(page.getByText("I've emailed Kemi their own invite.")).toBeVisible();
   await expect(page.getByRole("button", { name: "Add a +1" })).toBeHidden();
 
+  await pool.query(
+    `insert into invitation_requests (event_slug,email,name,design,signature) values ($1,$2,'Alex Example','ring','{"typed":"Alex"}')`,
+    [SLUG, "alex.invitation@example.com"],
+  );
   await page.goto("/admin?view=events&eventWorkspace=events");
   await waitForAppHydration(page);
   const password = page.getByLabel("admin password", { exact: true });
@@ -510,6 +531,31 @@ test("a guest adds their +1 from the email, and Abel sees who's bringing who", a
   await expect(plusOnes).toContainText("Kemi Ade");
   await expect(plusOnes).toContainText("Bola’s +1: “my sister”");
   await expect(plusOnes).toContainText("not answered");
+  await expect(
+    page.getByRole("link", { name: "Preview Bola Reed’s film invitation" }),
+  ).toHaveAttribute("href", "/shiny-shokoto?design=film");
+  await plusOnes.getByRole("button", { name: "Edit Kemi Ade’s email" }).click();
+  await expect(plusOnes.getByRole("button", { name: "save and send again" })).toBeVisible();
+  await plusOnes.getByRole("button", { name: "cancel" }).click();
+  await page.getByRole("button", { name: "Edit Bola Reed’s phone number" }).click();
+  await page.getByLabel("Bola Reed’s phone number", { exact: true }).fill("07700900888");
+  await page.getByRole("textbox", { name: "Bola Reed’s phone number" }).press("Enter");
+  await page.getByLabel("Admin password", { exact: true }).fill("playwright-admin-password");
+  await page.getByRole("button", { name: "verify", exact: true }).click();
+  await expect(page.getByRole("button", { name: "Edit Bola Reed’s phone number" })).toHaveText(
+    "07700900888",
+  );
+  await page.getByRole("button", { name: "Edit Alex Example’s name" }).click();
+  const rename = page.getByRole("textbox", { name: "Alex Example’s name" });
+  await rename.fill("Alex Guest");
+  await rename.press("Enter");
+  await page.getByRole("button", { name: "Edit Alex Guest’s email" }).click();
+  const address = page.getByRole("textbox", { name: "Alex Guest’s email" });
+  await address.fill("alex.corrected@example.com");
+  await page.getByRole("button", { name: "save and send again" }).click();
+  await expect(page.getByRole("button", { name: "Edit Alex Guest’s email" })).toHaveText(
+    "alex.corrected@example.com",
+  );
   await page.getByRole("searchbox", { name: "Search guests" }).fill("sister");
   await expect(page.getByText("Bola Reed is in, and bringing")).toBeVisible();
 });

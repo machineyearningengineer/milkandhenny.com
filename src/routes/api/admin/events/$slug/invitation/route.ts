@@ -1,5 +1,9 @@
 import { createFileRoute } from "@tanstack/react-router";
 
+import {
+  editGuestContact,
+  editInvitee,
+} from "@/features/event-operations/manage-invitation.server";
 import { requireAdminStepUp, requireAuth } from "@/features/auth/auth.server";
 import {
   approveRequest,
@@ -82,12 +86,25 @@ async function handlePOST(request: Request, slug: string) {
         if (!outcome.ok) return Response.json({ error: outcome.error }, { status: outcome.status });
         return Response.json({ ...(await readAdminView(slug)), emailed: outcome.emailed });
       }
+      case "edit-invitee":
+      case "edit-contact": {
+        const error =
+          body.action === "edit-invitee"
+            ? await editInvitee(slug, body, request)
+            : await editGuestContact(slug, body);
+        return error ?? Response.json(await readAdminView(slug));
+      }
       case "correct-email": {
         if (typeof body.id !== "string") break;
-        const outcome = await correctRequestEmail(body.id, body.email, {
-          origin: getBaseUrlForRequest(request),
-          signal: request.signal,
-        });
+        const outcome = await correctRequestEmail(
+          body.id,
+          body.email,
+          {
+            origin: getBaseUrlForRequest(request),
+            signal: request.signal,
+          },
+          typeof body.previous === "string" ? body.previous : undefined,
+        );
         if (!outcome.ok) return Response.json({ error: outcome.error }, { status: outcome.status });
         return Response.json({ ...(await readAdminView(slug)), emailed: outcome.emailed });
       }
