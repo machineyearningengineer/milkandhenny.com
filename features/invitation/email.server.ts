@@ -14,7 +14,6 @@ import { formatEventDateTime, type EventRecord } from "@/features/events/types";
 import { renderSignaturePng } from "./signature-image.server";
 import type { SavedReply } from "./store.server";
 import {
-  dateNote,
   savedDesign,
   firstName,
   INVITATION_PATH,
@@ -65,7 +64,7 @@ export function invitationDateLine(event: EventRecord, withArea = !event.address
   const hours = [event.startsAt, event.endsAt]
     .flatMap((iso) => (iso ? [hour(iso, event.timezone)] : []))
     .join(" to ");
-  return [day + dateNote(event.slug), hours, withArea ? event.area : ""].filter(Boolean).join(", ");
+  return [day, hours, withArea ? event.area : ""].filter(Boolean).join(", ");
 }
 
 const PLACE_TO_COME = "I'll tell you where once it's confirmed.";

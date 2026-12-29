@@ -4,7 +4,6 @@ import { Link } from "@tanstack/react-router";
 import { AppImage } from "@/components/AppImage";
 import { CONTACT_EMAIL, SITE_BRAND } from "@/lib/shared/config";
 import { useQrCode } from "@/hooks/useQrCode";
-import { dateNote } from "@/features/invitation/types";
 import { ticketIcsPath } from "@/features/events/routes";
 import { AddressLink } from "@/features/events/ui/AddressLink";
 import { ThreeWordHint } from "@/features/events/ui/ThreeWordHint";
@@ -284,7 +283,6 @@ export function TicketPage({
           </p>
           <p className="mt-5 font-serif text-base text-foreground leading-relaxed">
             {formatEventDate(event.startsAt, event.timezone)}
-            {dateNote(event.slug)}
             <br />
             <span className="theme-subtle">
               {formatEventHours(event)}
@@ -308,10 +306,7 @@ export function TicketPage({
                 data-ticket-picture={JSON.stringify({
                   title: event.title,
                   name: ticket.holderName,
-                  lines: [
-                    `${formatEventDate(event.startsAt, event.timezone)}${dateNote(event.slug)}`,
-                    formatEventHours(event),
-                  ],
+                  lines: [formatEventDate(event.startsAt, event.timezone), formatEventHours(event)],
                   reference: ticketReference,
                 })}
                 className={`${ROW_CLASS} w-full text-left`}
