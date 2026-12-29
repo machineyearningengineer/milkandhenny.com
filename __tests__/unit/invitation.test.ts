@@ -9,8 +9,6 @@ import {
   renderStandingEmail,
 } from "@/features/invitation/email.server";
 import {
-  DATE_MIGHT_CHANGE,
-  dateNote,
   firstName,
   isPresentAmount,
   parseInstagram,
@@ -20,6 +18,7 @@ import { renderSignaturePng } from "@/features/invitation/signature-image.server
 
 describe("when the night is", () => {
   const night = {
+    slug: "shiny-shokoto",
     startsAt: "2027-01-22T22:00:00Z",
     endsAt: "2027-01-23T03:00:00Z",
     timezone: "Europe/London",
@@ -110,13 +109,6 @@ describe("the party's emails", () => {
       const { html, text } = draw(index, {});
       expect(html + text).not.toMatch(/\{\{|\*\*|undefined/);
     }
-  });
-});
-
-describe("while the date might move", () => {
-  it("says so for the party and nothing else", () => {
-    expect(dateNote("shiny-shokoto")).toBe(DATE_MIGHT_CHANGE ? " (date might change)" : "");
-    expect(dateNote("after-school-club-2026-09-01")).toBe("");
   });
 });
 

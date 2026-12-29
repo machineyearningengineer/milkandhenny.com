@@ -19,11 +19,8 @@ work as they do for any event.
 The date, city and dress code are written into the drawings and pages. Changing the event does not
 change them.
 
-**While the date might move**, `DATE_MIGHT_CHANGE` in `features/invitation/types.ts` adds "(date might
-change)" to the emails, ticket and event page. The five invitations say it in their own words:
-search for "might change" in `features/invitation/pages/` and `public/invitation/` and take both out
-together. Once the event has a venue or an address, "I'll tell you where once it's confirmed" leaves the emails
-and people waiting are told "You'll get the address with your ticket". Only ticket holders see it.
+Friday 22 January 2027 is confirmed. Guests see London until their ticket arrives.
+Only ticket holders see the venue and address.
 
 ## Email design and sign-off
 
@@ -258,7 +255,7 @@ Open **Song bank** on `/lineup` and select **Most requested** to rank the whole 
 
 ### Manual plan for Friday 22 January 2027
 
-Confirm the date before sending. These are drafts. Use the event announcement tool for the saved invitation design and check the audience preview. A ticket-holder announcement misses pending RSVPs. Check for an existing saved plan before using the updated week-before template.
+The manual announcements are drafts. Use the event announcement tool for the saved invitation design and check the audience preview. A ticket-holder announcement misses pending RSVPs. Check for an existing saved plan before using the updated week-before template.
 
 - **Once live** — Story and WhatsApp, then a manual announcement. “What’s the one song that'll get you on the floor? Add it here or back someone else's pick. The DJs are watching 👀 https://milkandhenny.com/songs”
 - **Friday 15 January, noon London time** — include requests in the ticket reminder. No separate chase.
