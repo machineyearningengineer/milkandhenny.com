@@ -1,6 +1,7 @@
 import { DANCE_PATH, INVITATION_PATH } from "@/features/invitation/types";
 import {
   DYNAMIC_DOCUMENT_CACHE_CONTROL,
+  EMAIL_ASSET_HEADERS,
   MUTABLE_PUBLIC_MEDIA_CACHE_CONTROL,
   PRIVATE_MEDIA_CACHE_CONTROL,
   STATIC_IMAGE_CACHE_CONTROL,
@@ -233,8 +234,8 @@ export function applyResponsePolicy(
   if (pathname === DANCE_PATH) response.headers.set("X-Frame-Options", "SAMEORIGIN");
   // An email is read on somebody else's origin, and it loads its pictures and fonts from here.
   if (pathname.startsWith("/fonts/") || pathname.startsWith("/media/email/")) {
-    response.headers.set("Cross-Origin-Resource-Policy", "cross-origin");
-    response.headers.set("Access-Control-Allow-Origin", "*");
+    for (const [key, value] of Object.entries(EMAIL_ASSET_HEADERS))
+      response.headers.set(key, value);
   }
 
   response.headers.delete("Server");

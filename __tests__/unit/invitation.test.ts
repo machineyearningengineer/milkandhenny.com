@@ -69,6 +69,21 @@ describe("the party's emails", () => {
     expect(email.text).toContain("Open your ticket (https://example.com/ticket/ABC)");
   });
 
+  it("reminds guests about ID before the party and invites them to share photos afterwards", () => {
+    const id = "Bring physical photo ID, no ID no entry.";
+    for (const index of [0, 1]) {
+      const { html, text } = draw(index, {});
+      expect(html).toContain(id);
+      expect(text).toContain(id);
+      expect(html + text).not.toContain("Works even if");
+    }
+    const after = draw(2, {});
+    expect(after.html + after.text).not.toContain(id);
+    expect(after.text).toContain(
+      "Have a look at the photos and share yours too, even the bad ones.",
+    );
+  });
+
   it("offers the WhatsApp to somebody waiting, and not to somebody turned down", () => {
     vi.stubEnv("INVITATION_WHATSAPP_URL", "https://chat.whatsapp.com/Example");
     const standing = (standing: "waiting" | "declined") =>

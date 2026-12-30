@@ -7,6 +7,7 @@ import { VitePWA } from "vite-plugin-pwa";
 
 import { getRuntimeCommitSha } from "./lib/platform/runtime-metadata.server";
 import {
+  EMAIL_ASSET_HEADERS,
   MUTABLE_PUBLIC_MEDIA_CACHE_CONTROL,
   STATIC_IMAGE_CACHE_CONTROL,
   STATIC_ROOT_IMAGE_PATHS,
@@ -70,7 +71,7 @@ export default defineConfig({
         "/fonts/**": {
           headers: {
             "Cache-Control": "public, max-age=31536000, immutable",
-            "Cross-Origin-Resource-Policy": "same-site",
+            ...EMAIL_ASSET_HEADERS,
             "X-Content-Type-Options": "nosniff",
           },
         },
@@ -103,6 +104,7 @@ export default defineConfig({
             "X-Content-Type-Options": "nosniff",
           },
         },
+        "/media/email/**": { headers: EMAIL_ASSET_HEADERS },
         "/media/**": {
           headers: {
             "Cache-Control": MUTABLE_PUBLIC_MEDIA_CACHE_CONTROL,

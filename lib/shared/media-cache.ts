@@ -1,3 +1,9 @@
+// Webmail loads public artwork and fonts from another origin.
+export const EMAIL_ASSET_HEADERS = {
+  "Cross-Origin-Resource-Policy": "cross-origin",
+  "Access-Control-Allow-Origin": "*",
+} as const;
+
 const VERSIONED_PUBLIC_MEDIA_CACHE_CONTROL = "public, max-age=31536000, immutable";
 const MUTABLE_PUBLIC_MEDIA_CACHE_CONTROL = "public, max-age=3600, stale-while-revalidate=86400";
 const PRIVATE_MEDIA_CACHE_CONTROL = "private, no-store";
