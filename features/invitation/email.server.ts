@@ -377,6 +377,8 @@ export function renderPlusOneEmail(input: {
   return { subject, text, html };
 }
 
+export const SHARE_PHOTOS = "Have a look at the photos and share yours too, even the bad ones.";
+
 const TICKET_BUTTON = "[Open your ticket]({{links.ticket}})";
 
 /** What guests hear between their ticket and the photos. Days count from the party; hours are local. */
@@ -391,6 +393,8 @@ export const GUEST_EMAILS = [
     body: `{{event.when}}
 {{event.place}}
 
+Bring physical photo ID, no ID no entry.
+
 If you can’t make it, let me know so I can give your place to someone else.
 
 [Manage my RSVP]({{links.manage}})
@@ -403,7 +407,7 @@ Don't send the address around. If your friend isn't on the list, they're not get
 
 You've got a week to find something shiny. Earrings don't count.
 
-It's my birthday, so if you want to [get me a present]({{links.present}}), I won't stop you. Works even if you can't come.
+It's my birthday, so if you want to [get me a present]({{links.present}}), I won't stop you.
 
 ${TICKET_BUTTON}
 
@@ -418,6 +422,8 @@ Abel`,
     subject: "It's tonight, {{recipient.first}}.",
     body: `{{event.when}}
 {{event.place}}
+
+Bring physical photo ID, no ID no entry.
 
 Have your ticket open before you get to the door. A screenshot is fine.
 
@@ -437,7 +443,7 @@ Abel`,
     subject: "You actually danced, {{recipient.first}}.",
     body: `Thank you for coming to my birthday.
 
-The photos are with your ticket. If you took any, put yours in too, even the bad ones.
+${SHARE_PHOTOS}
 
 [See the photos]({{links.ticket}})
 

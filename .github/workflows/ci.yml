@@ -32,6 +32,7 @@ jobs:
       - run: pnpm install --frozen-lockfile
       - run: pnpm check
       - run: pnpm build
+      - run: node scripts/check-email-assets.mjs
 
   # A pull request runs the tests its changes can reach. `main` runs them all, after the merge,
   # without holding up the deploy.

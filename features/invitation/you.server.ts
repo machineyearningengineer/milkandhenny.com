@@ -10,7 +10,7 @@ import { maskEmailRecipient } from "@/lib/platform/email-outbox.server";
 import { escapeEmailHtml as escapeHtml } from "@/lib/shared/email-design";
 import you from "./pages/you.html?raw";
 import { LOOKS, SERIF } from "./email-frame.server";
-import { invitationDateLine } from "./email.server";
+import { invitationDateLine, SHARE_PHOTOS } from "./email.server";
 import { createReturnToken, idFromReturnToken } from "./fix-token.server";
 import { cookie, DESIGN_COOKIE, fill, html } from "./page.server";
 import { HOSTS } from "./plus-one-link.server";
@@ -419,9 +419,7 @@ async function page(
       ];
     } else if (stage === "after") {
       title = guest.arrived ? `You actually danced, ${name}.` : `I missed you, ${name}.`;
-      words = guest.arrived
-        ? "The photos are with your ticket. Put yours in too, even the bad ones."
-        : "The photos are with your ticket, so you can see what you missed.";
+      words = guest.arrived ? SHARE_PHOTOS : "Have a look at what you missed.";
       action = main("See the photos", ticket);
       lines = [
         ...(signedIn
