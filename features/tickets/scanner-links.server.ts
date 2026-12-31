@@ -1,7 +1,7 @@
 import { randomBytes } from "node:crypto";
 
 import { log } from "@/lib/platform/logger.server";
-import { query, queryOne } from "@/lib/platform/postgres.server";
+import { query, queryOne, transaction } from "@/lib/platform/postgres.server";
 import { isValidEventSlug } from "@/features/events/types";
 import { getEvent } from "@/features/events/store.server";
 import {
@@ -30,6 +30,9 @@ import type { TicketOpResult } from "./tickets.server";
  */
 
 type ScannerLinkRow = {
+  paired_id: string | null;
+  event_end?: Date;
+  check_ins?: number;
   token: string;
   label: string;
   event_slug: string;
@@ -50,6 +53,8 @@ function toLink(row: ScannerLinkRow): ScannerLinkRecord {
       ? (row.permissions as Partial<Record<ScannerPermission, unknown>>)
       : undefined;
   return {
+    pairedId: row.paired_id ?? undefined,
+    checkIns: row.check_ins,
     token: row.token,
     label: row.label,
     eventSlug: row.event_slug,
@@ -58,7 +63,7 @@ function toLink(row: ScannerLinkRow): ScannerLinkRecord {
     permissions: effectiveScannerPermissions(role, overrides),
     createdAt: row.created_at.toISOString(),
     startsAt: row.starts_at?.toISOString(),
-    expiresAt: row.expires_at?.toISOString(),
+    expiresAt: (row.paired_id ? (row.event_end ?? row.expires_at) : row.expires_at)?.toISOString(),
     revokedAt: row.revoked_at?.toISOString(),
     lastUsedAt: row.last_used_at?.toISOString(),
   };
@@ -161,7 +166,9 @@ export async function createScannerLink(
 export async function listScannerLinks(eventSlug: string): Promise<ScannerLinkRecord[]> {
   if (!isValidEventSlug(eventSlug)) return [];
   const rows = await query<ScannerLinkRow>(
-    `select * from scanner_links where event_slug = $1 order by created_at desc`,
+    `select l.*, coalesce(e.ends_at,e.starts_at+interval '12 hours') as event_end, (select count(*)::int from tickets t where t.redeemed_device=l.paired_id
+      and t.event_slug=l.event_slug and t.status='valid' and t.redeemed_at is not null) as check_ins
+      from scanner_links l join events e on e.slug=l.event_slug where l.event_slug = $1 order by l.created_at desc`,
     [eventSlug],
   );
   return rows.map(toLink);
@@ -264,6 +271,7 @@ export async function revokeScannerLink(token: string): Promise<TicketOpResult<v
 /** End-of-night kill switch: every live link for the event stops at once. */
 export async function revokeAllScannerLinks(eventSlug: string): Promise<TicketOpResult<number>> {
   if (!isValidEventSlug(eventSlug)) return { ok: false, status: 404, error: "Event not found" };
+  await stopPairing(eventSlug);
   const rows = await query<{ token: string }>(
     `update scanner_links set revoked_at = now()
       where event_slug = $1 and revoked_at is null
@@ -284,17 +292,22 @@ export async function revokeAllScannerLinks(eventSlug: string): Promise<TicketOp
  * expired. `last_used_at` is refreshed as a side effect so the admin can see
  * which links are actually being worked.
  */
-export async function resolveScannerLink(token: string): Promise<ScannerLinkRecord | null> {
+export async function resolveScannerLink(
+  token: string,
+  browser?: string,
+): Promise<ScannerLinkRecord | null> {
   if (!isValidScannerToken(token)) return null;
   const row = await queryOne<ScannerLinkRow>(
-    `update scanner_links
+    `update scanner_links l
         set last_used_at = now()
-      where token = $1
-        and revoked_at is null
-        and (starts_at is null or starts_at <= now())
-        and (expires_at is null or expires_at > now())
-      returning *`,
-    [token],
+      from events e
+      where l.token = $1 and e.slug=l.event_slug and l.revoked_at is null
+        and (l.starts_at is null or l.starts_at <= now())
+        and ((l.paired_id is null and (l.expires_at is null or l.expires_at > now()))
+          or (l.paired_id is not null and l.browser_id=$2 and e.status='published'
+            and coalesce(e.ends_at,e.starts_at+interval '12 hours')>now()))
+      returning l.*, coalesce(e.ends_at,e.starts_at+interval '12 hours') as event_end`,
+    [token, browser ?? null],
   );
   return row ? toLink(row) : null;
 }
@@ -309,4 +322,71 @@ export async function upcomingScannerStart(token: string) {
     [token],
   );
   return row?.starts_at.toISOString();
+}
+
+export async function startPairing(slug: string) {
+  const code = randomBytes(24).toString("base64url");
+  const row = await queryOne<{ closes_at: Date }>(
+    `insert into scanner_pairing(event_slug,code,closes_at)
+ select slug,$2,least(now()+interval '5 minutes',coalesce(ends_at,starts_at+interval '12 hours'))
+ from events where slug=$1 and status='published' and coalesce(ends_at,starts_at+interval '12 hours')>now()
+ on conflict(event_slug) do update set code=excluded.code,closes_at=excluded.closes_at,opened_at=clock_timestamp()
+ returning closes_at`,
+    [slug, code],
+  );
+  return row ? { code, closesAt: row.closes_at.toISOString() } : null;
+}
+
+export async function pairingClosesAt(slug: string) {
+  const row = await queryOne<{ closes_at: Date }>(
+    "select closes_at from scanner_pairing where event_slug=$1 and closes_at>now()",
+    [slug],
+  );
+  return row?.closes_at.toISOString();
+}
+
+export async function stopPairing(slug: string) {
+  await query("delete from scanner_pairing where event_slug=$1", [slug]);
+}
+
+export async function renamePaired(slug: string, token: string, label: string) {
+  if (!label.trim() || label.trim().length > 60) return false;
+  return !!(await queryOne(
+    "update scanner_links set label=$3 where event_slug=$1 and token=$2 and paired_id is not null and revoked_at is null returning paired_id",
+    [slug, token, label.trim()],
+  ));
+}
+
+export async function pairSecurity(code: string, browser: string) {
+  if (!/^[A-Za-z0-9_-]{32}$/.test(code) || !/^[A-Za-z0-9_-]{8,64}$/.test(browser)) return null;
+  // Serialise joins, QR rotation and closure on this event's single window.
+  return transaction(async (client) => {
+    const window = (
+      await client.query<{ event_slug: string; ends_at: Date }>(
+        `select p.event_slug,coalesce(e.ends_at,e.starts_at+interval '12 hours') as ends_at from scanner_pairing p join events e on e.slug=p.event_slug
+ where p.code=$1 and e.status='published' and p.closes_at>clock_timestamp() and coalesce(e.ends_at,e.starts_at+interval '12 hours')>now() for update of p`,
+        [code],
+      )
+    ).rows[0];
+    if (!window) return null;
+    const slug = window.event_slug;
+    const old = (
+      await client.query<{ token: string; revoked_at: Date | null }>(
+        "select token,revoked_at from scanner_links where event_slug=$1 and browser_id=$2 and (revoked_at is null or revoked_at >= (select opened_at from scanner_pairing where event_slug=$1)) order by created_at desc limit 1",
+        [slug, browser],
+      )
+    ).rows[0];
+    if (old) return old.revoked_at ? null : old.token;
+    const row = (
+      await client.query<{ token: string }>(
+        `insert into scanner_links
+ (token,label,event_slug,permissions,expires_at,browser_id,paired_id,paired_at)
+ select $1,'Security '||(select count(*)+1 from scanner_links where event_slug=$2 and paired_id is not null),
+ $2,'{"checkIn":true,"requestGuests":false,"addGuests":false,"approveRequests":false}'::jsonb,
+ $5,$3,gen_random_uuid(),now() from scanner_pairing where code=$4 and closes_at>clock_timestamp() returning token`,
+        [generateScannerToken(), slug, browser, code, window.ends_at],
+      )
+    ).rows[0];
+    return row?.token ?? null;
+  });
 }

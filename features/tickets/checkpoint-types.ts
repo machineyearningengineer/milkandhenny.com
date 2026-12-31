@@ -157,6 +157,8 @@ export function effectiveScannerPermissions(
  * door; anything else names a checkpoint on the same event.
  */
 export type ScannerLinkRecord = {
+  pairedId?: string;
+  checkIns?: number;
   token: string;
   label: string;
   eventSlug: string;

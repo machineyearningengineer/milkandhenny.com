@@ -449,6 +449,7 @@ export async function claimRedemption(
   id: string,
   redeemedBy: string | undefined,
   offline: boolean,
+  pairedId?: string,
 ): Promise<RedeemRow> {
   if (!isValidTicketId(id)) return { claimed: false, ticket: null };
 
@@ -468,10 +469,10 @@ export async function claimRedemption(
       `update tickets
           set redeemed_at = now(),
               redeemed_by = $2,
-              redeemed_offline = $3
+              redeemed_device=$4,redeemed_offline = $3
         where id = $1 and redeemed_at is null and status = 'valid'
         returning *`,
-      [id, redeemedBy ?? null, offline ? true : null],
+      [id, redeemedBy ?? null, offline ? true : null, pairedId ?? null],
     );
     if (result.rows[0]) {
       await client.query(
@@ -576,14 +577,14 @@ export async function updateTicketOrderEmail(
 }
 
 /** Staff correction: someone scanned the wrong phone. */
-export async function releaseRedemption(id: string): Promise<void> {
-  if (!isValidTicketId(id)) return;
-  await transaction(async (client) => {
+export async function releaseRedemption(id: string, pairedId?: string): Promise<boolean> {
+  if (!isValidTicketId(id)) return false;
+  return transaction(async (client) => {
     const released = await client.query<{ id: string }>(
-      `update tickets set redeemed_at = null, redeemed_by = null, redeemed_offline = null
-        where id = $1
+      `update tickets set redeemed_at = null, redeemed_by = null, redeemed_device=null, redeemed_offline = null
+        where id = $1 and ($2::uuid is null or redeemed_device=$2)
         returning id`,
-      [id],
+      [id, pairedId ?? null],
     );
     if (released.rows[0])
       await client.query(
@@ -592,6 +593,7 @@ export async function releaseRedemption(id: string): Promise<void> {
           where ticket_id = $1 and status = 'active'`,
         [id],
       );
+    return !!released.rows[0];
   });
 }
 

@@ -315,6 +315,9 @@ export function DoorGuestList({
     intervalMs: REFRESH_INTERVAL_MS,
     minimumGapMs: MIN_REFRESH_GAP_MS,
     identity: `guest-list:${token}`,
+    // The route just fetched the current list. Avoid duplicate reads and a
+    // refresh cooldown on the first permission check after switching roles.
+    reconcileOnEnable: false,
     reconcile: async (current) => {
       try {
         const next = await getDoorDataFn({
@@ -429,6 +432,7 @@ export function DoorGuestList({
 export function DoorScanner({
   eventSlug,
   eventTitle,
+  scannerLabel,
   initialManifest,
   initialTickets,
   initialSummary,
@@ -439,6 +443,7 @@ export function DoorScanner({
 }: {
   eventSlug: string;
   eventTitle: string;
+  scannerLabel?: string;
   initialManifest: string[];
   initialTickets: (DoorTicketView & { issuedAt: string })[];
   initialSummary: { total: number; redeemed: number };
@@ -1042,6 +1047,7 @@ export function DoorScanner({
       <main id="main" className="mx-auto max-w-lg px-5 pb-16 pt-6 sm:px-6 sm:pt-10">
         <ScannerHeader
           title={eventTitle}
+          eventTitle={scannerLabel}
           status={`${summary.redeemed}/${summary.total} inside`}
           action={practice.button}
         />

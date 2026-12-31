@@ -65,10 +65,10 @@ function unredeem(ticketId: string) {
   );
 }
 
-function undoDoorCheckIn(ticketId: string, eventSlug: string) {
+function undoDoorCheckIn(ticketId: string, eventSlug: string, pairedId?: string) {
   return eventsOperation(
     { domain: "tickets", operation: "undo-door-check-in", kind: "mutation", timeoutMs: 4_000 },
-    () => engine.undoDoorCheckIn(ticketId, eventSlug),
+    () => engine.undoDoorCheckIn(ticketId, eventSlug, pairedId),
   );
 }
 

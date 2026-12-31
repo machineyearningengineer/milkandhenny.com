@@ -5411,6 +5411,23 @@ const MIGRATIONS: Migration[] = [
     sql: `alter table scanner_links add column starts_at timestamptz
       check (starts_at is null or expires_at is null or starts_at < expires_at);`,
   },
+  {
+    id: "0133_scanner_pairing",
+    sql: `
+      create table scanner_pairing (
+        event_slug text primary key references events(slug) on update cascade on delete cascade,
+        code text not null unique,
+        closes_at timestamptz not null,
+        opened_at timestamptz not null default clock_timestamp()
+      );
+      alter table scanner_links add column paired_id uuid unique, add column browser_id text,
+        add column paired_at timestamptz;
+      create unique index scanner_one_browser on scanner_links(event_slug,browser_id)
+        where revoked_at is null and browser_id is not null;
+      alter table tickets add column redeemed_device uuid;
+      create index tickets_device on tickets(redeemed_device) where redeemed_device is not null;
+    `,
+  },
 ];
 
 interface PitchDocumentSchemaRow extends QueryResultRow {

@@ -1,4 +1,6 @@
 import { test, expect, type Page } from "@playwright/test";
+import sharp from "sharp";
+import jsQR from "jsqr";
 import { Pool } from "pg";
 import { waitForAppHydration } from "./support/hydration";
 
@@ -234,6 +236,50 @@ test("door presets separate security, helpers and venue managers", async ({ page
         },
       },
     ]);
+    await page.getByRole("button", { name: "Pair security phones" }).click();
+    const qr = page.getByRole("img", { name: "Pair security phones" });
+    await expect(qr).toBeVisible();
+    const { data, info } = await sharp(await qr.screenshot())
+      .ensureAlpha()
+      .raw()
+      .toBuffer({ resolveWithObject: true });
+    const url = jsQR(new Uint8ClampedArray(data), info.width, info.height)?.data;
+    if (!url || !url.startsWith(new URL(page.url()).origin + "/scan/pair#pair="))
+      throw Error("QR did not decode");
+    const phone = await page
+      .context()
+      .browser()!
+      .newPage({ viewport: { width: 390, height: 844 } });
+    try {
+      await phone.goto(url, { waitUntil: "domcontentloaded" });
+      await waitForAppHydration(phone);
+      await phone.getByRole("button", { name: "Pair this phone" }).click();
+      await phone.waitForURL(/scan\/scn_/);
+      await expect(page.getByText("Security 1", { exact: true })).toBeVisible({ timeout: 15000 });
+      await page.reload();
+      await waitForAppHydration(page);
+      await page
+        .getByRole("navigation", { name: "Door QA tools" })
+        .getByRole("button", { name: "door", exact: true })
+        .click();
+      await expect(page.getByText(/Pairing open until/)).toBeVisible();
+      await page.getByRole("button", { name: "Stop pairing" }).click();
+      await expect(page.getByRole("button", { name: "Stop pairing" })).toHaveCount(0);
+      await expect(qr).toHaveCount(0);
+      const copied = await page.request.get(phone.url());
+      expect(await copied.text()).toContain("Ask the organiser");
+      await page.getByRole("button", { name: "rename", exact: true }).click();
+      await page.getByLabel("Phone name").fill("Sam");
+      await page.getByRole("button", { name: "Save name" }).click();
+      await expect(pw.or(page.getByText("Sam", { exact: true }))).toBeVisible();
+      if (await pw.isVisible()) {
+        await pw.fill("playwright-admin-password");
+        await pw.press("Enter");
+      }
+      await expect(page.getByText("Sam", { exact: true })).toBeVisible();
+    } finally {
+      await phone.close();
+    }
   } finally {
     await pool.end();
   }

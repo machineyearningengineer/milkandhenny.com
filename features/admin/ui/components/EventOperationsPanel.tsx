@@ -554,6 +554,15 @@ function ScanningSection({
     {},
   );
   const [links, setLinks] = useState<ScannerLinkRecord[]>([]);
+  const [closesAt, setClosesAt] = useState<string>();
+  const refreshPhones = useCallback(async () => {
+    const response = await authFetch(`/api/admin/events/${event.slug}/scanner-links`);
+    if (!response.ok) throw Error("Could not refresh phones");
+    const data = await response.json();
+    setClosesAt(data.closesAt);
+    setLinks(data.links);
+    setDevices(data.devices);
+  }, [authFetch, event.slug]);
   const [devices, setDevices] = useState<Record<string, { count: number; lastSeen?: string }>>({});
   const [staffAccess, setStaffAccess] = useState<EventStaffAccessData | null>(null);
   const [loaded, setLoaded] = useState(false);
@@ -612,6 +621,14 @@ function ScanningSection({
       }
       setUsage(nextUsage);
 
+      setClosesAt(
+        linksData &&
+          typeof linksData === "object" &&
+          "closesAt" in linksData &&
+          typeof linksData.closesAt === "string"
+          ? linksData.closesAt
+          : undefined,
+      );
       setLinks(
         linksData &&
           typeof linksData === "object" &&
@@ -834,6 +851,8 @@ function ScanningSection({
           key={place.id ?? "door"}
           event={event}
           place={place}
+          closesAt={closesAt}
+          refreshPhones={refreshPhones}
           links={links}
           devices={devices}
           authFetch={authFetch}

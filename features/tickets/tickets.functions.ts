@@ -1,6 +1,6 @@
 import { Effect } from "effect";
 import { createServerFn } from "@tanstack/react-start";
-import { getRequest, getRequestIP } from "@tanstack/react-start/server";
+import { getCookie, getRequest, getRequestIP } from "@tanstack/react-start/server";
 
 import { getBaseUrlForRequest } from "@/lib/shared/config";
 import { log } from "@/lib/platform/logger.server";
@@ -239,17 +239,24 @@ async function authoriseDoor(
   eventSlug: string,
   scannerToken: string | undefined,
 ): Promise<
-  | { ok: true; checkIn: boolean; permissions: ScannerPermissionSet; redeemedBy?: string }
+  | {
+      ok: true;
+      checkIn: boolean;
+      permissions: ScannerPermissionSet;
+      pairedId?: string;
+      redeemedBy?: string;
+    }
   | { ok: false }
 > {
   if (scannerToken && isValidScannerToken(scannerToken)) {
-    const link = await resolveScannerLink(scannerToken);
+    const link = await resolveScannerLink(scannerToken, getCookie("mah-door-browser"));
     if (link && link.eventSlug === eventSlug && link.checkpointId === null) {
       if (action === "checkIn" && !link.permissions.checkIn) return { ok: false };
       return {
         ok: true,
         checkIn: link.permissions.checkIn,
         permissions: link.permissions,
+        pairedId: link.pairedId,
         redeemedBy: link.label,
       };
     }
@@ -277,6 +284,7 @@ export const redeemTicketFn = createServerFn({ method: "POST" })
         return yield* tickets.redeem({
           scanned: data.scanned,
           eventSlug: data.eventSlug,
+          pairedId: auth.pairedId,
           redeemedBy: auth.redeemedBy ?? data.redeemedBy,
           offline: data.offline,
         });
@@ -298,7 +306,7 @@ export const undoCheckInFn = createServerFn({ method: "POST" })
     const result = await runEventOperationsResult(
       Effect.gen(function* () {
         const tickets = yield* TicketsService;
-        return yield* tickets.undoDoorCheckIn(data.ticketId, data.eventSlug);
+        return yield* tickets.undoDoorCheckIn(data.ticketId, data.eventSlug, auth.pairedId);
       }),
     );
     return { ok: result.ok && result.value };

@@ -1,9 +1,9 @@
-import { useEffect } from "react";
+import { useEffect, useState } from "react";
 import { Link, createFileRoute } from "@tanstack/react-router";
 
 import { SITE_NAME } from "@/lib/shared/config";
 import { buildSeoHead } from "@/lib/shared/seo";
-import { getScannerPageFn } from "@/features/tickets/scanner.functions";
+import { pairSecurityFn, getScannerPageFn } from "@/features/tickets/scanner.functions";
 import { forgetScanner, rememberScanner } from "@/features/tickets/scanner-memory";
 import { DoorGuestList, DoorScanner } from "@/features/tickets/ui/DoorScanner";
 import { CheckpointScanner } from "@/features/tickets/ui/CheckpointScanner";
@@ -86,6 +86,45 @@ function DeadLink({ token }: { token: string }) {
   );
 }
 
+function PairPhone() {
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
+  async function pair() {
+    setBusy(true);
+    try {
+      const code = new URLSearchParams(window.location.hash.slice(1)).get("pair") ?? "";
+      const result = await pairSecurityFn({ data: { code } });
+      if (result.token) {
+        window.location.replace("/scan/" + result.token);
+        return;
+      }
+      setError("Pairing is closed or this phone was turned off. Ask the organiser.");
+    } catch {
+      setError("Check your connection and try again.");
+    }
+    setBusy(false);
+  }
+  return (
+    <main id="main" className="mx-auto max-w-md space-y-5 px-6 py-16">
+      <p className="font-mono text-xs">milk &amp; henny · door</p>
+      <h1 className="font-serif text-3xl">Pair this phone</h1>
+      <p>
+        Open in Safari or Chrome. Use this same browser for your shift. You can check tickets and
+        undo your own recent scans.
+      </p>
+      <button
+        type="button"
+        className="min-h-12 w-full rounded bg-foreground font-mono text-background"
+        disabled={busy}
+        onClick={() => void pair()}
+      >
+        {busy ? "Pairing…" : "Pair this phone"}
+      </button>
+      {error && <p role="alert">{error}</p>}
+    </main>
+  );
+}
+
 function ScanRoute() {
   const data = Route.useLoaderData();
   const { token } = Route.useParams();
@@ -102,6 +141,7 @@ function ScanRoute() {
     });
   }, [data]);
 
+  if (token === "pair") return <PairPhone />;
   if (!data.found && data.startsAt) return <Upcoming startsAt={data.startsAt} />;
   if (!data.found) return <DeadLink token={token} />;
 
@@ -116,6 +156,7 @@ function ScanRoute() {
         initialTickets={data.door.tickets}
         initialSummary={data.door.summary}
         scannerToken={data.token}
+        scannerLabel={data.label}
         scannerRole={data.role}
         scannerPermissions={data.permissions}
         initialRequests={data.requests}

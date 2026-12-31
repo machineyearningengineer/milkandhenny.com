@@ -440,6 +440,85 @@ describeWithDatabase("ticket admission operations (postgres)", () => {
       await seedDinnerCheckpoint();
     });
 
+    it("pairs once per browser with separate revocation, counts and undo", async () => {
+      const { startPairing, pairSecurity, renamePaired, stopPairing } =
+        await import("@/features/tickets/scanner-links.server");
+      const { redeemTicket, undoDoorCheckIn } = await import("@/features/tickets/tickets.server");
+      const window = await startPairing(SLUG);
+      if (!window) throw Error("missing window");
+      const a = "browser-one",
+        b = "browser-two";
+      const [one, again, two] = await Promise.all(
+        [a, a, b].map((id) => pairSecurity(window.code, id)),
+      );
+      if (!one || !two) throw Error("missing phone");
+      expect(one).toEqual(again);
+      expect(one).not.toEqual(two);
+      expect(await resolveScannerLink(one, b)).toBeNull();
+      expect(await resolveScannerLink(one)).toBeNull();
+      const link = await resolveScannerLink(one, a);
+      expect(link?.permissions).toEqual({
+        checkIn: true,
+        addGuests: false,
+        requestGuests: false,
+        approveRequests: false,
+      });
+      const ticket = await issueOne("entry", "Guest");
+      const scan = {
+        eventSlug: SLUG,
+        scanned: ticket.id,
+        pairedId: link!.pairedId,
+        redeemedBy: link!.label,
+      };
+      await redeemTicket(scan);
+      await redeemTicket(scan);
+      expect(await renamePaired(SLUG, one, "Sam")).toBe(true);
+      expect((await listScannerLinks(SLUG)).find((l) => l.token === one)).toMatchObject({
+        label: "Sam",
+        checkIns: 1,
+      });
+      expect(
+        await undoDoorCheckIn(ticket.id, SLUG, (await resolveScannerLink(two, b))!.pairedId),
+      ).toBe(false);
+      expect(await undoDoorCheckIn(ticket.id, SLUG, link!.pairedId)).toBe(true);
+      expect((await listScannerLinks(SLUG)).find((l) => l.token === one)?.checkIns).toBe(0);
+      await revokeScannerLink(one);
+      expect(await pairSecurity(window.code, a)).toBeNull();
+      expect(await resolveScannerLink(one, a)).toBeNull();
+      const replacement = await startPairing(SLUG);
+      const fresh = await pairSecurity(replacement!.code, a);
+      expect(fresh).toBeTruthy();
+      expect(fresh).not.toEqual(one);
+      expect(await resolveScannerLink(one, a)).toBeNull();
+      expect(await pairSecurity(window.code, "browser-three")).toBeNull();
+      await query("update scanner_pairing set closes_at=now() where event_slug=$1", [SLUG]);
+      expect(await pairSecurity(replacement!.code, "browser-three")).toBeNull();
+      const final = await startPairing(SLUG);
+      await stopPairing(SLUG);
+      expect(await pairSecurity(final!.code, "browser-three")).toBeNull();
+      expect(await resolveScannerLink(two, b)).not.toBeNull();
+    });
+
+    it("follows event renames and revised finish times for paired phones", async () => {
+      const { startPairing, pairSecurity, pairingClosesAt } =
+        await import("@/features/tickets/scanner-links.server");
+      const session = await startPairing(SLUG);
+      const token = await pairSecurity(session!.code, "browser-abc");
+      await query("update events set slug='new-door' where slug=$1", [SLUG]);
+      expect(await pairingClosesAt("new-door")).toBe(session!.closesAt);
+      for (const hours of [72, 36]) {
+        const end = new Date(Date.now() + hours * 3600000).toISOString();
+        await query("update events set ends_at=$1 where slug='new-door'", [end]);
+        expect((await resolveScannerLink(token!, "browser-abc"))?.expiresAt).toBe(end);
+        expect((await listScannerLinks("new-door"))[0].expiresAt).toBe(end);
+      }
+      await query(
+        "update events set starts_at=now()-interval '3 hours',ends_at=now()-interval '1 hour' where slug='new-door'",
+      );
+      expect(await resolveScannerLink(token!, "browser-abc")).toBeNull();
+      expect(await pairSecurity(session!.code, "browser-alt")).toBeNull();
+    });
+
     it("enforces scheduled shifts and preserves the same token on early release", async () => {
       const { updateScannerLink, upcomingScannerStart } =
         await import("@/features/tickets/scanner-links.server");
