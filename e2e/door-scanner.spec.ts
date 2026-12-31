@@ -764,7 +764,7 @@ test("a view-only door link can search and see +1s offline without starting a sh
   await expect(page.getByText("Guest list · view only")).toBeVisible();
   await expect(page.getByText("0/3 inside")).toBeVisible();
   await expect(page.getByText("Standard · +1 with Alice Early")).toBeVisible();
-  await expect(page.locator("main button, video")).toHaveCount(0);
+  await expect(page.locator("main button:not([aria-pressed]), video")).toHaveCount(0);
   await page.getByRole("listitem").filter({ hasText: "Cara Solo" }).click();
   await context.setOffline(true);
   const search = page.getByLabel("Guest name", { exact: true });
@@ -779,6 +779,46 @@ test("a view-only door link can search and see +1s offline without starting a sh
   await openDoor(page);
   await scan(page, "Cara Solo");
   await expect(result(page)).toContainText("checked in");
+});
+
+test("a venue can distinguish pending names, unanswered invitations and arrivals", async ({
+  page,
+}) => {
+  await allowCheckIn(false);
+  await setCheckedIn("Alice Early", new Date().toISOString());
+  await database.query(
+    `insert into invitation_requests (event_slug,email,name,design,signature,status)
+     values ($1,'dani@example.com','Dani Rose','cloth','{}','waiting'),
+            ($1,'eli@example.com','Declined Eli','cloth','{}','out')`,
+    [eventSlug],
+  );
+  await database.query(
+    `insert into invitation_plus_ones(ticket_id,guest_name,guest_email,relation)
+     values ($1,'Dani','dani@example.com','private relation'),
+            ($1,'Unanswered Uma','uma@example.com',null),
+            ($2,'Uma','uma@example.com',null)`,
+    [tickets["Alice Early"], tickets["Cara Solo"]],
+  );
+  const response = await page.goto(scannerPath, { waitUntil: "domcontentloaded" });
+  await waitForAppHydration(page);
+  const html = await response!.text();
+  for (const hidden of ["dani@example.com", "Declined Eli", "Unanswered Uma", "private relation"])
+    expect(html).not.toContain(hidden);
+  await expect(page.getByText("Potential attendance").locator("..")).toHaveText(
+    "Potential attendance5",
+  );
+  await page.getByRole("button", { name: "1 Pending approval" }).click();
+  await expect(page.getByRole("listitem")).toHaveCount(1);
+  await expect(page.getByRole("listitem")).toContainText("Dani Rose");
+  await expect(page.getByRole("listitem")).toContainText("+1 with Alice Early");
+  await page.getByLabel("Guest name", { exact: true }).fill("Cara");
+  await expect(page.getByText("No guests found.")).toBeVisible();
+  await page.getByLabel("Guest name", { exact: true }).clear();
+  await page.getByRole("button", { name: "1 Inside" }).click();
+  await expect(page.getByRole("listitem")).toHaveCount(1);
+  await expect(page.getByRole("listitem")).toContainText("Alice Early");
+  await page.getByRole("button", { name: "3 Confirmed" }).click();
+  await expect(page.getByRole("listitem")).toHaveCount(3);
 });
 
 test("a stale scanner cannot undo or redeem after the link becomes view only", async ({ page }) => {

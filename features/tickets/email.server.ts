@@ -320,9 +320,14 @@ async function invitationEmail(
   if (input.kind === "event-team" || input.tickets.length !== 1 || !ticket) return null;
   let reply: SavedReply | null;
   let canBring = false;
+  let hasInvitedGuest = false;
   try {
     reply = await replyForOrder(ticket.orderId);
-    if (reply) canBring = (await plusOnesLeft(ticket.id)).left > 0;
+    if (reply) {
+      const { allowed, left } = await plusOnesLeft(ticket.id);
+      canBring = left > 0;
+      hasInvitedGuest = left < allowed;
+    }
   } catch (error) {
     log.error("tickets.email", "Invitation lookup failed; sending the standard email", {}, error);
     return null;
@@ -338,6 +343,7 @@ async function invitationEmail(
     calendarUrl: buildTicketIcsUrl(input.origin, ticketId),
     qrContentId,
     canBring,
+    hasInvitedGuest,
     origin: input.origin,
   });
 }

@@ -157,7 +157,7 @@ async function plusOnes(hostId: string): Promise<PlusOne[]> {
     standing: row.is_in
       ? "in"
       : row.status === "waiting"
-        ? "waiting for a yes"
+        ? "Pending approval"
         : row.status === "out"
           ? "not this time"
           : "hasn't RSVP'd yet",

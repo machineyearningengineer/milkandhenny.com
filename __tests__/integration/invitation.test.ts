@@ -62,6 +62,7 @@ import {
   listWall,
   plusOnesLeft,
   readAdminView,
+  venueRsvps,
   readWallExtras,
   rotateWallToken,
   saveNote,
@@ -493,6 +494,7 @@ describeWithDatabase("invitation (postgres)", () => {
     );
     expect(lastEmail()).toMatchObject({ to: email, subject: "Ada wants you there" });
 
+    expect((await venueRsvps(SLUG)).unanswered).toBe(1);
     // The +1 waits like anyone else, under the person who named them, and can't bring anybody.
     await answer(email, "Kemi Ade");
     expect(lastEmail().text).not.toContain("Add my +1");
@@ -506,6 +508,7 @@ describeWithDatabase("invitation (postgres)", () => {
 
     // A yes moves the +1 to the ticket, so there isn't a second one to give away.
     await approveRequest(ada.id, context);
+    expect(lastEmail().text).toContain("Check +1 status");
     expect(lastEmail().text).not.toContain("Add my +1");
     view = await readAdminView(SLUG);
     expect(view.plusOnes).toMatchObject([
@@ -514,7 +517,14 @@ describeWithDatabase("invitation (postgres)", () => {
     const [{ id: ticketId }] = await query<{ id: string }>("select id from tickets");
     expect(await plusOnesLeft(ticketId)).toEqual({ allowed: 1, left: 0 });
     expect(await bring("sam@example.com")).toMatchObject({ ok: false, status: 404 });
+    expect(view.replies).toHaveLength(1);
+    expect(view.requests).toMatchObject([{ id: kemi.id, status: "waiting" }]);
+    expect(await venueRsvps(SLUG)).toEqual({
+      pending: [{ holderName: "Kemi Ade", inviter: "Ada Lovelace" }],
+      unanswered: 0,
+    });
     await approveRequest(kemi.id, context);
+    expect(await venueRsvps(SLUG)).toEqual({ pending: [], unanswered: 0 });
     expect((await getDoorParties(SLUG)).size).toBe(1);
   });
 

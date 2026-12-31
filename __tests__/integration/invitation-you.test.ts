@@ -168,6 +168,29 @@ describeWithDatabase("a guest's own page (postgres)", () => {
     expect(html).toContain("<em>in</em>");
   });
 
+  it("shows a separately pending +1 after approving only the inviter", async () => {
+    await seed({ approval: true });
+    const host = await answer();
+    if (!("waiting" in host) || !host.check) throw new Error("Expected waiting host");
+    await invitePlusOne(
+      { fix: host.check.fix, name: "Kemi Ade", email: "kemi@example.com" },
+      context,
+    );
+    await answer("kemi@example.com", "Kemi Ade");
+    const [ada, kemi] = await query<{ id: string }>(
+      "select id from invitation_requests order by email",
+    );
+    await approveRequest(ada.id, context);
+    await signInAs("ada@example.com");
+    const page = async () => (await visit("/shiny-shokoto?manage=1")).text();
+    const html = await page();
+    expect(html).toContain("Show my ticket");
+    expect(html).toContain("Your +1: Kemi");
+    expect(html).toContain("<em>Pending approval</em>");
+    await approveRequest(kemi.id, context);
+    expect(await page()).toContain("<em>in</em>");
+  });
+
   it("opens the code on the night, and only for somebody signed in", async () => {
     await seed();
     const ticket = await ticketFor();
