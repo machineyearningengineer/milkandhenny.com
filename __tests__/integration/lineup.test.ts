@@ -34,7 +34,7 @@ describeWithDatabase("line-up board (postgres)", () => {
         where slot.big_moment and song.must_play`,
     );
     await query("update lineup_slots set dj_name = null, token_hash = null, vibe = null");
-    await query("update lineup_boards set locked = false");
+    await query("update lineup_boards set locked = false, public_claims = true");
   });
 
   const at = (board: LineupBoard, startsAt: number) => {
@@ -57,6 +57,18 @@ describeWithDatabase("line-up board (postgres)", () => {
     const claimed = await claimLineupSlot(guest, { slotId, name, vibe: "" });
     return { slotId, viewer: { owner: false, token: claimed.token }, ...claimed };
   };
+
+  it("lets Abel reserve assignments without closing requests or taking away DJ access", async () => {
+    const dj = await claim(1410, "DJ One");
+    const action = { type: "set-public-claims", enabled: false } as const;
+    await expect(editLineup(guest, action)).rejects.toThrow("Only Abel");
+    const board = await editLineup(abel, action);
+    expect(board).toMatchObject({ locked: false, publicClaims: false });
+    await expect(claim(1380, "DJ Two")).rejects.toThrow("arranging");
+    expect((await getLineupBoard(dj.viewer)).viewer.slotId).toBe(dj.slotId);
+    await editLineup(abel, { ...action, enabled: true });
+    await claim(1380, "DJ Two");
+  });
 
   it("should start with a mix, eight open slots, the bars and a public board free of private fields", async () => {
     const board = await getLineupBoard(guest);
@@ -540,6 +552,7 @@ describeWithDatabase("line-up board (postgres)", () => {
     expect(board.songs).toEqual(songs);
   });
   it("shares demand with DJs and keeps requesters private to the owner", async () => {
+    await editLineup(abel, { type: "set-public-claims", enabled: false });
     const people = await query<{ id: string }>(
       "insert into event_people(canonical_name) values ('Ada'),('Grace') returning id",
     );

@@ -171,7 +171,7 @@ export function SlotSheet({
         )}
         {!slot?.djName && (
           <SheetCheckbox
-            label="DJs can claim this slot"
+            label="DJ set (can be assigned)"
             checked={claimable}
             onChange={(next) => {
               setClaimable(next);

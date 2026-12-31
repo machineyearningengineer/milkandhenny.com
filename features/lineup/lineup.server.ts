@@ -78,9 +78,12 @@ type BarRow = {
  * Votes for existing songs can share the board lock. Edits, new songs and
  * removals need exclusivity because they can change the board or delete songs.
  */
-async function lockBoard(client: PoolClient, shared = false): Promise<{ locked: boolean }> {
-  const { rows } = await client.query<{ locked: boolean }>(
-    `select locked from lineup_boards where slug = $1 for ${shared ? "share" : "update"}`,
+async function lockBoard(
+  client: PoolClient,
+  shared = false,
+): Promise<{ locked: boolean; public_claims: boolean }> {
+  const { rows } = await client.query<{ locked: boolean; public_claims: boolean }>(
+    `select locked, public_claims from lineup_boards where slug = $1 for ${shared ? "share" : "update"}`,
     [LINEUP_BOARD],
   );
   if (!rows[0]) throw new LineupError("The line-up is not available right now.");
@@ -88,8 +91,8 @@ async function lockBoard(client: PoolClient, shared = false): Promise<{ locked: 
 }
 
 async function readBoard(client: PoolClient, viewer: LineupViewer): Promise<LineupBoard> {
-  const boards = await client.query<{ locked: boolean }>(
-    "select locked from lineup_boards where slug = $1",
+  const boards = await client.query<{ locked: boolean; public_claims: boolean }>(
+    "select locked, public_claims from lineup_boards where slug = $1",
     [LINEUP_BOARD],
   );
   if (!boards.rows[0]) throw new LineupError("The line-up is not available right now.");
@@ -132,6 +135,7 @@ async function readBoard(client: PoolClient, viewer: LineupViewer): Promise<Line
   const hash = viewer.token ? hashLineupToken(viewer.token) : null;
   const mine = hash ? slots.rows.find((slot) => slot.token_hash === hash) : undefined;
   return {
+    publicClaims: boards.rows[0].public_claims,
     locked: boards.rows[0].locked,
     slots: slots.rows.map((slot) => ({
       id: slot.id,
@@ -687,6 +691,12 @@ async function applyAction(client: PoolClient, viewer: LineupViewer, action: Lin
         (await findSong(client, action.songId)).id,
       ]);
       return;
+    case "set-public-claims":
+      await client.query("update lineup_boards set public_claims = $2 where slug = $1", [
+        LINEUP_BOARD,
+        action.enabled === true,
+      ]);
+      return;
     case "set-locked":
       await client.query("update lineup_boards set locked = $2 where slug = $1", [
         LINEUP_BOARD,
@@ -719,6 +729,8 @@ export async function claimLineupSlot(
   return transaction(async (client) => {
     const board = await lockBoard(client);
     if (board.locked && !viewer.owner) throw new LineupError(LOCKED);
+    if (!board.public_claims && !viewer.owner)
+      throw new LineupError("Abel is arranging the sets. Let him know what you’d like to play.");
     if (viewer.token) {
       const { rows } = await client.query(
         "select 1 from lineup_slots where board_slug = $1 and token_hash = $2",

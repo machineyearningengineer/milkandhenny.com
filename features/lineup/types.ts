@@ -95,6 +95,7 @@ export type LineupSong = {
 };
 
 export type LineupBoard = {
+  publicClaims: boolean;
   locked: boolean;
   slots: LineupSlot[];
   bars: LineupBar[];
@@ -171,6 +172,7 @@ export type LineupAction =
       song: OwnerSongInput;
     }
   | { type: "delete-song"; songId: string }
+  | { type: "set-public-claims"; enabled: boolean }
   | { type: "set-locked"; locked: boolean };
 
 export type LineupResult =

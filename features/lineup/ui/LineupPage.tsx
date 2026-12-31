@@ -298,7 +298,14 @@ export function LineupPage() {
       key={slot.id}
       onHighlight={owner ? () => setSheet({ kind: "slot", slotId: slot.id }) : undefined}
       claiming={
-        claiming === slot.id && !slot.djName && !board.locked && !owner && !mySlotId ? (
+        !board.publicClaims && !owner && !slot.djName && slot.claimable ? (
+          "DJ to be announced"
+        ) : board.publicClaims &&
+          claiming === slot.id &&
+          !slot.djName &&
+          !board.locked &&
+          !owner &&
+          !mySlotId ? (
           <input
             name="djName"
             required
@@ -491,7 +498,7 @@ export function LineupPage() {
           </button>
         </details>
       );
-    if (slot.djName || mySlotId || !slot.claimable) return null;
+    if (!board.publicClaims || slot.djName || mySlotId || !slot.claimable) return null;
     if (claiming === slot.id)
       return (
         <form
@@ -565,9 +572,11 @@ export function LineupPage() {
       ? "The line-up is locked. Here’s the night."
       : mySlotId
         ? "Tap songs to add them, or paste your own list."
-        : openCount > 0
-          ? "DJs: tap an open time to claim it, then play what you want."
-          : "Every slot is taken. Here’s the night.";
+        : !board.publicClaims
+          ? "Two 30-minute sets each. Feel out the room, then come back and lock in. Each set has a focus. The songs are inspiration. Blend genres and bring your own tunes. B2Bs welcome. I’ll sort timings and pairings once everyone’s in."
+          : openCount > 0
+            ? "DJs: tap an open time to claim it, then play what you want."
+            : "Every slot is taken. Here’s the night.";
   return (
     <main id="main" className="lineup min-h-dvh">
       <div className={`px-5 pt-6 lg:px-8 ${target ? "pb-32" : "pb-16"}`}>
@@ -628,6 +637,20 @@ export function LineupPage() {
                 className="mh-action"
               >
                 timed cues
+              </button>
+              <button
+                type="button"
+                aria-pressed={board.publicClaims}
+                disabled={saving || board.locked}
+                onClick={() =>
+                  void edit(
+                    { type: "set-public-claims", enabled: !board.publicClaims },
+                    board.publicClaims ? "Only you can assign sets." : "DJs can claim open sets.",
+                  )
+                }
+                className="mh-action"
+              >
+                {board.publicClaims ? "stop public slot claims" : "allow public slot claims"}
               </button>
               <button
                 type="button"

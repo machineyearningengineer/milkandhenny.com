@@ -25,6 +25,19 @@ export function SlotDetails({
   function detail(field: SlotEdit["field"]) {
     const before = slot[field] ?? "";
     const content = before || (field === "sound" ? "Add note" : "Open");
+    // Leave the saved notes and any custom set titles intact.
+    if (
+      !editable &&
+      slot.startsAt === 1320 &&
+      field === "sound" &&
+      before === "afro R&B, then old-school afrobeats from about 10:30"
+    )
+      return "Thinking R&B and a little pop to start, easing into old-school Afrobeats.";
+    if (!editable && field === "vibe" && before === slot.defaultVibe) {
+      if (slot.startsAt === 1380 && before === "Perreo") return "Reggaeton into dancehall";
+      if (slot.startsAt === 1410 && before === "Bashment ting")
+        return "Bashment with room for reggaeton";
+    }
     if (!editable) return before || (field === "djName" ? "Open" : null);
     const label = labels[field] + " at " + formatTime(slot.startsAt);
     if (draft?.field !== field)
