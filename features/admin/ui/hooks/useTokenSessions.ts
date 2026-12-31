@@ -1,5 +1,6 @@
 "use client";
 
+import { useAdminToggle } from "./useAdminChoice";
 import { useCallback, useMemo, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { adminTokenSessionsQuery } from "@/features/auth/token-sessions.queries";
@@ -28,7 +29,7 @@ export function useTokenSessions(params: { isAuthed: boolean }) {
   const loading = sessionsQuery.isFetching;
   const loadError = sessionsQuery.error?.message ?? null;
   const [query, setQuery] = useState("");
-  const [showInactive, setShowInactive] = useState(false);
+  const [showInactive, setShowInactive] = useAdminToggle("sessions-inactive");
   const [showAll, setShowAll] = useState(false);
 
   const refetch = sessionsQuery.refetch;

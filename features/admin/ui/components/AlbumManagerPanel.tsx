@@ -1,3 +1,4 @@
+import { useAdminFilterKey } from "../hooks/useAdminChoice";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { adminAlbumsQuery } from "@/features/media/admin-albums.queries";
@@ -96,7 +97,7 @@ export function AlbumManagerPanel({
   const albumQuery = useQuery(adminAlbumsQuery);
   const albums: Album[] = albumQuery.data ?? EMPTY_ALBUMS;
   const loading = albumQuery.isFetching;
-  const [selectedSlugState, setSelectedSlug] = useState("");
+  const [selectedSlugState, setSelectedSlug] = useAdminFilterKey("album-slug");
   const selectedSlug = albums.some((album) => album.slug === selectedSlugState)
     ? selectedSlugState
     : (albums[0]?.slug ?? "");
@@ -159,7 +160,7 @@ export function AlbumManagerPanel({
         setError(caught instanceof Error ? caught.message : "Failed to load albums");
       }
     },
-    [queryClient],
+    [queryClient, setSelectedSlug],
   );
 
   // Keyed on the slug, not the derived album object: `replaceAlbum` swaps in

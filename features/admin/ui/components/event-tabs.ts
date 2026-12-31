@@ -3,15 +3,17 @@ import type { EventRecord } from "@/features/events/types";
 import { INVITATION_EVENT_SLUG } from "@/features/invitation/types";
 
 /** `add` is the guest list with the add form already open. */
-export type EventTab =
-  | "guests"
-  | "add"
-  | "invitation"
-  | "door"
-  | "messages"
-  | "photos"
-  | "best-dressed"
-  | "details";
+export const EVENT_TABS = [
+  "guests",
+  "add",
+  "invitation",
+  "door",
+  "messages",
+  "photos",
+  "best-dressed",
+  "details",
+] as const;
+export type EventTab = (typeof EVENT_TABS)[number];
 
 type Tab = { id: EventTab; label: string };
 

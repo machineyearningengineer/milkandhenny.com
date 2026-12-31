@@ -16,6 +16,7 @@ import { formatLondonDateTime } from "../format";
 import { PersonFiles } from "./PersonFiles";
 import { DANGER, Group, MAIN, QUIET, Row } from "./PersonParts";
 import { AdminLoadError, AdminLoading } from "./AdminLoadState";
+import { useAdminChoice } from "../hooks/useAdminChoice";
 import { useRemembered } from "../hooks/useRemembered";
 import { AdminStatus } from "./AdminStatus";
 import { AdminTextField as Field } from "./AdminTextField";
@@ -114,7 +115,12 @@ export function PeoplePanel({
   const hydrated = useHasMounted();
   const [query, setQuery] = useRemembered("people-search", initialSearch);
   const [search, setSearch] = useState(initialSearch);
-  const [show, setShow] = useRemembered<Show>("people-show", "everyone", SHOWS);
+  const [show, setShow] = useAdminChoice<Show>(
+    "people-show",
+    "everyone",
+    SHOWS,
+    initialSearch ? "everyone" : undefined,
+  );
   const lastOpened = useRef<string>(undefined);
 
   useEffect(() => {

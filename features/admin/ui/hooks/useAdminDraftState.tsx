@@ -67,6 +67,11 @@ export function AdminDraftProvider({ scope, children }: { scope: string; childre
   );
 }
 
+/** Which admin this is, so two people sharing a browser keep their own drafts and lists. */
+export function useAdminScope(): string {
+  return useContext(DraftContext)?.scope ?? "admin";
+}
+
 /** Tab-scoped working copies contain content only, never credentials. Saving the initial value clears recovery. */
 export function useAdminDraftState<T>(
   key: string,

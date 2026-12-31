@@ -2,9 +2,16 @@
 
 import { useState, type ReactNode } from "react";
 
+import { adminMemoryKey, writeAdminMemory } from "../admin-memory";
+import { useAdminScope } from "../hooks/useAdminDraftState";
 import { AppSelect } from "@/components/AppSelect";
 import {
   countGuests,
+  visibleGuests,
+  approvalSummary,
+  matchingRequests,
+  rsvpDate,
+  type GuestCriteria,
   GUEST_FILTERS,
   isUnknown,
   showGuests,
@@ -18,12 +25,15 @@ import {
   INVITATION_PATH,
   type InvitationSignature,
 } from "@/features/invitation/types";
+import { useActionDialog } from "@/hooks/useActionDialog";
+import { GuestFilters, defaults, readGuestFilters } from "./GuestFilters";
 import { AdminStatus } from "./AdminStatus";
 
 const ACTION =
   "min-h-11 px-2 font-mono text-micro underline underline-offset-4 theme-muted hover:text-foreground disabled:opacity-50";
 
 function Signature({ name, signature }: { name: string; signature: InvitationSignature }) {
+  if (!signature || !("typed" in signature || "strokes" in signature)) return null;
   if ("typed" in signature) {
     return <span className="font-serif text-xl italic">{signature.typed}</span>;
   }
@@ -191,6 +201,7 @@ function Person({
           <AdminStatus tone={tone}>
             {guest.state === "in" && guest.reply.arrivedAt ? "here" : label}
           </AdminStatus>
+          {answer && <span className="theme-muted">RSVP {rsvpDate(guest.at)}</span>}
           {design ? (
             <a
               className="inline-flex min-h-11 items-center text-foreground underline decoration-dotted underline-offset-4 hover:decoration-solid"
@@ -382,6 +393,9 @@ function Actions({
 
 /** Everyone, with each +1 under the person bringing them. */
 export function InvitationGuests({
+  eventSlug,
+  spaces,
+  approve,
   groups,
   busy,
   change,
@@ -389,6 +403,9 @@ export function InvitationGuests({
   onRefresh,
   onDownload,
 }: {
+  eventSlug: string;
+  spaces?: number;
+  approve: (guests: ListedGuest[]) => Promise<boolean>;
   groups: GuestGroup[];
   busy: boolean;
   change: Change;
@@ -396,39 +413,127 @@ export function InvitationGuests({
   onRefresh: () => void;
   onDownload: () => void;
 }) {
-  const [filter, setFilter] = useState<GuestFilter>("all");
+  const storageKey = adminMemoryKey(useAdminScope(), "guest-filters:" + eventSlug);
+  const [criteria, setCriteria] = useState(() => readGuestFilters(storageKey));
+  const { filter, sort } = criteria;
   const [search, setSearch] = useState("");
-  const [sort, setSort] = useState<GuestSort>("needs-you");
-  const counts = countGuests(groups);
-  const shown = showGuests(groups, { filter, search, sort });
-  const row = { busy, change, turnAway };
+  const [selected, setSelected] = useState(new Set<string>());
+  const { confirm, dialog } = useActionDialog();
+  const update = (patch: Partial<GuestCriteria>) => {
+    const next = { ...criteria, ...patch };
+    setCriteria(next);
+    if (Object.keys(patch).some((key) => key !== "sort")) setSelected(new Set());
+    writeAdminMemory(storageKey, patch === defaults ? null : JSON.stringify(next));
+  };
+  const counts = countGuests(showGuests(groups, { ...criteria, filter: "all", search }));
+  const shown = showGuests(groups, { ...criteria, search });
+  const matching = matchingRequests(shown, search);
+  // A refresh or an inline edit can move someone outside the visible list.
+  const visibleSelection = new Set(
+    shown
+      .flatMap(visibleGuests)
+      .filter((g) => selected.has(g.key))
+      .map((g) => g.key),
+  );
+  const { guests, additional, pending } = approvalSummary(groups, visibleSelection);
+  const total = guests.length;
+  const over = spaces !== undefined && total > spaces;
+  const select = (people: ListedGuest[]) => setSelected(new Set(people.map((g) => g.key)));
+  const review = async () => {
+    if (busy || !total || over) return;
+    const ok = await confirm({
+      title: `Let ${total} ${total === 1 ? "person" : "people"} in?`,
+      description: (
+        <>
+          <p>
+            {total - additional} primary · {additional} additional
+          </p>
+          <p>
+            {pending > 0
+              ? `${pending} associated +1${pending === 1 ? " stays" : "s stay"} pending. `
+              : ""}
+            {total} ticket {total === 1 ? "email" : "emails"} will be sent now.
+          </p>
+          <ul
+            aria-label="Ticket recipients"
+            className="mt-3 max-h-[30dvh] overflow-y-auto text-left font-mono text-xs"
+          >
+            {guests.map((g) => (
+              <li key={g.key} className="break-words border-t theme-border py-2">
+                {g.name}
+                {g.inviter && ` · +1 of ${g.inviter}`}
+                <br />
+                {g.email}
+              </li>
+            ))}
+          </ul>
+        </>
+      ),
+      confirmLabel: "Let them in",
+    });
+    if (ok && (await approve(guests))) setSelected(new Set());
+  };
+  const row = { busy: busy || total > 0, change, turnAway };
+  const person = (guest: ListedGuest) => (
+    <div className="flex items-start gap-2">
+      {guest.state === "waiting" && (
+        <label className="mt-4 flex size-11 shrink-0 cursor-pointer items-center justify-center">
+          <input
+            type="checkbox"
+            className="size-5 accent-current"
+            aria-label={`Select ${guest.name}`}
+            checked={selected.has(guest.key)}
+            disabled={busy}
+            onChange={(e) => {
+              const next = new Set(selected);
+              if (e.target.checked) next.add(guest.key);
+              else next.delete(guest.key);
+              setSelected(next);
+            }}
+          />
+        </label>
+      )}
+      <div className="min-w-0 flex-1">
+        <Person busy={row.busy} change={change} guest={guest}>
+          {!total && <Actions guest={guest} {...row} />}
+        </Person>
+      </div>
+    </div>
+  );
 
   return (
     <div className="mt-6">
-      <div className="flex flex-wrap items-center gap-3">
-        <input
-          type="search"
-          value={search}
-          onChange={(event) => setSearch(event.target.value)}
-          placeholder="name, email or Instagram"
-          aria-label="Search guests"
-          className="min-h-11 min-w-0 flex-1 basis-56 rounded border theme-border bg-transparent px-3 font-mono text-base"
-        />
-        <AppSelect
-          value={sort}
-          options={SORTS}
-          ariaLabel="Sort guests"
-          onValueChange={(value) => setSort(value as GuestSort)}
-        />
-      </div>
-      <div role="group" aria-label="Show" className="mt-2 flex flex-wrap gap-x-4">
-        {GUEST_FILTERS.filter((name) => name === "all" || name === filter || counts[name] > 0).map(
-          (name) => (
+      {dialog}
+      <fieldset disabled={busy} className="min-w-0">
+        <div className="flex flex-wrap items-center gap-3">
+          <input
+            type="search"
+            value={search}
+            onChange={(event) => {
+              setSearch(event.target.value);
+              setSelected(new Set());
+            }}
+            placeholder="name, email or Instagram"
+            aria-label="Search guests"
+            className="min-h-11 min-w-0 flex-1 basis-56 rounded border theme-border bg-transparent px-3 font-mono text-base"
+          />
+          <AppSelect
+            value={sort}
+            options={SORTS}
+            ariaLabel="Sort guests"
+            onValueChange={(value) => update({ sort: value as GuestSort })}
+          />
+        </div>
+        <GuestFilters value={criteria} update={update} />
+        <div role="group" aria-label="Show" className="mt-2 flex flex-wrap gap-x-4">
+          {GUEST_FILTERS.filter(
+            (name) => name === "all" || name === filter || counts[name] > 0,
+          ).map((name) => (
             <button
               key={name}
               type="button"
               aria-pressed={filter === name}
-              onClick={() => setFilter(name)}
+              onClick={() => update({ filter: name })}
               className={`min-h-11 font-mono text-micro ${
                 filter === name
                   ? "font-bold text-foreground underline underline-offset-4"
@@ -437,9 +542,48 @@ export function InvitationGuests({
             >
               {FILTER_LABEL[name]} {counts[name]}
             </button>
-          ),
-        )}
-      </div>
+          ))}
+        </div>
+        <div className="flex flex-wrap items-center gap-x-3 border-t theme-border font-mono text-micro">
+          <button
+            type="button"
+            className={ACTION}
+            onClick={() => {
+              setSearch("");
+              update(defaults);
+            }}
+          >
+            Reset filters and sort
+          </button>
+          {criteria.from && criteria.to && criteria.from > criteria.to ? (
+            <span role="alert">Choose an end date on or after the start date.</span>
+          ) : null}
+          {matching.length > 0 && (
+            <>
+              <button type="button" className={ACTION} onClick={() => select(matching)}>
+                Select all matching ({matching.length})
+              </button>
+              {([false, true] as const).map((plus) => {
+                const subset = matching.filter((g) => !!g.inviter === plus);
+                return subset.length ? (
+                  <button
+                    key={String(plus)}
+                    type="button"
+                    className={ACTION}
+                    onClick={() => select(subset)}
+                  >
+                    Select {plus ? "+1s" : "primary guests"} only ({subset.length})
+                  </button>
+                ) : null;
+              })}
+            </>
+          )}
+        </div>
+        <p className="font-mono text-micro theme-muted">
+          Only waiting RSVPs can be selected. Each +1 has their own checkbox. Changing filters or
+          search clears your selection.
+        </p>
+      </fieldset>
       {shown.length === 0 ? (
         <p className="mt-2 border-y theme-border py-5 font-mono text-xs theme-faint">
           {groups.length === 0 ? "nobody has answered yet" : "nobody matches that"}
@@ -453,18 +597,12 @@ export function InvitationGuests({
                   {guest.name} is {STATE[guest.state].label}, and bringing
                 </p>
               ) : (
-                <Person busy={busy} change={change} guest={guest}>
-                  <Actions guest={guest} {...row} />
-                </Person>
+                person(guest)
               )}
               {plusOnes.length > 0 ? (
                 <ul aria-label={`${guest.name}'s +1s`} className="mb-4 pl-6 sm:pl-12">
                   {plusOnes.map((plusOne) => (
-                    <li key={plusOne.key}>
-                      <Person busy={busy} change={change} guest={plusOne}>
-                        <Actions guest={plusOne} {...row} />
-                      </Person>
-                    </li>
+                    <li key={plusOne.key}>{person(plusOne)}</li>
                   ))}
                 </ul>
               ) : null}
@@ -472,8 +610,34 @@ export function InvitationGuests({
           ))}
         </ul>
       )}
+      {total > 0 && (
+        <div className="sticky bottom-[calc(4rem+env(safe-area-inset-bottom))] sm:bottom-2 z-10 flex flex-wrap items-center justify-between gap-x-3 rounded-xl border theme-border bg-background px-4 py-2 font-mono text-xs shadow-lg">
+          <span role="status">
+            {total} selected · {additional} +1s{over ? ` · only ${spaces} spaces left` : ""}
+          </span>
+          <button type="button" className={ACTION} disabled={busy} onClick={() => select([])}>
+            Clear selection
+          </button>
+          <button
+            type="button"
+            className="min-h-11 rounded-full bg-foreground px-4 text-background disabled:opacity-50"
+            disabled={busy || over}
+            onClick={() => void review()}
+          >
+            Let in selected
+          </button>
+        </div>
+      )}
       <div className="flex gap-x-3">
-        <button type="button" className={ACTION} disabled={busy} onClick={onRefresh}>
+        <button
+          type="button"
+          className={ACTION}
+          disabled={busy}
+          onClick={() => {
+            select([]);
+            onRefresh();
+          }}
+        >
           refresh
         </button>
         {groups.length > 0 ? (

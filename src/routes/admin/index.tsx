@@ -30,7 +30,7 @@ import {
   namedAdminGrantsQuery,
 } from "@/features/attendee-operations/admin-settings.queries";
 import { createFileRoute, useLocation } from "@tanstack/react-router";
-import { lazy, Suspense } from "react";
+import { lazy, Suspense, useEffect } from "react";
 import { AdminDraftProvider } from "@/features/admin/ui/hooks/useAdminDraftState";
 import { SITE_NAME } from "@/lib/shared/config";
 import {
@@ -59,6 +59,11 @@ import {
 import { buildSeoHead } from "@/lib/shared/seo";
 import { AdminPasskey } from "@/features/admin/ui/components/AdminPasskey";
 import {
+  isPlainAdminAddress,
+  lastAdminLocation,
+  rememberAdminLocation,
+} from "@/features/admin/ui/admin-memory";
+import {
   adminReturnTo,
   adminSignInMessage,
   parseAdminSignInState,
@@ -75,7 +80,8 @@ export const Route = createFileRoute("/admin/")({
   validateSearch: (
     search: Record<string, unknown>,
   ): {
-    view: AdminSection;
+    /** Missing only on plain `/admin`, which goes to wherever this admin was last. */
+    view?: AdminSection;
     communicationTab?: CommunicationsTab;
     communicationEvent?: string;
     operationsTab?: OperationsTab;
@@ -91,7 +97,9 @@ export const Route = createFileRoute("/admin/")({
     auth?: AdminSignInState;
     next?: string;
   } => ({
-    view: isAdminSection(search.view) ? search.view : "overview",
+    ...(isPlainAdminAddress(search)
+      ? {}
+      : { view: isAdminSection(search.view) ? search.view : "overview" }),
     ...(search.eventWorkspace === "pitches" || search.eventWorkspace === "events"
       ? { eventWorkspace: search.eventWorkspace }
       : {}),
@@ -370,6 +378,7 @@ function AdminPage() {
     namedAdminPasskeyRequired,
     namedAdminHasPasskey,
   } = Route.useLoaderData();
+  const search = Route.useSearch();
   const {
     view,
     communicationTab,
@@ -385,11 +394,31 @@ function AdminPage() {
     emailQuery,
     auth: signInState,
     next,
-  } = Route.useSearch();
+  } = search;
   const currentHref = useLocation({ select: (location) => location.href });
   const signInDestination = adminReturnTo(next ?? currentHref);
   const signInError = adminSignInMessage(signInState);
   const navigate = Route.useNavigate();
+
+  useEffect(() => {
+    if (!isAuthed || !permissions || !draftScope) return;
+    const allowed = (section: AdminSection, tab?: OperationsTab) =>
+      canAccessAdminDestination({ section, operationsTab: tab }, permissions);
+    if (view) {
+      if (allowed(view, operationsTab)) rememberAdminLocation(draftScope, search);
+      return;
+    }
+    const last = lastAdminLocation(draftScope);
+    if (last?.editor && permissions.manageContent) {
+      void navigate({ to: "/admin/editor", search: {}, replace: true });
+      return;
+    }
+    // Replaced, so Back leaves the admin and never lands on an address that moves on by itself.
+    void navigate({
+      search: last && allowed(last.view, last.operationsTab) ? last : { view: "overview" },
+      replace: true,
+    });
+  }, [draftScope, isAuthed, navigate, operationsTab, permissions, search, view]);
 
   if (!isAuthed || !permissions) {
     return (
@@ -467,6 +496,13 @@ function AdminPage() {
     );
   }
 
+  if (!view)
+    return (
+      <main id="main" className="min-h-dvh">
+        <AdminDashboardFallback />
+      </main>
+    );
+
   const availableView = canAccessAdminSection(view, permissions)
     ? view
     : (firstAccessibleAdminSection(ADMIN_SECTIONS, permissions) ?? "overview");
@@ -499,6 +535,7 @@ function AdminPage() {
                 search: {
                   view: destination.section,
                   communicationTab: destination.communicationTab,
+                  communicationEvent: destination.communicationEvent,
                   operationsTab: destination.operationsTab,
                   eventWorkspace: destination.eventWorkspace,
                   tab: destination.tab,

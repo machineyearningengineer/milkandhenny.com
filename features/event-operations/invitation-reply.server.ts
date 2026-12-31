@@ -301,11 +301,26 @@ async function sendStanding(
 type Decision = { ok: true; emailed: boolean } | Failure;
 
 /** Says yes to someone who is waiting, or changes a no into a yes. */
-export async function approveRequest(id: string, context: SendContext): Promise<Decision> {
+export async function approveRequest(
+  id: string,
+  context: SendContext,
+  expected?: { email: string; name: string },
+): Promise<Decision> {
   const event = await openEvent(context.signal);
   if (!event) return { ok: false, status: 409, error: "The event is not open" };
   return (
     (await approveLocked<Decision>(event.slug, id, async (request) => {
+      if (
+        expected &&
+        (request.status !== "waiting" ||
+          request.email !== expected.email ||
+          request.name !== expected.name)
+      )
+        return {
+          ok: false,
+          status: 409,
+          error: "This RSVP changed. Review the refreshed guest list before continuing.",
+        };
       if (request.status === "in") return { ok: true, emailed: true };
       const result = await letIn(
         event,

@@ -1,5 +1,6 @@
 "use client";
 
+import { useAdminToggle } from "../../hooks/useAdminChoice";
 import { AppSelect } from "@/components/AppSelect";
 import { Link } from "@tanstack/react-router";
 import ReactMarkdown from "react-markdown";
@@ -109,7 +110,7 @@ export function WordEditSection({
   onCopySnippet,
   onAppendSnippet,
 }: WordEditSectionProps) {
-  const [editorExpanded, setEditorExpanded] = useState(false);
+  const [editorExpanded, setEditorExpanded] = useAdminToggle("editor-expanded");
   const [editorFocusMode, setEditorFocusMode] = useState(false);
   const markdownTextareaRef = useRef<HTMLTextAreaElement>(null);
 

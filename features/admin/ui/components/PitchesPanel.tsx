@@ -26,12 +26,15 @@ import {
 import { PitchSlideThumbnail } from "@/features/things/pitches/ui/PitchSlideThumbnail";
 import { useActionDialog } from "@/hooks/useActionDialog";
 import { useHasMounted } from "@/hooks/useHasMounted";
+import { useAdminChoice } from "../hooks/useAdminChoice";
 import { PitchRemindersPanel } from "./PitchRemindersPanel";
 import { AdminStatus, adminToneTextClass, adminToneForStatus } from "./AdminStatus";
 import { AppSelect } from "@/components/AppSelect";
 import { EmailAddressNotice } from "@/components/EmailAddressNotice";
 
 type AuthFetch = (url: string, options?: RequestInit) => Promise<Response>;
+const PITCH_FILTERS = ["all", "draft", "published", "archived", "trash"] as const;
+type PitchFilter = (typeof PITCH_FILTERS)[number];
 const EMPTY_PITCHES: PitchDeckAdminSummary[] = [];
 
 type PitchDetail = {
@@ -157,7 +160,7 @@ export function PitchesPanel({
   });
   const detail: PitchDetail | undefined = detailQuery.data;
   const [query, setQuery] = useState("");
-  const [filter, setFilter] = useState<"all" | "draft" | "published" | "archived" | "trash">("all");
+  const [filter, setFilter] = useAdminChoice<PitchFilter>("pitches-show", "all", PITCH_FILTERS);
   const [busy, setBusy] = useState("");
   const [detailFiles, setDetailFiles] = useState<BinaryFiles>({});
   const [form, setForm] = useState({ title: "", ownerName: "", ownerEmail: "" });
@@ -513,7 +516,7 @@ export function PitchesPanel({
           </div>
 
           <div className="mt-6 flex flex-wrap gap-3">
-            {(["all", "draft", "published", "archived", "trash"] as const).map((value) => (
+            {PITCH_FILTERS.map((value) => (
               <button
                 key={value}
                 type="button"

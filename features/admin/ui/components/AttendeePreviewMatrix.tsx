@@ -1,3 +1,4 @@
+import { useAdminChoice, useAdminToggle } from "../hooks/useAdminChoice";
 import { type FormEvent, useEffect, useMemo, useState } from "react";
 
 import { AppSelect } from "@/components/AppSelect";
@@ -94,9 +95,13 @@ function operationFor(
 }
 
 export function AttendeePreviewMatrix() {
-  const [variant, setVariant] = useState<Variant>("single ticket");
-  const [mobile, setMobile] = useState(true);
-  const [dark, setDark] = useState(false);
+  const [variant, setVariant] = useAdminChoice<Variant>(
+    "ticket-variant",
+    "single ticket",
+    VARIANTS,
+  );
+  const [mobile, setMobile] = useAdminToggle("ticket-mobile", true);
+  const [dark, setDark] = useAdminToggle("ticket-dark");
   const [showSend, setShowSend] = useState(false);
   const [recipientEmail, setRecipientEmail] = useState("");
   const [message, setMessage] = useState("");

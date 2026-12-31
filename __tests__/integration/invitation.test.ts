@@ -712,6 +712,33 @@ describeWithDatabase("invitation (postgres)", () => {
       expect(subjects()[0]).toBe("I've got you down, Ada.");
     });
 
+    it("keeps the original RSVP day when a waiting guest is approved later", async () => {
+      const id = await ask();
+      await query("update invitation_requests set created_at='2026-08-13T18:00:00Z' where id=$1", [
+        id,
+      ]);
+      expect(
+        await approveRequest(id, context, { email: "ada@example.com", name: "Ada Lovelace" }),
+      ).toMatchObject({ ok: true });
+      expect((await readAdminView(SLUG)).replies[0].createdAt).toBe("2026-08-13T18:00:00.000Z");
+    });
+
+    it("stops a reviewed batch on changed details or a subsequent decline", async () => {
+      const id = await ask();
+      const expected = { email: "ada@example.com", name: "Ada Lovelace" };
+      expect(
+        await approveRequest(id, context, { ...expected, email: "previous@example.com" }),
+      ).toMatchObject({ ok: false, status: 409 });
+      expect(await approveRequest(id, context, { ...expected, name: "Old name" })).toMatchObject({
+        ok: false,
+        status: 409,
+      });
+      expect(subjects()).toEqual([]);
+      await declineRequest(id, context);
+      expect(await approveRequest(id, context, expected)).toMatchObject({ ok: false, status: 409 });
+      expect(await query("select id from tickets")).toHaveLength(0);
+    });
+
     it("gives the ticket, the email and the wall when they are let in", async () => {
       const id = await ask();
       expect(await approveRequest(id, context)).toEqual({ ok: true, emailed: true });

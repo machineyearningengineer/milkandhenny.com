@@ -101,10 +101,11 @@ export function groupGuests(
   return [...groups.values()];
 }
 
-const everyone = ({ guest, plusOnes }: GuestGroup) => [guest, ...plusOnes];
+export const visibleGuests = ({ guest, plusOnes, context }: GuestGroup & { context?: boolean }) =>
+  context ? plusOnes : [guest, ...plusOnes];
 
 export function countGuests(groups: GuestGroup[]): Record<GuestFilter, number> {
-  const people = groups.flatMap(everyone);
+  const people = groups.flatMap(visibleGuests);
   const count = (state: ListedGuest["state"]) =>
     people.filter((guest) => guest.state === state).length;
   return {
@@ -117,10 +118,55 @@ export function countGuests(groups: GuestGroup[]): Record<GuestFilter, number> {
   };
 }
 
-function matches(guest: ListedGuest, filter: GuestFilter, search: string): boolean {
+export type GuestCriteria = {
+  filter: GuestFilter;
+  sort: GuestSort;
+  role: "all" | "primary" | "plus";
+  design: string;
+  signature: "all" | "signed" | "unsigned" | "drawn" | "typed";
+  from: string;
+  to: string;
+};
+
+const london = new Intl.DateTimeFormat("en-CA", {
+  timeZone: "Europe/London",
+  year: "numeric",
+  month: "2-digit",
+  day: "2-digit",
+});
+export const rsvpDate = (at: string) => london.format(new Date(at));
+
+function matches(
+  guest: ListedGuest,
+  filter: GuestFilter,
+  search: string,
+  extra: Partial<GuestCriteria> = {},
+): boolean {
   if (filter === "unknown" ? !isUnknown(guest) : filter !== "all" && guest.state !== filter)
     return false;
   const answer = "request" in guest ? guest.request : "reply" in guest ? guest.reply : undefined;
+  if ((extra.role === "primary" && guest.inviter) || (extra.role === "plus" && !guest.inviter))
+    return false;
+  const design = guest.state === "unanswered" ? guest.design : answer?.design;
+  if (extra.design && extra.design !== "all" && extra.design !== design) return false;
+  const mark = answer?.signature;
+  const kind =
+    mark && "typed" in mark && mark.typed?.trim()
+      ? "typed"
+      : mark && "strokes" in mark && mark.strokes?.length
+        ? "drawn"
+        : "unsigned";
+  if (
+    extra.signature &&
+    extra.signature !== "all" &&
+    (extra.signature === "signed" ? kind === "unsigned" : kind !== extra.signature)
+  )
+    return false;
+  if (extra.from || extra.to) {
+    if (!answer) return false;
+    const day = rsvpDate(guest.at);
+    if ((extra.from && day < extra.from) || (extra.to && day > extra.to)) return false;
+  }
   return [guest.name, guest.email, guest.relation, answer?.instagram, answer?.phone]
     .filter(Boolean)
     .join(" ")
@@ -134,17 +180,24 @@ function matches(guest: ListedGuest, filter: GuestFilter, search: string): boole
  */
 export function showGuests(
   groups: GuestGroup[],
-  { filter, search, sort }: { filter: GuestFilter; search: string; sort: GuestSort },
+  {
+    filter,
+    search,
+    sort,
+    ...extra
+  }: Partial<GuestCriteria> & { filter: GuestFilter; search: string; sort: GuestSort },
 ): (GuestGroup & { context: boolean })[] {
   const wanted = search.trim().toLowerCase().replace(/^@/, "");
   const shown = groups.flatMap((group) => {
-    const own = matches(group.guest, filter, wanted);
+    const own = matches(group.guest, filter, wanted, extra);
     const named = wanted && matches(group.guest, "all", wanted);
-    const plusOnes = group.plusOnes.filter((guest) => matches(guest, filter, named ? "" : wanted));
+    const plusOnes = group.plusOnes.filter((guest) =>
+      matches(guest, filter, named ? "" : wanted, extra),
+    );
     return own || plusOnes.length ? [{ guest: group.guest, plusOnes, context: !own }] : [];
   });
   const waitingSince = (group: GuestGroup) =>
-    everyone(group)
+    visibleGuests(group)
       .filter(({ state }) => state === "waiting")
       .map(({ at }) => at)
       .sort()[0];
@@ -157,4 +210,22 @@ export function showGuests(
     }
     return b.guest.at.localeCompare(a.guest.at);
   });
+}
+
+/** Search can also show a matching guest's family. Only direct hits enter a bulk selection. */
+export function matchingRequests(shown: ReturnType<typeof showGuests>, search: string) {
+  const wanted = search.trim().toLowerCase().replace(/^@/, "");
+  return shown.flatMap(visibleGuests).filter((person) => matches(person, "waiting", wanted));
+}
+
+export function approvalSummary(groups: GuestGroup[], selected: Set<string>) {
+  const guests = groups
+    .flatMap(visibleGuests)
+    .filter((g) => g.state === "waiting" && selected.has(g.key));
+  const additional = guests.filter((g) => g.inviter).length;
+  const pending = groups
+    .filter((g) => selected.has(g.guest.key))
+    .flatMap((g) => g.plusOnes)
+    .filter((p) => p.state === "waiting" && !selected.has(p.key)).length;
+  return { guests, additional, pending };
 }

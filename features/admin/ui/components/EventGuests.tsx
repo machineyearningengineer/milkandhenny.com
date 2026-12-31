@@ -14,6 +14,7 @@ import { adminGuestRequestsQuery } from "@/features/tickets/admin-guest-requests
 import type { GuestRequestRecord } from "@/features/tickets/checkpoint-types";
 import { useAdminAutoRefresh } from "../hooks/useAdminAutoRefresh";
 import { AdminFormAction } from "./AdminFormAction";
+import { useAdminChoice } from "../hooks/useAdminChoice";
 import { useRemembered } from "../hooks/useRemembered";
 import { AdminStatus, adminToneTextClass, type AdminStatusTone } from "./AdminStatus";
 import { AdminTextField as Field } from "./AdminTextField";
@@ -33,6 +34,7 @@ const FIRST_ROWS = 60;
 export type GuestState = "to arrive" | "in" | "invited" | "gone";
 const FILTERS = ["everyone", "to arrive", "in", "invited", "gone"] as const;
 type Filter = (typeof FILTERS)[number];
+const GUEST_ORDERS = ["name", "newest"] as const;
 
 const TONES: Record<GuestState, AdminStatusTone> = {
   "to arrive": "neutral",
@@ -382,13 +384,14 @@ export function EventGuests({
   permissions: GlobalAdminPermissionSet;
   startAdding?: boolean;
 }) {
-  const [query, setQuery] = useRemembered<string>(`guests-search:${event.slug}`, "");
-  const [filter, setFilter] = useRemembered<Filter>(
+  const [query, setQuery] = useRemembered(`guests-search:${event.slug}`, "");
+  const [savedFilter, setFilter] = useAdminChoice<Filter>(
     `guests-show:${event.slug}`,
     "everyone",
     FILTERS,
   );
-  const [newestFirst, setNewestFirst] = useState(false);
+  const [order, setOrder] = useAdminChoice("guests-order", "name", GUEST_ORDERS);
+  const newestFirst = order === "newest";
   const [showAll, setShowAll] = useState(false);
   const [adding, setAdding] = useState(startAdding);
   const [openTicketId, setOpenTicketId] = useState<string>();
@@ -596,6 +599,11 @@ export function EventGuests({
     }
     return result;
   }, [guests]);
+  const filters = FILTERS.filter(
+    (name) => name === "everyone" || (counts[name] > 0 && counts[name] !== counts.everyone),
+  );
+  // What was picked last time may have nobody in it now, and then it has no button to undo it.
+  const filter = filters.includes(savedFilter) ? savedFilter : "everyone";
   // Everyone means everyone coming. A search still finds cancelled and refunded tickets.
   const matches = guests.filter(
     ({ ticket, state }) =>
@@ -662,9 +670,7 @@ export function EventGuests({
 
       <div className="mt-2 flex flex-wrap items-center gap-x-4">
         <div role="group" aria-label="Show" className="flex flex-wrap gap-x-4">
-          {FILTERS.filter(
-            (name) => name === "everyone" || (counts[name] > 0 && counts[name] !== counts.everyone),
-          ).map((name) => (
+          {filters.map((name) => (
             <button
               key={name}
               type="button"
@@ -686,7 +692,7 @@ export function EventGuests({
         {guests.length > 1 ? (
           <button
             type="button"
-            onClick={() => setNewestFirst((current) => !current)}
+            onClick={() => setOrder(newestFirst ? "name" : "newest")}
             className="ml-auto min-h-11 font-mono text-xs theme-muted hover:text-foreground"
           >
             {newestFirst ? "newest first" : "a to z"}

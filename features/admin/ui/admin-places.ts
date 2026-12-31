@@ -42,6 +42,7 @@ export type AdminDestination = {
   section: AdminSection;
   operationsTab?: OperationsTab;
   communicationTab?: CommunicationsTab;
+  communicationEvent?: string;
   eventWorkspace?: "events" | "pitches";
   tab?: string;
   event?: string;

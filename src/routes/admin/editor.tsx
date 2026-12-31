@@ -1,7 +1,10 @@
+import { useEffect } from "react";
+import { rememberAdminLocation } from "@/features/admin/ui/admin-memory";
 import { Link, createFileRoute } from "@tanstack/react-router";
 import { SITE_NAME } from "@/lib/shared/config";
 import { getAdminEditorAccessFn } from "@/features/auth/auth.functions";
 import { EditorAdminClient } from "@/features/admin/ui/editor/EditorAdminClient";
+import { AdminDraftProvider } from "@/features/admin/ui/hooks/useAdminDraftState";
 import { buildSeoHead } from "@/lib/shared/seo";
 import {
   adminEditorWordQuery,
@@ -46,6 +49,10 @@ export const Route = createFileRoute("/admin/editor")({
 function AdminEditorPage() {
   const auth = Route.useLoaderData();
   const { slug } = Route.useSearch();
+  useEffect(() => {
+    if (auth.ok)
+      rememberAdminLocation(auth.draftScope, { view: "content", tab: "words", editor: true });
+  }, [auth]);
   if (!auth.ok) {
     return (
       <main id="main" className="min-h-dvh flex items-center justify-center px-6">
@@ -74,7 +81,9 @@ function AdminEditorPage() {
 
   return (
     <main id="main" className="min-h-dvh">
-      <EditorAdminClient initialSlug={slug} />
+      <AdminDraftProvider key={auth.draftScope} scope={auth.draftScope}>
+        <EditorAdminClient initialSlug={slug} />
+      </AdminDraftProvider>
     </main>
   );
 }

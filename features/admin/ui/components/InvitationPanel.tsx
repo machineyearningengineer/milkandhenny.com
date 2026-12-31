@@ -111,6 +111,8 @@ export function InvitationPanel({
       return false;
     }
     setBusy(true);
+    let completed = 0;
+    const batch = bodies[0]?.action === "approve-selected";
     let unsent = 0;
     try {
       for (const [index, body] of bodies.entries()) {
@@ -125,16 +127,23 @@ export function InvitationPanel({
           | null;
         if (!response.ok || !data) throw new Error(data?.error ?? "That didn't save");
         if (data.emailed === false) unsent++;
-        setView(data);
+        completed++;
+        if (!batch) setView(data);
       }
       onStatus(done);
       if (unsent > 0)
         onError(`Saved, but ${unsent === 1 ? "an email" : `${unsent} emails`} didn't send`);
       return true;
     } catch (error) {
-      onError(error instanceof Error ? error.message : "That didn't save");
+      if (batch)
+        onStatus(`${completed} of ${bodies.length} approved. Review the rest before retrying.`);
+      onError(
+        (error instanceof Error ? error.message : "That didn't save") +
+          (unsent ? ` ${unsent} ticket emails failed.` : ""),
+      );
       return false;
     } finally {
+      if (batch) await load();
       setBusy(false);
     }
   };
@@ -168,19 +177,6 @@ export function InvitationPanel({
   const counts = countGuests(groups);
   const arrived = view.replies.filter((reply) => reply.arrivedAt).length;
   const waiting = view.requests.filter((request) => request.status === "waiting");
-  const letInAll = async () => {
-    const sure = await confirm({
-      title: `Let all ${waiting.length} in?`,
-      description: "Everyone waiting gets a ticket by email now.",
-      confirmLabel: "Let them in",
-    });
-    if (sure) {
-      await changeAll(
-        waiting.map(({ id }) => ({ action: "approve", id })),
-        `${waiting.length} let in`,
-      );
-    }
-  };
   return (
     <section aria-labelledby="invitation-heading" className="space-y-8">
       {dialog}
@@ -216,31 +212,45 @@ export function InvitationPanel({
             : "Anyone who answers gets a ticket straight away, until the tickets run out."}
         </p>
         <div className="flex flex-wrap gap-x-3">
-          {waiting.length > 1 ? (
-            <button
-              type="button"
-              disabled={busy}
-              className={ACTION}
-              onClick={() => void letInAll()}
-            >
-              let all {waiting.length} in
-            </button>
-          ) : null}
           <button
             type="button"
             disabled={busy}
             className={ACTION}
-            onClick={() =>
-              void change(
+            onClick={async () => {
+              if (
+                view.approval &&
+                !(await confirm({
+                  title: "Automatically approve future RSVPs?",
+                  description:
+                    "Everyone who answers from now on, including +1s, will get a ticket immediately while spaces last. People already waiting stay on the list.",
+                  confirmLabel: "Turn on automatic approval",
+                }))
+              )
+                return;
+              await change(
                 { action: "approval", on: !view.approval },
                 view.approval ? "New answers get straight in" : "New answers wait for you",
-              )
-            }
+              );
+            }}
           >
-            {view.approval ? "let everyone straight in instead" : "let me say who gets in"}
+            {view.approval ? "turn on automatic approval for new RSVPs" : "let me say who gets in"}
           </button>
         </div>
         <InvitationGuests
+          key={eventSlug}
+          eventSlug={eventSlug}
+          spaces={view.spaces}
+          approve={(guests) =>
+            changeAll(
+              guests.map(({ key, name, email }) => ({
+                action: "approve-selected",
+                id: key,
+                name,
+                email,
+              })),
+              `${guests.length} let in`,
+            )
+          }
           groups={groups}
           busy={busy}
           change={change}
