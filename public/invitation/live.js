@@ -506,7 +506,7 @@ const live = (() => {
     },
     /* Said once their +1's email has gone. True whether or not Abel says who gets in. */
     brought: (name) =>
-      `I've emailed ${name} their own invite. They're not on the list until they RSVP from it.`,
+      `I've emailed ${name} their own invite. Ask them to RSVP from that email. They'll need their own ticket.`,
     async bring(name, email, relation) {
       const sent = await post("plus-one", {
         ticket: this.guest.ticket,

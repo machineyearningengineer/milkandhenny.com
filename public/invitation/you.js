@@ -107,7 +107,7 @@
       const { name } = ticket
         ? await post("/api/invitation/plus-one", { ticket, ...given })
         : await post("/shiny-shokoto", { action: "add-plus-one", id, ...given });
-      await refresh(`I've emailed ${name} their own invite.`);
+      await refresh(`I've emailed ${name} their own invite. Ask them to RSVP from that email. They'll need their own ticket.`);
     },
     async "change-plus-one"(form, given) {
       const { name, emailed } = await post("/shiny-shokoto", {
@@ -116,7 +116,7 @@
         previousEmail: form.dataset.email,
         ...given,
       });
-      await refresh(emailed ? `I've emailed ${name} their own invite.` : "Saved.");
+      await refresh(emailed ? `I've emailed ${name} their own invite. Ask them to RSVP from that email. They'll need their own ticket.` : "Saved.");
     },
     async "remove-plus-one"(form) {
       await post("/shiny-shokoto", {

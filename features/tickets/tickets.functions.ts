@@ -9,6 +9,7 @@ import {
   MARKETING_PRIVACY_NOTICE_VERSION,
   TICKET_MARKETING_CONSENT_VERSION,
 } from "@/features/communications/marketing-consent";
+import { venueRsvps } from "@/features/invitation/store.server";
 import { INVITATION_EVENT_SLUG } from "@/features/invitation/types";
 import { EventsService } from "@/features/events/events-service.server";
 import { managedOrderIdsForPerson } from "@/features/attendee-access/access.server";
@@ -302,6 +303,7 @@ export type DoorDataResult =
       eventSlug: string;
       eventTitle: string;
       checkIn: boolean;
+      rsvps?: Awaited<ReturnType<typeof venueRsvps>>;
       manifestHashes: string[];
       generatedAt: string;
       summary: { total: number; redeemed: number };
@@ -345,6 +347,7 @@ export const getDoorDataFn = createServerFn({ method: "GET" })
       eventSlug: event.slug,
       eventTitle: event.title,
       checkIn: auth.checkIn,
+      rsvps: auth.checkIn ? undefined : await venueRsvps(event.slug),
       manifestHashes: auth.checkIn ? manifest.hashes : [],
       generatedAt: manifest.generatedAt,
       summary: { total: summary.valid, redeemed: summary.redeemed },

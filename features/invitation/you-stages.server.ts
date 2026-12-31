@@ -64,7 +64,7 @@ export function plusOneStage(ticket: string | null, id: string): string {
   return stage(
     "plus-one",
     "Who's your +1?",
-    `<p>They get their own invite, and they RSVP from it.</p>
+    `<p>They need to RSVP from their own email. Your ticket only covers you. A little context helps me place them.</p>
     <form data-send="plus-one" ${ticket ? `data-ticket="${escapeHtml(ticket)}"` : `data-id="${escapeHtml(id)}"`} novalidate>
       ${field("Their name", 'name="name" autocomplete="off" maxlength="120" required')}
       ${field("Their email", 'name="email" type="email" inputmode="email" autocomplete="off" autocapitalize="none" spellcheck="false" required')}

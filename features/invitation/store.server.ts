@@ -482,6 +482,37 @@ const UNANSWERED = `not exists (select 1 from invitation_requests q
                    where t.event_slug = mine.event_slug and t.status = 'valid'
                      and lower(t.email) = p.guest_email)`;
 
+// The venue sees only submitted names. Never return guest contacts, unanswered
+// names, private relationship notes or a declined inviter's identity.
+export async function venueRsvps(slug: string) {
+  const [pending, count] = await Promise.all([
+    query<{ holderName: string; inviter: string | null }>(
+      `select q.name as "holderName",
+              (select mine.name from invitation_plus_ones p
+                 join ${HOSTS} mine on mine.id = p.host_id
+                where mine.event_slug = q.event_slug and p.guest_email = q.email
+                  and (exists (select 1 from tickets t where t.id=p.ticket_id and t.status='valid')
+                    or exists (select 1 from invitation_requests h where h.id=p.request_id and h.status='waiting'))
+                order by p.created_at limit 1) as inviter
+         from invitation_requests q
+        where q.event_slug=$1 and q.status='waiting'
+          and not exists (select 1 from tickets t where t.event_slug=$1
+                          and t.status='valid' and lower(t.email)=q.email)
+        order by q.name, q.id`,
+      [slug],
+    ),
+    queryOne<{ total: number }>(
+      `select count(distinct p.guest_email)::int as total
+         from invitation_plus_ones p join ${HOSTS} mine on mine.id=p.host_id
+        where mine.event_slug=$1 and ${UNANSWERED}
+          and (exists (select 1 from tickets t where t.id=p.ticket_id and t.status='valid')
+            or exists (select 1 from invitation_requests h where h.id=p.request_id and h.status='waiting'))`,
+      [slug],
+    ),
+  ]);
+  return { pending, unanswered: count?.total ?? 0 };
+}
+
 /** Puts a different person in the same place. `previous` comes back so it can be undone. */
 export async function changePlusOne(
   hostId: string,

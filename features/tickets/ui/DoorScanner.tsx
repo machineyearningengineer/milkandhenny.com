@@ -332,18 +332,73 @@ export function DoorGuestList({
       }
     },
   });
+  const [filter, setFilter] = useState<"Confirmed" | "Pending approval" | "Inside">("Confirmed");
   const names = new Map(data.tickets.map((t) => [t.id, t.holderName]));
+  const { pending, unanswered } = data.rsvps ?? { pending: [], unanswered: 0 };
+  const { total, redeemed } = data.summary;
+  const rows =
+    filter === "Pending approval"
+      ? pending.map((person, index) => ({
+          id: `pending-${index}`,
+          holderName: person.holderName,
+          detail: person.inviter ? `+1 with ${person.inviter}` : "",
+          status: "Pending approval",
+        }))
+      : data.tickets
+          .filter((t) => filter !== "Inside" || t.redeemedAt)
+          .map((t) => ({
+            id: t.id,
+            holderName: t.holderName,
+            detail:
+              t.ticketTypeName +
+              (t.broughtBy
+                ? ` · +1 with ${names.get(t.broughtBy) ?? "another guest"}`
+                : t.isPlusOne
+                  ? " · +1"
+                  : ""),
+            status: t.redeemedAt ? "Inside" : "Confirmed",
+          }));
   const listed =
     query.trim().length > 1
-      ? searchDoorTickets(data.tickets, query, data.tickets.length)
-      : [...data.tickets].sort((a, b) => a.holderName.localeCompare(b.holderName));
+      ? searchDoorTickets(rows, query, rows.length)
+      : rows.sort((a, b) => a.holderName.localeCompare(b.holderName));
   return (
     <main id="main" className="mx-auto max-w-lg px-5 pb-16 pt-6 sm:px-6 sm:pt-10">
-      <ScannerHeader
-        title={initial.eventTitle}
-        status={`${data.summary.redeemed}/${data.summary.total} inside`}
-      />
-      <p className="my-4 font-mono text-xs theme-muted">Guest list · view only</p>
+      <ScannerHeader title={initial.eventTitle} status={`${redeemed}/${total} inside`} />
+      <p className="mt-4 font-mono text-xs theme-muted">Guest list · view only</p>
+      <div role="group" aria-label="Filter guests" className="my-4 grid grid-cols-3 gap-2">
+        {(
+          [
+            ["Confirmed", total],
+            ["Pending approval", pending.length],
+            ["Inside", redeemed],
+          ] as const
+        ).map(([label, count]) => (
+          <button
+            key={label}
+            type="button"
+            aria-pressed={filter === label}
+            onClick={() => setFilter(label)}
+            className="rounded-xl border theme-border px-1 py-3 font-mono text-xs transition-none aria-pressed:border-current aria-pressed:bg-foreground aria-pressed:text-background"
+          >
+            <span className="block text-xl tabular-nums">{count}</span>
+            <span className="flex min-h-8 items-center justify-center">{label}</span>
+          </button>
+        ))}
+      </div>
+      <dl className="mb-4 space-y-1 font-mono text-sm">
+        <div className="flex justify-between theme-muted">
+          <dt>+1s awaiting RSVP</dt>
+          <dd>{unanswered}</dd>
+        </div>
+        <div className="flex justify-between">
+          <dt>Potential attendance</dt>
+          <dd>{total + pending.length + unanswered}</dd>
+        </div>
+      </dl>
+      {filter === "Pending approval" && (
+        <p className="mb-3 font-mono text-xs">Waiting for approval. No entry without a ticket.</p>
+      )}
       {stale && <p role="status">Couldn’t refresh. Showing the last guest list.</p>}
       <ScannerSearch id="door-search" label="Guest name" value={query} onChange={setQuery} />
       <section aria-label="Guest list">
@@ -360,16 +415,9 @@ export function DoorGuestList({
             >
               <div>
                 {ticket.holderName}
-                <div className="text-xs theme-muted">
-                  {ticket.ticketTypeName}
-                  {ticket.broughtBy
-                    ? ` · +1 with ${names.get(ticket.broughtBy) ?? "another guest"}`
-                    : ticket.isPlusOne
-                      ? " · +1"
-                      : ""}
-                </div>
+                {ticket.detail && <div className="text-xs theme-muted">{ticket.detail}</div>}
               </div>
-              {ticket.redeemedAt && <span className="text-xs">Inside</span>}
+              <span className="max-w-24 shrink-0 text-right text-xs">{ticket.status}</span>
             </li>
           ))}
         </ScannerMatches>

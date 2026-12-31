@@ -69,7 +69,8 @@ export function invitationDateLine(event: EventRecord, withArea = !event.address
 
 const PLACE_TO_COME = "I'll tell you where once it's confirmed.";
 const PLACE_WITH_TICKET = "You'll get the address with your ticket.";
-const PLUS_ONE_LINE = "Add them now, so you're not asking me on the day.";
+const PLUS_ONE_LINE =
+  "Add them now. They'll need to RSVP from their own email and get their own ticket.";
 const WHATSAPP_LINE = "Anything you need to know, I'll say it in there.";
 
 async function signatureRow(
@@ -121,6 +122,7 @@ export async function renderInvitationTicketEmail(input: {
   qrContentId?: string;
   /** False for somebody's +1, who can't bring one of their own. */
   canBring: boolean;
+  hasInvitedGuest?: boolean;
   origin: string;
 }): Promise<{ subject: string; text: string; html: string; attachments: EmailAttachment[] }> {
   const { event, reply, origin } = input;
@@ -132,6 +134,7 @@ export async function renderInvitationTicketEmail(input: {
   const manage = buildAppUrl(origin, MANAGE_PATH);
   const again = buildAppUrl(origin, INVITATION_PATH, { search: { ticket: input.ticketId } });
   const bring = `${again}&bring=1`;
+  const separate = "This ticket is just for you. Each +1 needs their own ticket.";
   const clip = `${again}&clip=1`;
   const present = isPaymentsConfigured()
     ? buildAppUrl(origin, PRESENT_PATH, { search: { design } })
@@ -171,6 +174,12 @@ export async function renderInvitationTicketEmail(input: {
       `<p style="margin:0;font-size:15px;line-height:1.55;color:${l.quiet}">Show this at the door.</p>`,
       "14px 28px 0",
     ),
+    input.hasInvitedGuest
+      ? row(
+          `<p style="margin:0;font-size:16px;line-height:1.5">${separate} ${link("Check +1 status", manage)}</p>`,
+          "16px 28px 0",
+        )
+      : "",
     ...(input.canBring
       ? [
           row(
@@ -211,6 +220,7 @@ export async function renderInvitationTicketEmail(input: {
     "",
     `Your ticket: ${input.ticketUrl}`,
     "Show it at the door.",
+    ...(input.hasInvitedGuest ? ["", separate, `Check +1 status: ${manage}`] : []),
     ...(input.canBring ? ["", `Bringing someone? ${PLUS_ONE_LINE}`, `Add my +1: ${bring}`] : []),
     ...(whatsapp ? ["", `Join the WhatsApp: ${whatsapp}`, WHATSAPP_LINE] : []),
     "",
@@ -255,7 +265,7 @@ export function renderStandingEmail(input: {
         "I'll let you know when I accept your RSVP. The room only holds so many, so I'm going through the list myself.",
         input.event.venueName || input.event.address ? PLACE_WITH_TICKET : PLACE_TO_COME,
       ],
-      foot: "Need to know sooner? Reply to this.",
+      foot: "If I might not recognise your name, reply and tell me how we know each other or who you're coming with.",
     },
     declined: {
       subject: `I can't fit you in, ${name}.`,
@@ -348,7 +358,7 @@ export function renderPlusOneEmail(input: {
   const date = invitationDateLine(input.event, true);
   const url = buildAppUrl(input.origin, INVITATION_PATH, { search: { to } });
   const rule = input.approval
-    ? "The room only holds so many, RSVP quick and Abel will let you know if there's still space."
+    ? "RSVP with this email address. Abel reviews each RSVP separately and will email you if you're in."
     : "You're only on the list once you've signed for it.";
   const html = shell(l, subject, `${date}. Open it with the sound on.`, [
     picture(input.origin, design),
