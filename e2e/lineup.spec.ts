@@ -19,7 +19,7 @@ async function resetBoard() {
       where slot.big_moment and song.must_play`,
   );
   await database.query("update lineup_slots set dj_name = null, token_hash = null, vibe = null");
-  await database.query("update lineup_boards set locked = false");
+  await database.query("update lineup_boards set locked = false, public_claims = true");
 }
 
 test.beforeAll(() => {
@@ -38,6 +38,15 @@ async function openBoard(browser: Browser, options = {}, path = PATH) {
   await waitForAppHydration(page);
   return page;
 }
+
+test("the public running order explains the sets without offering claims", async ({ browser }) => {
+  await database.query("update lineup_boards set public_claims = false");
+  const page = await openBoard(browser, PHONE);
+  await expect(page.getByText(/Two 30-minute sets each/)).toBeVisible();
+  await expect(page.getByRole("button", { name: /^claim/i })).toHaveCount(0);
+  await expect(page.getByText("Reggaeton into dancehall")).toBeVisible();
+  await page.context().close();
+});
 
 async function claim(page: Page, slot: RegExp, name: string) {
   await page.getByRole("button", { name: slot }).click();

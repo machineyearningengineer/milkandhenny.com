@@ -5406,6 +5406,12 @@ const MIGRATIONS: Migration[] = [
       create index invitation_plus_ones_request_idx on invitation_plus_ones (request_id);
     `,
   },
+  {
+    id: "0132_lineup_public_claims",
+    sql: `
+      alter table lineup_boards add column public_claims boolean not null default false;
+    `,
+  },
 ];
 
 interface PitchDocumentSchemaRow extends QueryResultRow {
