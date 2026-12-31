@@ -10,6 +10,7 @@ import {
 } from "@/features/invitation/types";
 import { useActionDialog } from "@/hooks/useActionDialog";
 import { AdminStatus } from "./AdminStatus";
+import { SignatureBoard } from "./SignatureBoard";
 import { InvitationGuests } from "./InvitationGuests";
 
 type AuthFetch = (url: string, options?: RequestInit) => Promise<Response>;
@@ -84,6 +85,7 @@ export function InvitationPanel({
 }) {
   const endpoint = `/api/admin/events/${eventSlug}/invitation`;
   const [view, setView] = useState<InvitationAdminView | null>(null);
+  const [board, setBoard] = useState(false);
   const [busy, setBusy] = useState(false);
   const [words, setWords] = useState<string | null>(null);
   const { confirm, dialog } = useActionDialog();
@@ -188,7 +190,19 @@ export function InvitationPanel({
           <AdminStatus tone={view.approval ? "positive" : "neutral"}>
             {view.approval ? "you say who gets in" : "everyone gets straight in"}
           </AdminStatus>
+          {"/" + eventSlug === INVITATION_PATH ? (
+            <button type="button" className={ACTION} onClick={() => setBoard(true)}>
+              signature board
+            </button>
+          ) : null}
         </div>
+        {board ? (
+          <SignatureBoard
+            endpoint={endpoint}
+            authFetch={authFetch}
+            onClose={() => setBoard(false)}
+          />
+        ) : null}
         <p className="mt-3 font-mono text-xs text-foreground">
           {[
             `${counts.in} in`,
