@@ -3,7 +3,12 @@ import { useEffect, useState } from "react";
 
 import { AppImage } from "@/components/AppImage";
 import type { EventRecord } from "@/features/events/types";
-import { scannerPath, type ScannerLinkRecord } from "@/features/tickets/checkpoint-types";
+import { formatLondonDateTime } from "../format";
+import {
+  scannerPath,
+  type ScannerPermissionSet,
+  type ScannerLinkRecord,
+} from "@/features/tickets/checkpoint-types";
 import { useQrCode } from "@/hooks/useQrCode";
 import { AddRow } from "./AddRow";
 import { AdminStatus } from "./AdminStatus";
@@ -29,6 +34,103 @@ const HOURS_12 = 12 * 60 * 60_000;
 
 const live = (link: ScannerLinkRecord) =>
   !link.revokedAt && (!link.expiresAt || Date.parse(link.expiresAt) > Date.now());
+
+const presets = {
+  Security: { checkIn: true, requestGuests: false, addGuests: false, approveRequests: false },
+  "Trusted helper": {
+    checkIn: true,
+    requestGuests: true,
+    addGuests: false,
+    approveRequests: false,
+  },
+  "Venue manager": {
+    checkIn: false,
+    requestGuests: false,
+    addGuests: false,
+    approveRequests: false,
+  },
+};
+type Preset = keyof typeof presets;
+
+function AccessOptions({
+  value,
+  change,
+  disabled,
+}: {
+  value: ScannerPermissionSet;
+  change: (patch: Partial<ScannerPermissionSet>) => void;
+  disabled: boolean;
+}) {
+  return (
+    <div className="font-mono text-xs">
+      {(
+        [
+          ["checkIn", "Check people in"],
+          ["requestGuests", "Request guest additions"],
+          ["approveRequests", "Approve or decline door requests"],
+          ["addGuests", "Add guests without approval"],
+        ] as const
+      ).map(([key, label]) => (
+        <label key={key} className="flex min-h-11 items-center gap-3">
+          <input
+            type="checkbox"
+            className="size-4"
+            disabled={disabled || (key !== "checkIn" && !value.checkIn)}
+            checked={value.checkIn && value[key]}
+            onChange={(e) =>
+              change(
+                key === "checkIn" && !e.target.checked
+                  ? presets["Venue manager"]
+                  : { [key]: e.target.checked },
+              )
+            }
+          />
+          {label}
+        </label>
+      ))}
+      <p className="max-w-sm leading-relaxed theme-muted">
+        {!value.checkIn
+          ? "View only. Includes pending names. No entry or guest changes."
+          : value.addGuests
+            ? "Direct additions skip approval and can exceed the ticket limit."
+            : value.requestGuests
+              ? "Ask for extra guests. They need approval before entry."
+              : "Scan tickets or search by name while checking photo ID."}
+      </p>
+    </div>
+  );
+}
+
+function localTime(iso: string) {
+  const d = new Date(iso);
+  return new Date(d.getTime() - d.getTimezoneOffset() * 60000).toISOString().slice(0, 16);
+}
+
+function Starts({
+  value,
+  onChange,
+  disabled,
+}: {
+  value: string;
+  onChange: (v: string) => void;
+  disabled: boolean;
+}) {
+  return (
+    <label className="block max-w-xs font-mono text-xs">
+      Start on this device’s clock
+      <input
+        type="datetime-local"
+        disabled={disabled}
+        className="mt-2 block min-h-11 w-full rounded border theme-border bg-transparent px-2"
+        value={value}
+        onChange={(e) => onChange(e.target.value)}
+      />
+      {value && Number.isFinite(Date.parse(value)) && (
+        <span className="mt-1 block theme-muted">{formatLondonDateTime(value)} London time</span>
+      )}
+    </label>
+  );
+}
 
 /**
  * The quickest way to put someone on the door: they point their phone at a QR and scan tickets.
@@ -57,13 +159,17 @@ export function ScannerLinks({
   stepUp: StepUpHelpers;
   onChanged: () => Promise<void>;
 }) {
-  const [checkIn, setCheckIn] = useState(true);
+  const [access, setAccess] = useState<ScannerPermissionSet>(presets.Security);
+  const [start, setStart] = useState("");
+  const [custom, setCustom] = useState(false);
+  const scheduled = custom && Number.isFinite(Date.parse(start));
+  const invalid = custom && !scheduled;
   const [shownToken, setShownToken] = useState<string>();
   const [name, setName] = useState("");
   const [busy, setBusy] = useState(false);
   const teamLabel = `${place.name}${TEAM}`;
   const here = links.filter((link) => live(link) && link.checkpointId === place.id);
-  const team = here.find((link) => link.label.endsWith(TEAM));
+  const team = here.find((link) => link.label === teamLabel);
   const named = here.filter((link) => link !== team);
   const shown = here.find((link) => link.token === shownToken) ?? team;
   const endsAt = event.endsAt ? Date.parse(event.endsAt) : Date.parse(event.startsAt) + HOURS_12;
@@ -100,12 +206,17 @@ export function ScannerLinks({
     }
   };
 
-  const make = async (label: string, allowCheckIn = true) => {
+  const make = async (label: string, namedHelper = false) => {
+    const door = place.id === null;
+    const chosen = namedHelper ? access : presets.Security;
+    if (namedHelper && invalid) return false;
     const made = await send(
       "POST",
       {
         label,
-        checkIn: allowCheckIn,
+        checkIn: door ? chosen.checkIn : true,
+        permissions: door ? chosen : undefined,
+        startsAt: namedHelper && scheduled ? new Date(start).toISOString() : undefined,
         checkpointId: place.id,
         expiresAt: new Date(endsAt).toISOString(),
       },
@@ -142,6 +253,9 @@ export function ScannerLinks({
           onError={onError}
           onStatus={onStatus}
           onTurnOff={() => void turnOff(shown)}
+          onStart={(startsAt) =>
+            void send("PATCH", { token: shown.token, startsAt }, "Could not change start time")
+          }
           onPermission={(change) =>
             void send(
               "PATCH",
@@ -163,42 +277,79 @@ export function ScannerLinks({
           <p className="mt-2 font-mono text-micro theme-muted">
             {over
               ? "This event is over."
-              : "They point their phone at it and start. No app, no account."}
+              : "Shared scanner, active immediately. Use a named link below for individual control."}
           </p>
         </div>
       )}
 
       {over ? null : (
         <div className="mt-6">
+          <h3 className="font-serif text-xl">New named link</h3>
           {place.id === null && (
-            <label className="flex min-h-11 items-center gap-3 font-mono text-xs">
-              <input
-                type="checkbox"
-                checked={checkIn}
+            <>
+              <div className="my-3 flex flex-wrap gap-2" role="group" aria-label="Access presets">
+                {(Object.keys(presets) as Preset[]).map((label) => (
+                  <button
+                    key={label}
+                    type="button"
+                    disabled={busy}
+                    className="min-h-11 rounded border theme-border px-3 font-mono text-xs aria-pressed:bg-foreground aria-pressed:text-background transition-none"
+                    aria-pressed={Object.entries(presets[label]).every(
+                      ([k, v]) => access[k as keyof ScannerPermissionSet] === v,
+                    )}
+                    onClick={() => setAccess(presets[label])}
+                  >
+                    {label}
+                  </button>
+                ))}
+              </div>
+              <AccessOptions
                 disabled={busy}
-                onChange={(e) => setCheckIn(e.target.checked)}
+                value={access}
+                change={(patch) => setAccess({ ...access, ...patch })}
               />
-              New helper can check people in
-            </label>
+            </>
           )}
-          {place.id === null && !checkIn && (
-            <p className="font-mono text-xs theme-muted">
-              View only. They can search the guest list but can’t check in or add anyone.
-            </p>
-          )}
+          <label className="flex min-h-11 items-center gap-3 font-mono text-xs">
+            <input
+              type="checkbox"
+              checked={custom}
+              disabled={busy}
+              onChange={(e) => {
+                setCustom(e.target.checked);
+                if (!start)
+                  setStart(
+                    localTime(
+                      new Date(
+                        Math.max(Date.parse(event.startsAt) - 30 * 60000, Date.now() + 5 * 60000),
+                      ).toISOString(),
+                    ),
+                  );
+              }}
+            />
+            Schedule access
+          </label>
+          {custom && <Starts value={start} onChange={setStart} disabled={busy} />}
+          <p className="my-2 font-mono text-xs theme-muted">
+            {custom ? "No guest access before the start." : "Starts immediately."} Ends{" "}
+            {formatLondonDateTime(new Date(endsAt).toISOString())} London time.
+          </p>
           <AddRow
             label="Name of one helper"
-            placeholder="or one just for… their name"
+            placeholder="Name or station, e.g. Security 1"
             maxLength={60}
             value={name}
             onChange={setName}
             onAdd={() =>
-              void make(name.trim(), checkIn).then((made) => {
-                if (made) setName("");
+              void make(name.trim(), true).then((made) => {
+                if (made) {
+                  setName("");
+                  setAccess(presets.Security);
+                }
               })
             }
-            busy={busy}
-            button="+ add"
+            busy={busy || invalid}
+            button="Create link"
             className="mt-1"
           />
         </div>
@@ -209,6 +360,7 @@ export function ScannerLinks({
             <li key={link.token} className="flex min-h-12 items-center justify-between gap-4">
               <span className="min-w-0 truncate font-serif text-base">
                 {link.label}
+                {link.startsAt && Date.parse(link.startsAt) > Date.now() && " · scheduled"}
                 {!link.permissions.checkIn && " · view only"}
                 <span className="ml-3 font-mono text-micro theme-muted">
                   {phonesText(devices[link.token])}
@@ -255,6 +407,7 @@ function ShownLink({
   onError,
   onStatus,
   onTurnOff,
+  onStart,
   onPermission,
 }: {
   link: ScannerLinkRecord;
@@ -264,8 +417,10 @@ function ShownLink({
   onError: (message: string) => void;
   onStatus: (message: string) => void;
   onTurnOff: () => void;
-  onPermission: (change: { checkIn: boolean } | { addGuests: boolean }) => void;
+  onStart: (time: string | null) => void;
+  onPermission: (change: Partial<ScannerPermissionSet>) => void;
 }) {
+  const [start, setStart] = useState(link.startsAt ? localTime(link.startsAt) : "");
   const [url, setUrl] = useState<string | null>(null);
   useEffect(() => setUrl(`${window.location.origin}${scannerPath(link.token)}`), [link.token]);
   const { dataUrl, failed } = useQrCode(url, 480);
@@ -311,40 +466,39 @@ function ShownLink({
           {isTeam
             ? "Any phone, as many people as you like. No app, no account."
             : "Turn it off without stopping anyone else."}{" "}
-          {link.expiresAt ? "It stops when the event ends." : "It works until you turn it off."}
+          {link.expiresAt
+            ? `Ends ${formatLondonDateTime(link.expiresAt)} London time.`
+            : "It works until you turn it off."}
         </p>
         <p className="mt-2 font-mono text-micro">
           <AdminStatus tone={phones?.count ? "positive" : "neutral"}>
             {phonesText(phones)}
           </AdminStatus>
         </p>
-        {link.checkpointId === null ? (
-          <>
-            <label className="mt-1 flex min-h-11 cursor-pointer items-center gap-3 font-mono text-xs">
-              <input
-                type="checkbox"
-                disabled={busy}
-                checked={link.permissions.checkIn}
-                onChange={(e) => onPermission({ checkIn: e.target.checked })}
-              />
-              can check people in
-            </label>
-            {!link.permissions.checkIn && (
-              <p className="font-mono text-xs theme-muted">
-                View only. Guest requests and additions are off.
-              </p>
-            )}
-            <label className="mt-1 flex min-h-11 cursor-pointer items-center gap-3 font-mono text-xs">
-              <input
-                type="checkbox"
-                checked={link.permissions.checkIn && link.permissions.addGuests}
-                disabled={busy || !link.permissions.checkIn}
-                onChange={(change) => onPermission({ addGuests: change.target.checked })}
-              />
-              can add people who aren&apos;t on the list
-            </label>
-          </>
-        ) : null}
+        {link.startsAt && Date.parse(link.startsAt) > Date.now() && (
+          <div className="my-3">
+            <p className="mb-2 font-mono text-xs">
+              Scheduled for {formatLondonDateTime(link.startsAt)} London time.
+            </p>
+            <Starts value={start} onChange={setStart} disabled={busy} />
+            <div className="flex gap-4">
+              <button
+                type="button"
+                className={QUIET}
+                disabled={busy || !start || start === localTime(link.startsAt)}
+                onClick={() => onStart(new Date(start).toISOString())}
+              >
+                Save start
+              </button>
+              <button type="button" className={QUIET} disabled={busy} onClick={() => onStart(null)}>
+                Start now
+              </button>
+            </div>
+          </div>
+        )}
+        {link.checkpointId === null && (
+          <AccessOptions value={link.permissions} change={onPermission} disabled={busy} />
+        )}
         <div className="mt-1 flex flex-wrap items-center gap-5">
           <button type="button" onClick={() => void share()} className={MAIN}>
             send the link

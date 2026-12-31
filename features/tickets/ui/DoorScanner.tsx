@@ -532,7 +532,13 @@ export function DoorScanner({
       try {
         const data = await getDoorDataFn({ data: { eventSlug, scannerToken } });
         if (!isCurrent()) return;
-        if (!data.authorised || !data.checkIn) {
+        if (
+          !data.authorised ||
+          !data.checkIn ||
+          data.permissions.approveRequests !== permissions.approveRequests ||
+          data.permissions.requestGuests !== permissions.requestGuests ||
+          data.permissions.addGuests !== permissions.addGuests
+        ) {
           await router.invalidate();
           return;
         }
@@ -555,6 +561,7 @@ export function DoorScanner({
       changeOffline,
       router,
       eventSlug,
+      permissions.addGuests,
       permissions.approveRequests,
       permissions.requestGuests,
       scannerToken,
@@ -972,7 +979,7 @@ export function DoorScanner({
     setBusy(true);
     try {
       const result = await inTime(
-        guestSubmitFn({ data: { token: scannerToken, name } }),
+        guestSubmitFn({ data: { token: scannerToken, name, direct: permissions.addGuests } }),
         SYNC_WITHIN_MS,
       );
       if (!result.authorised) return setAddNotice("This link is no longer active.");
@@ -1305,7 +1312,7 @@ export function DoorScanner({
               </p>
             )}
 
-            {scannerToken && canAdd && (
+            {scannerToken && (canAdd || permissions.approveRequests) && (
               <GuestRequests
                 token={scannerToken}
                 permissions={permissions}

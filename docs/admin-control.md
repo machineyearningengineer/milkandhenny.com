@@ -167,3 +167,21 @@ so existing staff links keep working without being reissued.
 
 For an email, use the event email route with `preview: true` first. Send only
 after reviewing the rendered message and recipient count.
+
+### Door links
+
+In Events → Door → Scan tickets, use **New named link** for each helper.
+Security can scan and undo. Trusted helper can also request additions.
+Venue manager can only view the guest list, including pending names.
+Only grant direct additions to someone trusted to override the ticket limit.
+Approving door requests is separate from approving invitation RSVPs.
+
+The existing step-up protected scanner-links endpoint also accepts an ISO
+`startsAt` and a `permissions` object on POST. Supply all four flags
+(`checkIn`, `requestGuests`, `addGuests`, `approveRequests`) explicitly for a
+custom role. Without overrides the legacy API scanner can request guests.
+PATCH by token with individual flags, or change an upcoming start time.
+A null start on PATCH opens a scheduled link immediately. Already active
+links cannot be rescheduled. Revoke them and issue a fresh named link.
+Permissions apply to everyone holding that URL. Check offline phones have
+synced before turning off a link. Keep QR codes and URLs private.

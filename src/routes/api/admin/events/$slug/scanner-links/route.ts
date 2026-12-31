@@ -51,7 +51,14 @@ async function handlePOST(request: Request, slug: string) {
     }
     const record = body as Record<string, unknown>;
 
+    if (record.startsAt != null && typeof record.startsAt !== "string")
+      return Response.json({ error: "Invalid start time" }, { status: 400 });
     const result = await createScannerLink({
+      startsAt: typeof record.startsAt === "string" ? record.startsAt : undefined,
+      permissions:
+        record.permissions && typeof record.permissions === "object"
+          ? record.permissions
+          : undefined,
       eventSlug: slug,
       checkpointId:
         typeof record.checkpointId === "string" && record.checkpointId ? record.checkpointId : null,
@@ -95,7 +102,10 @@ async function handlePATCH(request: Request, slug: string) {
       }
     }
 
+    if (record.startsAt != null && typeof record.startsAt !== "string")
+      return Response.json({ error: "Invalid start time" }, { status: 400 });
     const result = await updateScannerLink(token, {
+      startsAt: record.startsAt as string | null | undefined,
       role: record.role === "manager" || record.role === "scanner" ? record.role : undefined,
       permissions,
     });

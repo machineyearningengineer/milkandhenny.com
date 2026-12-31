@@ -5406,6 +5406,11 @@ const MIGRATIONS: Migration[] = [
       create index invitation_plus_ones_request_idx on invitation_plus_ones (request_id);
     `,
   },
+  {
+    id: "0132_scanner_activation",
+    sql: `alter table scanner_links add column starts_at timestamptz
+      check (starts_at is null or expires_at is null or starts_at < expires_at);`,
+  },
 ];
 
 interface PitchDocumentSchemaRow extends QueryResultRow {
