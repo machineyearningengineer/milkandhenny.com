@@ -234,13 +234,15 @@ export type DoorRedeemResult =
  * Returns who is scanning, for the audit trail.
  */
 async function authoriseDoor(
+  action: "read" | "checkIn",
   eventSlug: string,
   scannerToken: string | undefined,
-): Promise<{ ok: true; redeemedBy?: string } | { ok: false }> {
+): Promise<{ ok: true; checkIn: boolean; redeemedBy?: string } | { ok: false }> {
   if (scannerToken && isValidScannerToken(scannerToken)) {
     const link = await resolveScannerLink(scannerToken);
     if (link && link.eventSlug === eventSlug && link.checkpointId === null) {
-      return { ok: true, redeemedBy: link.label };
+      if (action === "checkIn" && !link.permissions.checkIn) return { ok: false };
+      return { ok: true, checkIn: link.permissions.checkIn, redeemedBy: link.label };
     }
   }
   return { ok: false };
@@ -257,7 +259,7 @@ export const redeemTicketFn = createServerFn({ method: "POST" })
     }) => data,
   )
   .handler(async ({ data }): Promise<DoorRedeemResult> => {
-    const auth = await authoriseDoor(data.eventSlug, data.scannerToken);
+    const auth = await authoriseDoor("checkIn", data.eventSlug, data.scannerToken);
     if (!auth.ok) return { authorised: false };
 
     const result = await runEventOperationsResult(
@@ -282,7 +284,7 @@ export const redeemTicketFn = createServerFn({ method: "POST" })
 export const undoCheckInFn = createServerFn({ method: "POST" })
   .validator((data: { ticketId: string; eventSlug: string; scannerToken?: string }) => data)
   .handler(async ({ data }): Promise<{ ok: boolean }> => {
-    const auth = await authoriseDoor(data.eventSlug, data.scannerToken);
+    const auth = await authoriseDoor("checkIn", data.eventSlug, data.scannerToken);
     if (!auth.ok) return { ok: false };
     const result = await runEventOperationsResult(
       Effect.gen(function* () {
@@ -299,6 +301,7 @@ export type DoorDataResult =
       authorised: true;
       eventSlug: string;
       eventTitle: string;
+      checkIn: boolean;
       manifestHashes: string[];
       generatedAt: string;
       summary: { total: number; redeemed: number };
@@ -309,7 +312,7 @@ export type DoorDataResult =
 export const getDoorDataFn = createServerFn({ method: "GET" })
   .validator((data: { eventSlug: string; scannerToken?: string }) => data)
   .handler(async ({ data }): Promise<DoorDataResult> => {
-    const auth = await authoriseDoor(data.eventSlug, data.scannerToken);
+    const auth = await authoriseDoor("read", data.eventSlug, data.scannerToken);
     if (!auth.ok) return { authorised: false };
 
     const result = await runEventOperationsResult(
@@ -327,20 +330,37 @@ export const getDoorDataFn = createServerFn({ method: "GET" })
     if (!result.ok || !result.value.event) return { authorised: false };
 
     const { event, manifest, summary, parties } = result.value;
-    const publicIds = new Map(summary.tickets.map((ticket) => [ticket.id, ticket.publicId]));
+    // A list viewer needs a local reference for +1s, never a usable ticket code.
+    const visible = auth.checkIn
+      ? summary.tickets
+      : summary.tickets.filter((t) => t.status === "valid");
+    const publicIds = new Map(
+      visible.map((ticket, i) => [
+        ticket.id,
+        auth.checkIn ? (ticket.publicId ?? ticket.id) : "guest-" + i,
+      ]),
+    );
     return {
       authorised: true,
       eventSlug: event.slug,
       eventTitle: event.title,
-      manifestHashes: manifest.hashes,
+      checkIn: auth.checkIn,
+      manifestHashes: auth.checkIn ? manifest.hashes : [],
       generatedAt: manifest.generatedAt,
       summary: { total: summary.valid, redeemed: summary.redeemed },
-      tickets: summary.tickets.map(({ email: _email, publicId, ...rest }) => {
-        const host = parties.get(rest.id);
+      tickets: visible.map((ticket) => {
+        const host = parties.get(ticket.id);
         return {
-          ...rest,
-          id: publicId ?? rest.id,
-          broughtBy: host && (publicIds.get(host) ?? host),
+          id: publicIds.get(ticket.id)!,
+          orderId: auth.checkIn ? ticket.orderId : "",
+          holderName: ticket.holderName,
+          ticketTypeName: ticket.ticketTypeName,
+          kind: ticket.kind,
+          status: ticket.status,
+          issuedAt: ticket.issuedAt,
+          redeemedAt: ticket.redeemedAt,
+          isPlusOne: ticket.isPlusOne,
+          broughtBy: host && publicIds.get(host),
         };
       }),
     };

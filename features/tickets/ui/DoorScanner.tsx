@@ -2,6 +2,8 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 
+import { useRouter } from "@tanstack/react-router";
+import type { DoorDataResult } from "../tickets.functions";
 import { CameraFeed } from "./CameraFeed";
 import { ScannerPractice, usePractice } from "./ScannerPractice";
 import {
@@ -296,6 +298,86 @@ function OverrideCheckIn({ busy, onConfirm }: { busy: boolean; onConfirm: () => 
   );
 }
 
+/** Keep the camera, practice and offline shift completely unmounted for viewers. */
+export function DoorGuestList({
+  initial,
+  token,
+}: {
+  initial: Extract<DoorDataResult, { authorised: true }>;
+  token: string;
+}) {
+  const router = useRouter();
+  const [data, setData] = useState(initial);
+  const [query, setQuery] = useState("");
+  const [stale, setStale] = useState(false);
+  useVisibilityReconciler({
+    enabled: true,
+    intervalMs: REFRESH_INTERVAL_MS,
+    minimumGapMs: MIN_REFRESH_GAP_MS,
+    identity: `guest-list:${token}`,
+    reconcile: async (current) => {
+      try {
+        const next = await getDoorDataFn({
+          data: { eventSlug: initial.eventSlug, scannerToken: token },
+        });
+        if (!current()) return;
+        if (!next.authorised || next.checkIn) {
+          await router.invalidate();
+          return;
+        }
+        setData(next);
+        setStale(false);
+      } catch {
+        if (current()) setStale(true);
+      }
+    },
+  });
+  const names = new Map(data.tickets.map((t) => [t.id, t.holderName]));
+  const listed =
+    query.trim().length > 1
+      ? searchDoorTickets(data.tickets, query, data.tickets.length)
+      : [...data.tickets].sort((a, b) => a.holderName.localeCompare(b.holderName));
+  return (
+    <main id="main" className="mx-auto max-w-lg px-5 pb-16 pt-6 sm:px-6 sm:pt-10">
+      <ScannerHeader
+        title={initial.eventTitle}
+        status={`${data.summary.redeemed}/${data.summary.total} inside`}
+      />
+      <p className="my-4 font-mono text-xs theme-muted">Guest list · view only</p>
+      {stale && <p role="status">Couldn’t refresh. Showing the last guest list.</p>}
+      <ScannerSearch id="door-search" label="Guest name" value={query} onChange={setQuery} />
+      <section aria-label="Guest list">
+        {listed.length === 0 && (
+          <p role="status" className="mt-4">
+            No guests found.
+          </p>
+        )}
+        <ScannerMatches>
+          {listed.map((ticket) => (
+            <li
+              key={ticket.id}
+              className="flex min-h-16 items-center justify-between gap-4 border-b theme-border px-4 py-3 font-mono text-sm"
+            >
+              <div>
+                {ticket.holderName}
+                <div className="text-xs theme-muted">
+                  {ticket.ticketTypeName}
+                  {ticket.broughtBy
+                    ? ` · +1 with ${names.get(ticket.broughtBy) ?? "another guest"}`
+                    : ticket.isPlusOne
+                      ? " · +1"
+                      : ""}
+                </div>
+              </div>
+              {ticket.redeemedAt && <span className="text-xs">Inside</span>}
+            </li>
+          ))}
+        </ScannerMatches>
+      </section>
+    </main>
+  );
+}
+
 export function DoorScanner({
   eventSlug,
   eventTitle,
@@ -318,6 +400,7 @@ export function DoorScanner({
   scannerPermissions?: ScannerPermissionSet;
   initialRequests?: GuestRequestRecord[];
 }) {
+  const router = useRouter();
   const permissions = scannerPermissions ?? ROLE_DEFAULT_PERMISSIONS[scannerRole];
   const [offline, setOffline] = useState<DoorOfflineState>(() =>
     restoreDoorOfflineState(initialManifest, readStoredDoorShift(eventSlug)),
@@ -400,7 +483,11 @@ export function DoorScanner({
 
       try {
         const data = await getDoorDataFn({ data: { eventSlug, scannerToken } });
-        if (!isCurrent() || !data.authorised) return;
+        if (!isCurrent()) return;
+        if (!data.authorised || !data.checkIn) {
+          await router.invalidate();
+          return;
+        }
         if (navigator.onLine) setOnline(true);
         // Lists can arrive out of order on a slow connection; an older one has nothing to add.
         if (now < appliedRefreshRef.current) return;
@@ -418,6 +505,7 @@ export function DoorScanner({
     },
     [
       changeOffline,
+      router,
       eventSlug,
       permissions.approveRequests,
       permissions.requestGuests,

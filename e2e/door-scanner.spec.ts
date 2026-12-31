@@ -742,3 +742,83 @@ test("a hung request never freezes the scanner", async ({ page }) => {
   await scan(page, "Alice Early");
   await expect(result(page)).toContainText("Let them in");
 });
+
+async function allowCheckIn(enabled: boolean) {
+  await database.query(
+    "update scanner_links set permissions=jsonb_build_object('checkIn',$2::boolean) where event_slug=$1",
+    [eventSlug, enabled],
+  );
+}
+
+test("a view-only door link can search and see +1s offline without starting a shift", async ({
+  page,
+  context,
+}) => {
+  await aliceBringsBobby();
+  await allowCheckIn(false);
+  const response = await page.goto(scannerPath, { waitUntil: "domcontentloaded" });
+  await waitForAppHydration(page);
+  const html = await response!.text();
+  expect(html).not.toContain("bobby@example.com");
+  expect(html).not.toContain(tickets["Alice Early"]);
+  await expect(page.getByText("Guest list · view only")).toBeVisible();
+  await expect(page.getByText("0/3 inside")).toBeVisible();
+  await expect(page.getByText("Standard · +1 with Alice Early")).toBeVisible();
+  await expect(page.locator("main button, video")).toHaveCount(0);
+  await page.getByRole("listitem").filter({ hasText: "Cara Solo" }).click();
+  await context.setOffline(true);
+  const search = page.getByLabel("Guest name", { exact: true });
+  await search.fill("Cara");
+  await search.press("Enter");
+  await expect(page.getByRole("listitem")).toHaveCount(1);
+  await page.getByRole("listitem").filter({ hasText: "Cara Solo" }).click();
+  expect(await waitingGuests(page)).toEqual([]);
+  expect(await checkedInAt("Cara Solo")).toBeNull();
+  await allowCheckIn(true);
+  await context.setOffline(false);
+  await openDoor(page);
+  await scan(page, "Cara Solo");
+  await expect(result(page)).toContainText("checked in");
+});
+
+test("a stale scanner cannot undo or redeem after the link becomes view only", async ({ page }) => {
+  await openDoorWithList(page);
+  await scan(page, "Cara Solo");
+  await expect(result(page)).toContainText("checked in");
+  await allowCheckIn(false);
+  await result(page).getByRole("button", { name: "undo" }).click();
+  await expect(result(page)).toContainText("Couldn't undo");
+  expect(await checkedInAt("Cara Solo")).not.toBeNull();
+  await scan(page, "Alice Early");
+  await expect(result(page)).toContainText("Link no longer active");
+  expect(await checkedInAt("Alice Early")).toBeNull();
+});
+
+test("an offline scan cannot replay after the link becomes view only", async ({ page }) => {
+  await openDoorWithList(page);
+  await failWifi(page);
+  await scan(page, "Cara Solo");
+  await expect(result(page)).toContainText("Let them in");
+  await allowCheckIn(false);
+  await page.unroute("**/_serverFn/**");
+  await expect(page.getByText(/This link has been turned off/)).toBeVisible({ timeout: 15000 });
+  expect(await checkedInAt("Cara Solo")).toBeNull();
+});
+
+test("an open guest list picks up permission changes and revocation", async ({ page }) => {
+  await allowCheckIn(false);
+  await page.clock.install();
+  await openDoorWithList(page);
+  await expect(page.getByText("Guest list · view only")).toBeVisible();
+  await allowCheckIn(true);
+  await page.clock.fastForward(65000);
+  await expect(page.getByLabel("Guest name or ticket code")).toBeVisible();
+  await allowCheckIn(false);
+  await page.clock.fastForward(65000);
+  await expect(page.getByText("Guest list · view only")).toBeVisible();
+  await database.query("update scanner_links set revoked_at=now() where event_slug=$1", [
+    eventSlug,
+  ]);
+  await page.clock.fastForward(65000);
+  await expect(page.getByText("This link isn't active")).toBeVisible();
+});

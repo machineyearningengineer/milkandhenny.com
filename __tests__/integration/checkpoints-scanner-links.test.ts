@@ -522,6 +522,7 @@ describeWithDatabase("ticket admission operations (postgres)", () => {
       const scanner = await createScannerLink({ eventSlug: SLUG, checkpointId: null, label: "A" });
       if (!scanner.ok) throw new Error(scanner.error);
       expect(scanner.value.permissions).toEqual({
+        checkIn: true,
         requestGuests: true,
         addGuests: false,
         approveRequests: false,
@@ -547,6 +548,7 @@ describeWithDatabase("ticket admission operations (postgres)", () => {
         permissions: { requestGuests: true, addGuests: true, approveRequests: false },
       });
       expect(restricted.ok && restricted.value.permissions).toEqual({
+        checkIn: true,
         requestGuests: true,
         addGuests: true,
         approveRequests: false,
@@ -555,6 +557,23 @@ describeWithDatabase("ticket admission operations (postgres)", () => {
       // Resolution carries the effective permissions to the scanner page.
       const resolved = await resolveScannerLink(manager.value.token);
       expect(resolved?.permissions.approveRequests).toBe(false);
+    });
+
+    it("creates a view-only door link and upgrades the same token explicitly", async () => {
+      const { updateScannerLink } = await import("@/features/tickets/scanner-links.server");
+      const created = await createScannerLink({
+        eventSlug: SLUG,
+        checkpointId: null,
+        label: "Venue",
+        checkIn: false,
+      });
+      if (!created.ok) throw new Error(created.error);
+      const { token, permissions } = created.value;
+      expect(permissions.checkIn).toBe(false);
+      await updateScannerLink(token, { permissions: { addGuests: true } });
+      expect((await resolveScannerLink(token))?.permissions.checkIn).toBe(false);
+      await updateScannerLink(token, { permissions: { checkIn: true } });
+      expect((await resolveScannerLink(token))?.permissions.checkIn).toBe(true);
     });
 
     it("carries a role, defaulting to scanner", async () => {

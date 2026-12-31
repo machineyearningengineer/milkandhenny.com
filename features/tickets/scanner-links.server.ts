@@ -71,6 +71,7 @@ export type CreateScannerLinkInput = {
   /** null gives the link the door; otherwise a checkpoint on the event. */
   checkpointId: string | null;
   label: string;
+  checkIn?: boolean;
   role?: ScannerRole;
   expiresAt?: string;
 };
@@ -110,10 +111,20 @@ export async function createScannerLink(
 
   const role: ScannerRole = isScannerRole(input.role) ? input.role : "scanner";
   const row = await queryOne<ScannerLinkRow>(
-    `insert into scanner_links (token, label, event_slug, checkpoint_id, role, expires_at)
-     values ($1, $2, $3, $4, $5, $6)
+    `insert into scanner_links (token, label, event_slug, checkpoint_id, role, expires_at, permissions)
+     values ($1, $2, $3, $4, $5, $6, $7::jsonb)
      returning *`,
-    [generateScannerToken(), label, input.eventSlug, input.checkpointId, role, expiresAt],
+    [
+      generateScannerToken(),
+      label,
+      input.eventSlug,
+      input.checkpointId,
+      role,
+      expiresAt,
+      JSON.stringify(
+        input.checkpointId === null && input.checkIn === false ? { checkIn: false } : {},
+      ),
+    ],
   );
   if (!row) return { ok: false, status: 500, error: "Failed to create the link" };
 
@@ -180,6 +191,7 @@ export async function updateScannerLink(
 ): Promise<TicketOpResult<ScannerLinkRecord>> {
   if (!isValidScannerToken(token)) return { ok: false, status: 400, error: "Unknown link" };
 
+  // Merge only the toggled abilities so a stale admin tab cannot restore check-in.
   const overrides: Record<string, boolean> = {};
   for (const permission of SCANNER_PERMISSIONS) {
     const value = changes.permissions?.[permission];
@@ -189,13 +201,12 @@ export async function updateScannerLink(
   const row = await queryOne<ScannerLinkRow>(
     `update scanner_links
         set role = coalesce($2, role),
-            permissions = case when $3 then $4::jsonb else permissions end
+            permissions = permissions || $3::jsonb
       where token = $1
       returning *`,
     [
       token,
       changes.role && isScannerRole(changes.role) ? changes.role : null,
-      changes.permissions !== undefined,
       JSON.stringify(overrides),
     ],
   );

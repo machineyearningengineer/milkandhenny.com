@@ -5,7 +5,7 @@ import { SITE_NAME } from "@/lib/shared/config";
 import { buildSeoHead } from "@/lib/shared/seo";
 import { getScannerPageFn } from "@/features/tickets/scanner.functions";
 import { forgetScanner, rememberScanner } from "@/features/tickets/scanner-memory";
-import { DoorScanner } from "@/features/tickets/ui/DoorScanner";
+import { DoorGuestList, DoorScanner } from "@/features/tickets/ui/DoorScanner";
 import { CheckpointScanner } from "@/features/tickets/ui/CheckpointScanner";
 
 /**
@@ -78,8 +78,10 @@ function ScanRoute() {
   if (!data.found) return <DeadLink token={token} />;
 
   if (data.mode === "door") {
+    if (!data.door.checkIn) return <DoorGuestList key={token} initial={data.door} token={token} />;
     return (
       <DoorScanner
+        key={token}
         eventSlug={data.eventSlug}
         eventTitle={data.eventTitle}
         initialManifest={data.door.manifestHashes}

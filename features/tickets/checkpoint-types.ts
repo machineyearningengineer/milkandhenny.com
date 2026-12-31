@@ -117,20 +117,26 @@ export function isScannerRole(value: unknown): value is ScannerRole {
  * link, so "a scanner who may also add guests" or "a manager who can't
  * approve" are one checkbox, not a new role.
  */
-export const SCANNER_PERMISSIONS = ["requestGuests", "addGuests", "approveRequests"] as const;
+export const SCANNER_PERMISSIONS = [
+  "checkIn",
+  "requestGuests",
+  "addGuests",
+  "approveRequests",
+] as const;
 export type ScannerPermission = (typeof SCANNER_PERMISSIONS)[number];
 
 export type ScannerPermissionSet = Record<ScannerPermission, boolean>;
 
 export const SCANNER_PERMISSION_LABELS: Record<ScannerPermission, string> = {
+  checkIn: "check people in",
   requestGuests: "request guest additions",
   addGuests: "add guests directly",
   approveRequests: "approve guest requests",
 };
 
 export const ROLE_DEFAULT_PERMISSIONS: Record<ScannerRole, ScannerPermissionSet> = {
-  scanner: { requestGuests: true, addGuests: false, approveRequests: false },
-  manager: { requestGuests: true, addGuests: true, approveRequests: true },
+  scanner: { checkIn: true, requestGuests: true, addGuests: false, approveRequests: false },
+  manager: { checkIn: true, requestGuests: true, addGuests: true, approveRequests: true },
 };
 
 /** Role defaults with any explicit per-link overrides applied on top. */

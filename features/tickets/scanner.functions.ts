@@ -117,11 +117,13 @@ export const getScannerPageFn = createServerFn({ method: "GET" })
     if (link.checkpointId === null) {
       const [door, requests] = await Promise.all([
         getDoorDataFn({ data: { eventSlug: link.eventSlug, scannerToken: link.token } }),
-        link.permissions.approveRequests
-          ? listGuestRequests(link.eventSlug, "pending")
-          : listGuestRequestsForToken(link.token),
+        !link.permissions.checkIn
+          ? []
+          : link.permissions.approveRequests
+            ? listGuestRequests(link.eventSlug, "pending")
+            : listGuestRequestsForToken(link.token),
       ]);
-      if (!door.authorised) return { found: false };
+      if (!door.authorised || door.checkIn !== link.permissions.checkIn) return { found: false };
       return {
         found: true,
         mode: "door",
@@ -241,7 +243,7 @@ export const guestSubmitFn = createServerFn({ method: "POST" })
   .validator((data: { token: string; name: string; note?: string }) => data)
   .handler(async ({ data }): Promise<GuestSubmitResult> => {
     const link = await resolveLiveLink(data.token);
-    if (!link) return { authorised: false };
+    if (!link?.permissions.checkIn) return { authorised: false };
 
     const name = data.name?.trim();
     if (!name) return { authorised: true, ok: false, error: "Who should be added?" };
@@ -301,7 +303,7 @@ export const guestRequestsFn = createServerFn({ method: "GET" })
   .validator((data: { token: string }) => data)
   .handler(async ({ data }): Promise<GuestRequestsResult> => {
     const link = await resolveLiveLink(data.token);
-    if (!link) return { authorised: false };
+    if (!link?.permissions.checkIn) return { authorised: false };
     const requests = link.permissions.approveRequests
       ? await listGuestRequests(link.eventSlug, "pending")
       : await listGuestRequestsForToken(link.token);
@@ -317,7 +319,7 @@ export const guestRequestCancelFn = createServerFn({ method: "POST" })
   .validator((data: { token: string; id: number }) => data)
   .handler(async ({ data }): Promise<GuestActionResult> => {
     const link = await resolveLiveLink(data.token);
-    if (!link) return { authorised: false };
+    if (!link?.permissions.checkIn) return { authorised: false };
     const result = await cancelGuestRequest(data.id, link.token);
     if (!result.ok) return { authorised: true, ok: false, error: result.error };
     return { authorised: true, ok: true };
@@ -328,7 +330,8 @@ export const guestRequestDecideFn = createServerFn({ method: "POST" })
   .validator((data: { token: string; id: number; approve: boolean }) => data)
   .handler(async ({ data }): Promise<GuestActionResult> => {
     const link = await resolveLiveLink(data.token);
-    if (!link || !link.permissions.approveRequests) return { authorised: false };
+    if (!link?.permissions.checkIn || !link.permissions.approveRequests)
+      return { authorised: false };
     const result = await decideGuestRequest({
       eventSlug: link.eventSlug,
       id: data.id,
