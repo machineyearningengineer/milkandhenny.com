@@ -612,3 +612,13 @@ test("the homepage switch, with no way past it, and the wall", async ({ page, co
   await expect(page.getByText(/signed/).first()).toBeVisible();
   await pool.query("update invitations set takeover = false where event_slug = $1", [SLUG]);
 });
+
+test("the link on the printed stickers opens the invitation, and can be moved later", async ({
+  request,
+}) => {
+  const response = await request.get("/hi", { maxRedirects: 0 });
+  // Temporary: a permanent one would be remembered by phones and couldn't be pointed elsewhere.
+  expect(response.status()).toBe(302);
+  expect(response.headers()["location"]).toBe("/shiny-shokoto");
+  expect(response.headers()["cache-control"]).toBe("private, no-store");
+});

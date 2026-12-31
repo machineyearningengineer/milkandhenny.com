@@ -221,6 +221,9 @@ the DJ to set the tempo.
 `lib/shared/qr-art.ts` draws every Milk & Henny code: tickets, emails, prints and the wall. Pass
 `round` for the sticker. The two-factor setup code stays plain.
 
+The printed stickers carry `/hi`, a temporary redirect to `/shiny-shokoto`. To point them somewhere else later,
+change `src/routes/hi.ts`. Never remove it: the stickers can't be changed.
+
 ## Presents
 
 `/present` opens Stripe for £1 to £500. It issues nothing. The webhook recognises these by
