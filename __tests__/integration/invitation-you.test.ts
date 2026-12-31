@@ -30,7 +30,12 @@ import { putEvent } from "@/features/events/store.server";
 import { homepageTakeover, invitationDocument } from "@/features/invitation/document.server";
 import { createFixToken } from "@/features/invitation/fix-token.server";
 import { invitationPage } from "@/features/invitation/manage-page.server";
-import { setApproval, setTakeover } from "@/features/invitation/store.server";
+import {
+  eventForNote,
+  setApproval,
+  setNotes,
+  setTakeover,
+} from "@/features/invitation/store.server";
 import { forgetTakeover, partyStage } from "@/features/invitation/takeover.server";
 import { INVITATION_EVENT_SLUG as SLUG, shinyInvitation } from "@/features/invitation/types";
 import { rememberPhone } from "@/features/invitation/you.server";
@@ -209,6 +214,23 @@ describeWithDatabase("a guest's own page (postgres)", () => {
     const inside = await (await visit()).text();
     expect(inside).toContain("You&#39;re here, Ada.");
     expect(inside).not.toContain("<svg");
+    expect(inside).not.toContain("/note/");
+  });
+
+  it("lets people in the room write to the screen, only while notes are open", async () => {
+    await seed();
+    const ticket = await ticketFor();
+    await query("update events set starts_at = now() - interval '1 hour', ends_at = null");
+    await setNotes(SLUG, true);
+    const page = async () => (await visit("/shiny-shokoto", phone(ticket))).text();
+    // Still outside, so not yet.
+    expect(await page()).not.toContain("/note/");
+    await query("update tickets set redeemed_at = now()");
+    const path = /href="(\/note\/nte_[^"]+)"/.exec(await page())?.[1];
+    expect(path).toBeTruthy();
+    expect(await eventForNote(path!.slice("/note/".length))).toBe(SLUG);
+    await setNotes(SLUG, false);
+    expect(await page()).not.toContain("/note/");
   });
 
   it("thanks people who came once it's over, and takes a yes to the next one", async () => {

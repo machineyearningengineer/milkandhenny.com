@@ -14,7 +14,7 @@ import { invitationDateLine, SHARE_PHOTOS } from "./email.server";
 import { createReturnToken, idFromReturnToken } from "./fix-token.server";
 import { cookie, DESIGN_COOKIE, fill, html } from "./page.server";
 import { HOSTS } from "./plus-one-link.server";
-import { plusOnesLeft } from "./store.server";
+import { notePath, plusOnesLeft } from "./store.server";
 import { invitationIsOpen, partyStage } from "./takeover.server";
 import {
   DANCE_PATH,
@@ -402,8 +402,12 @@ async function page(
     const group = whatsapp ? line("WhatsApp", "Join", whatsapp) : "";
     if (stage === "tonight") {
       title = guest.arrived ? `You're here, ${name}.` : `It's tonight, ${name}.`;
-      if (guest.arrived) words = "Go and dance.";
-      else if (signedIn) {
+      if (guest.arrived) {
+        words = "Go and dance.";
+        // Only once they're in, so nobody writes on the screen from home.
+        const note = await notePath(event.slug);
+        if (note) action = main("Put a note on the big screen", note);
+      } else if (signedIn) {
         action = doorCode(guest.ticket);
       } else {
         words = "One shiny piece, and be ready to dance.";

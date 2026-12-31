@@ -92,14 +92,14 @@ Somebody who has answered gets their own page, in their design's colours, instea
 at `/shiny-shokoto`, on the homepage while the switch is on, and from **Manage my RSVP**. It has one
 main button.
 
-| When                          | It says               | The main button             |
-| ----------------------------- | --------------------- | --------------------------- |
-| Waiting for a yes             | "I've got you down"   | Join the WhatsApp           |
-| In                            | "You're in"           | Show my ticket              |
-| The day of the party          | "It's tonight"        | None: the door code is open |
-| Checked in                    | "You're here"         | None                        |
-| Over, and they came           | "You actually danced" | See the photos              |
-| Over, and they didn't make it | "I missed you"        | See the photos              |
+| When                          | It says               | The main button                                    |
+| ----------------------------- | --------------------- | -------------------------------------------------- |
+| Waiting for a yes             | "I've got you down"   | Join the WhatsApp                                  |
+| In                            | "You're in"           | Show my ticket                                     |
+| The day of the party          | "It's tonight"        | None: the door code is open                        |
+| Checked in                    | "You're here"         | Put a note on the big screen, while notes are open |
+| Over, and they came           | "You actually danced" | See the photos                                     |
+| Over, and they didn't make it | "I missed you"        | See the photos                                     |
 
 - The phone they answered on is remembered for 60 days (`mh-rsvp`). Without signing in it shows only
   a first name and how they stand. The ticket, the address and who they're bringing need a sign-in.
