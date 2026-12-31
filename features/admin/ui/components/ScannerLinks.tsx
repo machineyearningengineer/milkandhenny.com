@@ -57,6 +57,7 @@ export function ScannerLinks({
   stepUp: StepUpHelpers;
   onChanged: () => Promise<void>;
 }) {
+  const [checkIn, setCheckIn] = useState(true);
   const [shownToken, setShownToken] = useState<string>();
   const [name, setName] = useState("");
   const [busy, setBusy] = useState(false);
@@ -99,10 +100,15 @@ export function ScannerLinks({
     }
   };
 
-  const make = async (label: string) => {
+  const make = async (label: string, allowCheckIn = true) => {
     const made = await send(
       "POST",
-      { label, checkpointId: place.id, expiresAt: new Date(endsAt).toISOString() },
+      {
+        label,
+        checkIn: allowCheckIn,
+        checkpointId: place.id,
+        expiresAt: new Date(endsAt).toISOString(),
+      },
       "The scanner link could not be made",
     );
     if (made?.link) setShownToken(made.link.token);
@@ -136,10 +142,10 @@ export function ScannerLinks({
           onError={onError}
           onStatus={onStatus}
           onTurnOff={() => void turnOff(shown)}
-          onCanAdd={(addGuests) =>
+          onPermission={(change) =>
             void send(
               "PATCH",
-              { token: shown.token, permissions: { ...shown.permissions, addGuests } },
+              { token: shown.token, permissions: change },
               "That could not be saved",
             )
           }
@@ -163,21 +169,39 @@ export function ScannerLinks({
       )}
 
       {over ? null : (
-        <AddRow
-          label="Name of one helper"
-          placeholder="or one just for… their name"
-          maxLength={60}
-          value={name}
-          onChange={setName}
-          onAdd={() =>
-            void make(name.trim()).then((made) => {
-              if (made) setName("");
-            })
-          }
-          busy={busy}
-          button="+ add"
-          className="mt-6"
-        />
+        <div className="mt-6">
+          {place.id === null && (
+            <label className="flex min-h-11 items-center gap-3 font-mono text-xs">
+              <input
+                type="checkbox"
+                checked={checkIn}
+                disabled={busy}
+                onChange={(e) => setCheckIn(e.target.checked)}
+              />
+              New helper can check people in
+            </label>
+          )}
+          {place.id === null && !checkIn && (
+            <p className="font-mono text-xs theme-muted">
+              View only. They can search the guest list but can’t check in or add anyone.
+            </p>
+          )}
+          <AddRow
+            label="Name of one helper"
+            placeholder="or one just for… their name"
+            maxLength={60}
+            value={name}
+            onChange={setName}
+            onAdd={() =>
+              void make(name.trim(), checkIn).then((made) => {
+                if (made) setName("");
+              })
+            }
+            busy={busy}
+            button="+ add"
+            className="mt-1"
+          />
+        </div>
       )}
       {named.length ? (
         <ul className="mt-3 max-w-xl divide-y theme-divide border-y theme-border">
@@ -185,6 +209,7 @@ export function ScannerLinks({
             <li key={link.token} className="flex min-h-12 items-center justify-between gap-4">
               <span className="min-w-0 truncate font-serif text-base">
                 {link.label}
+                {!link.permissions.checkIn && " · view only"}
                 <span className="ml-3 font-mono text-micro theme-muted">
                   {phonesText(devices[link.token])}
                 </span>
@@ -230,7 +255,7 @@ function ShownLink({
   onError,
   onStatus,
   onTurnOff,
-  onCanAdd,
+  onPermission,
 }: {
   link: ScannerLinkRecord;
   isTeam: boolean;
@@ -239,7 +264,7 @@ function ShownLink({
   onError: (message: string) => void;
   onStatus: (message: string) => void;
   onTurnOff: () => void;
-  onCanAdd: (addGuests: boolean) => void;
+  onPermission: (change: { checkIn: boolean } | { addGuests: boolean }) => void;
 }) {
   const [url, setUrl] = useState<string | null>(null);
   useEffect(() => setUrl(`${window.location.origin}${scannerPath(link.token)}`), [link.token]);
@@ -294,15 +319,31 @@ function ShownLink({
           </AdminStatus>
         </p>
         {link.checkpointId === null ? (
-          <label className="mt-1 flex min-h-11 cursor-pointer items-center gap-3 font-mono text-xs">
-            <input
-              type="checkbox"
-              checked={link.permissions.addGuests}
-              disabled={busy}
-              onChange={(change) => onCanAdd(change.target.checked)}
-            />
-            can add people who aren&apos;t on the list
-          </label>
+          <>
+            <label className="mt-1 flex min-h-11 cursor-pointer items-center gap-3 font-mono text-xs">
+              <input
+                type="checkbox"
+                disabled={busy}
+                checked={link.permissions.checkIn}
+                onChange={(e) => onPermission({ checkIn: e.target.checked })}
+              />
+              can check people in
+            </label>
+            {!link.permissions.checkIn && (
+              <p className="font-mono text-xs theme-muted">
+                View only. Guest requests and additions are off.
+              </p>
+            )}
+            <label className="mt-1 flex min-h-11 cursor-pointer items-center gap-3 font-mono text-xs">
+              <input
+                type="checkbox"
+                checked={link.permissions.checkIn && link.permissions.addGuests}
+                disabled={busy || !link.permissions.checkIn}
+                onChange={(change) => onPermission({ addGuests: change.target.checked })}
+              />
+              can add people who aren&apos;t on the list
+            </label>
+          </>
         ) : null}
         <div className="mt-1 flex flex-wrap items-center gap-5">
           <button type="button" onClick={() => void share()} className={MAIN}>

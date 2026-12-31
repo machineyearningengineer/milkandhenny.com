@@ -55,6 +55,7 @@ async function handlePOST(request: Request, slug: string) {
       eventSlug: slug,
       checkpointId:
         typeof record.checkpointId === "string" && record.checkpointId ? record.checkpointId : null,
+      checkIn: record.checkIn !== false,
       label: typeof record.label === "string" ? record.label : "",
       role: record.role === "manager" ? "manager" : "scanner",
       expiresAt: typeof record.expiresAt === "string" ? record.expiresAt : undefined,
