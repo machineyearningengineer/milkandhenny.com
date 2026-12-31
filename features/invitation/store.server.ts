@@ -639,10 +639,12 @@ export async function readAdminView(eventSlug: string): Promise<InvitationAdminV
       allowed: number;
     }>(
       `select r.id, t.holder_name, t.email, r.phone, r.instagram, r.design, r.signature, r.hidden_at,
-              t.redeemed_at, r.created_at, ${ALLOWED} as allowed
+              t.redeemed_at, coalesce(original.created_at,r.created_at) as created_at, ${ALLOWED} as allowed
          from invitation_replies r
          join tickets t on t.id = r.ticket_id
          join ${HOSTS} mine on mine.id = t.id
+         left join invitation_requests original on original.event_slug=r.event_slug
+           and original.email=lower(t.email) and original.status='in'
         where r.event_slug = $1 and t.status = 'valid'
         order by r.created_at desc, r.id`,
       [eventSlug],

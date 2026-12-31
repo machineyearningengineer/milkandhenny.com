@@ -1,6 +1,12 @@
 import { describe, expect, it } from "vitest";
 
-import { countGuests, groupGuests, showGuests } from "@/features/invitation/guest-list";
+import {
+  approvalSummary,
+  matchingRequests,
+  countGuests,
+  groupGuests,
+  showGuests,
+} from "@/features/invitation/guest-list";
 import type { InvitationAdminView } from "@/features/invitation/types";
 
 const signature = { typed: "x" };
@@ -83,5 +89,62 @@ describe("Abel's guest list", () => {
       plusOnes: [named("Kemi", "Ada", 2, { inviterId: undefined })],
     });
     expect(orphan).toMatchObject([{ guest: { name: "Kemi", inviter: "Ada" }, plusOnes: [] }]);
+  });
+});
+
+describe("filtered approvals", () => {
+  const options = { filter: "all", sort: "name", search: "" } as const;
+  it("keeps context out of a batch, including matches on an inviter's name", () => {
+    const family = groupGuests({
+      requests: [request("Ada", 1), request("Kemi", 2)],
+      replies: [],
+      plusOnes: [named("Kemi", "Ada", 1)],
+    });
+    for (const search of ["Ada", "Kemi"]) {
+      const shown = showGuests(family, { ...options, search });
+      expect(matchingRequests(shown, search).map((g) => g.name)).toEqual([search]);
+    }
+    expect(approvalSummary(family, new Set(["Ada"]))).toMatchObject({ additional: 0, pending: 1 });
+    expect(approvalSummary(family, new Set(["Ada", "Kemi"]))).toMatchObject({
+      additional: 1,
+      pending: 0,
+    });
+  });
+  it("combines status, type, design, signature and inclusive London dates", () => {
+    const options2 = {
+      ...options,
+      filter: "waiting",
+      signature: "typed",
+      role: "plus",
+      design: "film",
+      from: "2026-12-04",
+      to: "2026-12-04",
+    } as const;
+    expect(show(options2)).toEqual(["~Ada>Kemi"]);
+    expect(show({ ...options2, design: "ring" })).toEqual([]);
+    expect(show({ ...options2, role: "primary" })).toEqual([]);
+    expect(show({ signature: "unsigned" })).toEqual(["~Ada>Pia"]);
+    expect(show({ signature: "drawn" })).toEqual([]);
+    const summer = groupGuests({
+      requests: [
+        request("June", 1, {
+          createdAt: "2026-05-31T23:30:00Z",
+          signature: { aspect: 1, strokes: [[[0, 0]]] },
+        }),
+      ],
+      replies: [],
+      plusOnes: [],
+    });
+    expect(showGuests(summer, { ...options, from: "2026-06-01", signature: "drawn" })).toHaveLength(
+      1,
+    );
+    expect(showGuests(summer, { ...options, to: "2026-05-31" })).toHaveLength(0);
+  });
+  it("only selects waiting answers, even when unanswered +1s and declined guests are visible", () => {
+    expect(matchingRequests(showGuests(groups, options), "").map((g) => g.name)).toEqual([
+      "Kemi",
+      "Nia",
+      "Omar",
+    ]);
   });
 });

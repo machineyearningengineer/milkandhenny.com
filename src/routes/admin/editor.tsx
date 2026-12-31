@@ -2,6 +2,7 @@ import { Link, createFileRoute } from "@tanstack/react-router";
 import { SITE_NAME } from "@/lib/shared/config";
 import { getAdminEditorAccessFn } from "@/features/auth/auth.functions";
 import { EditorAdminClient } from "@/features/admin/ui/editor/EditorAdminClient";
+import { AdminDraftProvider } from "@/features/admin/ui/hooks/useAdminDraftState";
 import { buildSeoHead } from "@/lib/shared/seo";
 import {
   adminEditorWordQuery,
@@ -74,7 +75,9 @@ function AdminEditorPage() {
 
   return (
     <main id="main" className="min-h-dvh">
-      <EditorAdminClient initialSlug={slug} />
+      <AdminDraftProvider key={auth.draftScope} scope={auth.draftScope}>
+        <EditorAdminClient initialSlug={slug} />
+      </AdminDraftProvider>
     </main>
   );
 }

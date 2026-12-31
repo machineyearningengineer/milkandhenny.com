@@ -64,7 +64,10 @@ export const getAdminEditorAccessFn = createServerFn({ method: "GET" }).handler(
   const access = await getAdminWorkspaceAccess(getRequest());
   if (!access.ok) return access;
   return access.permissions.manageContent
-    ? { ok: true as const }
+    ? {
+        ok: true as const,
+        draftScope: (await getAttendeeSession())?.personId ?? access.kind,
+      }
     : { ok: false as const, status: 403 as const, error: "Content access required" };
 });
 

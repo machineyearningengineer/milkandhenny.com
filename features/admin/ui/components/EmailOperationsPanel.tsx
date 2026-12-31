@@ -1,7 +1,7 @@
 "use client";
 
 import { Disclosure, DisclosureSummary } from "@/components/Disclosure";
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useMemo, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 
 import { AppSelect } from "@/components/AppSelect";
@@ -18,6 +18,7 @@ import {
   ADMIN_ACTIVE_REFRESH_WINDOW_MS,
   useAdminAutoRefresh,
 } from "@/features/admin/ui/hooks/useAdminAutoRefresh";
+import { useAdminChoice } from "@/features/admin/ui/hooks/useAdminChoice";
 import {
   EMAIL_CHANNELS,
   EMAIL_DELIVERY_STATUSES,
@@ -36,6 +37,8 @@ import {
   adminToneTextClass,
   type AdminStatusTone,
 } from "./AdminStatus";
+
+const EMAIL_SORTS = ["newest", "oldest", "next-attempt"] as const;
 
 type AuthFetch = (url: string, options?: RequestInit) => Promise<Response>;
 type StepUpResult = { ok: true; token: string } | { ok: false; cancelled?: true; error?: string };
@@ -130,14 +133,24 @@ export function EmailOperationsPanel({
   const [busy, setBusy] = useState<string | null>(null);
   const [draftQuery, setDraftQuery] = useState(initialQuery ?? "");
   const [query, setQuery] = useState(initialQuery ?? "");
-  const [channel, setChannel] = useState("");
-  const [status, setStatus] = useState(
-    initialStatus && EMAIL_OUTBOX_STATUSES.includes(initialStatus as never) ? initialStatus : "",
+  // A link to one email or one state has to show it, whatever was being filtered last time.
+  const linked = initialStatus || initialQuery ? "" : undefined;
+  const [channel, setChannel] = useAdminChoice<string>("email-channel", "", EMAIL_CHANNELS, linked);
+  const [status, setStatus] = useAdminChoice<string>(
+    "email-status",
+    "",
+    EMAIL_OUTBOX_STATUSES,
+    isEmailOutboxStatus(initialStatus ?? null) ? initialStatus : linked,
   );
-  const [deliveryStatus, setDeliveryStatus] = useState("");
-  const [kind, setKind] = useState("");
-  const [source, setSource] = useState("");
-  const [sort, setSort] = useState("newest");
+  const [deliveryStatus, setDeliveryStatus] = useAdminChoice<string>(
+    "email-delivery",
+    "",
+    EMAIL_DELIVERY_STATUSES,
+    linked,
+  );
+  const [kind, setKind] = useAdminChoice<string>("email-kind", "", EMAIL_KINDS, linked);
+  const [source, setSource] = useAdminChoice<string>("email-source", "", EMAIL_SOURCES, linked);
+  const [sort, setSort] = useAdminChoice<string>("email-sort", "newest", EMAIL_SORTS);
   const [page, setPage] = useState(1);
   const [pollingHalted, setPollingHalted] = useState(false);
   const [recoveryEmails, setRecoveryEmails] = useState<Record<string, string>>({});
@@ -161,19 +174,6 @@ export function EmailOperationsPanel({
   const ledger = useQuery(adminEmailLedgerQuery(filters));
   const data = ledger.data;
   const loading = ledger.isPending;
-
-  useEffect(() => {
-    setStatus(
-      initialStatus && EMAIL_OUTBOX_STATUSES.includes(initialStatus as never) ? initialStatus : "",
-    );
-    setPage(1);
-  }, [initialStatus]);
-
-  useEffect(() => {
-    setDraftQuery(initialQuery ?? "");
-    setQuery(initialQuery ?? "");
-    setPage(1);
-  }, [initialQuery]);
 
   const load = useCallback(
     async (background = false) => {
@@ -674,6 +674,25 @@ export function EmailOperationsPanel({
         >
           search
         </button>
+        {query || channel || status || deliveryStatus || kind || source || sort !== "newest" ? (
+          <button
+            type="button"
+            onClick={() => {
+              setPage(1);
+              setDraftQuery("");
+              setQuery("");
+              setChannel("");
+              setStatus("");
+              setDeliveryStatus("");
+              setKind("");
+              setSource("");
+              setSort("newest");
+            }}
+            className="min-h-11 justify-self-start font-mono text-xs underline underline-offset-4 hover:opacity-70"
+          >
+            clear filters
+          </button>
+        ) : null}
       </form>
 
       {deliveryIncidents.length > 0 ? (

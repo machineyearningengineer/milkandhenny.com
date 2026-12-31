@@ -74,6 +74,21 @@ async function handlePOST(request: Request, slug: string) {
         if (typeof body.on !== "boolean") break;
         await setApproval(slug, body.on);
         return Response.json(await readAdminView(slug));
+      // A batch reuses the locked decision per person, then fetches the full list just once.
+      case "approve-selected": {
+        if (
+          typeof body.id !== "string" ||
+          typeof body.name !== "string" ||
+          typeof body.email !== "string"
+        )
+          break;
+        const outcome = await approveRequest(
+          body.id,
+          { origin: getBaseUrlForRequest(request), signal: request.signal },
+          { email: body.email, name: body.name },
+        );
+        return Response.json(outcome, { status: outcome.ok ? 200 : outcome.status });
+      }
       case "approve":
       case "decline":
       case "remove": {

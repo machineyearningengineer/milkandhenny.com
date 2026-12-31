@@ -3,7 +3,10 @@ import { useQuery } from "@tanstack/react-query";
 import { AppSelect } from "@/components/AppSelect";
 import { adminHotAndColdReviewQuery } from "@/features/things/hot-and-cold/hot-and-cold-review.queries";
 import type { HotAndColdUpcomingReview } from "@/features/things/hot-and-cold/hot-and-cold-review";
+import { useAdminChoice } from "../hooks/useAdminChoice";
 import { AdminStatus } from "./AdminStatus";
+
+const SHOWS = ["all", "unapproved"] as const;
 
 function signedRank(value: number) {
   return value > 0 ? `+${value.toLocaleString()}` : value.toLocaleString();
@@ -134,7 +137,8 @@ export function HotAndColdReviewPanel({ onError }: { onError: (message: string) 
   const reviewQuery = useQuery(adminHotAndColdReviewQuery);
   const report = reviewQuery.data ?? null;
   const [selectedPuzzle, setSelectedPuzzle] = useState<number | null>(null);
-  const [onlyBlocked, setOnlyBlocked] = useState(false);
+  const [show, setShow] = useAdminChoice("hot-and-cold-show", "all", SHOWS);
+  const onlyBlocked = show === "unapproved";
   const loading = reviewQuery.isFetching;
   const load = useCallback(async () => {
     const result = await reviewQuery.refetch();
@@ -188,7 +192,7 @@ export function HotAndColdReviewPanel({ onError }: { onError: (message: string) 
                   type="checkbox"
                   checked={onlyBlocked}
                   onChange={(event) => {
-                    setOnlyBlocked(event.target.checked);
+                    setShow(event.target.checked ? "unapproved" : "all");
                     if (event.target.checked)
                       setSelectedPuzzle(
                         report.upcoming.find((review) => !review.approved)?.puzzle ?? null,

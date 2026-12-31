@@ -954,6 +954,8 @@ export function CommunicationsPanel({
           ) : null}
           {tab === "delivery" ? (
             <EmailOperationsPanel
+              // Following another link starts the list again with what that link asks for.
+              key={`${initialEmailStatus ?? ""}:${initialEmailQuery ?? ""}`}
               authFetch={authFetch}
               onError={onError}
               onStatus={onStatus}

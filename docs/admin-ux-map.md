@@ -32,8 +32,11 @@ belongs to the owner.
 - Events opens on the next event. "All events" is one tap away. A tab is part of the address
   (`tab=door`), so back and shared links work.
 - Whatever is opened inside a page is in the address too (`person=`, `event=`, `open=`), so back,
-  refresh and signing in again all return to it. Searches and filters in the people and guest lists
-  last as long as the browser tab.
+  refresh and signing in again all return to it.
+- Plain `/admin` opens the page this admin was last on in this browser. An address that names a page
+  always wins, and back never passes through plain `/admin`.
+- How a list is filtered and sorted is kept for the next visit. A link that asks for something
+  starts the list without those filters. Searches last as long as the browser tab.
 - A guest is one line. What is ordinary is left unsaid, so an exception is what the eye finds. Tap
   a name for its one main action, then the quiet ones, with cancel or refund last.
 - A person is one page. It opens in place of the list, with their tickets first, then how they sign in,
@@ -91,7 +94,11 @@ Reach for these before writing another version of the same thing.
 - **Where someone scans**: a place. Door is built in to every event; the rest are rows from that
   event's own list, each with its own link, amounts and count.
 - **Where someone was**: the page, person, event or game goes in the address, so back and refresh
-  return to it. Searches use `useRemembered` and last as long as the tab.
+  return to it. `admin-memory.ts` decides what of an address may be kept for the next visit: never a
+  person, a ticket, a search or a half-done form. A new event tab goes in `EVENT_TABS`.
+- **How a list was filtered or sorted**: `useAdminChoice`, for choices from a fixed list. Kept in this
+  browser for each admin. A filter that can hide rows shows that it is on and can be cleared in one
+  press. Searches use `useRemembered` and last as long as the tab.
 
 - **Everything about one person**: their page. Tickets, sign-in, roles, blocking, whether they can
   send files, how much at once, and what they have sent. Each file opens on the files page, and the

@@ -622,3 +622,86 @@ test("the link on the printed stickers opens the invitation, and can be moved la
   expect(response.headers()["location"]).toBe("/shiny-shokoto");
   expect(response.headers()["cache-control"]).toBe("private, no-store");
 });
+
+test("filtered guest approvals keep +1s independent and remember only filters", async ({
+  page,
+}) => {
+  test.setTimeout(150000);
+  await pool.query(
+    `insert into invitation_requests (event_slug,email,name,design,signature) values
+ ($1,'batchhost@example.com','Batch Host','ring','{"typed":"Host"}'),
+ ($1,'child@example.com','Extra Guest','film','{"typed":"Extra"}'),
+ ($1,'batchtwo@example.com','Batch Two','ring','{"typed":"Two"}')`,
+    [SLUG],
+  );
+  await pool.query(
+    `insert into invitation_plus_ones(request_id,guest_name,guest_email)
+ select id,'Extra Guest','child@example.com' from invitation_requests where event_slug=$1 and email='batchhost@example.com'`,
+    [SLUG],
+  );
+  await page.goto("/admin?view=events&eventWorkspace=events");
+  await waitForAppHydration(page);
+  await page.getByLabel("admin password", { exact: true }).fill("playwright-admin-password");
+  await page.getByRole("button", { name: "unlock", exact: true }).click();
+  await expect(page.getByLabel("admin password", { exact: true })).toBeHidden();
+  const open = async () => {
+    await page.goto(`/admin?view=events&eventWorkspace=events&event=${SLUG}`);
+    await waitForAppHydration(page);
+    await page
+      .getByRole("navigation", { name: "Shiny Shokoto tools" })
+      .getByRole("button", { name: "invitation", exact: true })
+      .click();
+  };
+  await open();
+  const button = (name: RegExp) => page.getByRole("button", { name });
+  const search = page.getByRole("searchbox", { name: "Search guests" });
+  const extra = page.getByRole("checkbox", { name: "Select Extra Guest" });
+  await button(/^Sort guests$/).click();
+  await page.getByRole("option", { name: "newest first" }).click();
+  await button(/^waiting \d/).click();
+  await search.fill("Batch");
+  await button(/^Select all matching \(2\)/).click();
+  await expect(extra).not.toBeChecked();
+  await extra.check();
+  await expect(page.getByText(/3 selected/)).toBeVisible();
+  await page.goto("/admin");
+  await waitForAppHydration(page);
+  await expect(page).toHaveURL(/tab=invitation/);
+  await expect(button(/^waiting \d/)).toHaveAttribute("aria-pressed", "true");
+  await expect(button(/^Sort guests$/)).toContainText("newest first");
+  await expect(search).toHaveValue("");
+  await expect(extra).not.toBeChecked();
+  await page.setViewportSize({ width: 390, height: 844 });
+  await search.fill("Batch");
+  await button(/^Select primary guests only/).click();
+  await page.getByRole("checkbox", { name: "Select Batch Two" }).uncheck();
+  await button(/^Let in selected/).click();
+  await expect(page.getByRole("dialog")).toContainText("1 associated +1 stays pending");
+  await button(/^cancel$/i).click();
+  await page.getByRole("checkbox", { name: "Select Batch Two" }).check();
+  await button(/^Let in selected/).click();
+  await expect(page.getByRole("dialog")).toContainText("2 ticket emails");
+  await button(/^Let them in$/).click();
+  await page.getByLabel("Admin password", { exact: true }).fill("playwright-admin-password");
+  await button(/^verify$/i).click();
+  await expect
+    .poll(
+      async () =>
+        (
+          await pool.query(
+            "select status from invitation_requests where event_slug=$1 and email in ('batchhost@example.com','child@example.com','batchtwo@example.com') order by email",
+            [SLUG],
+          )
+        ).rows.map((r) => r.status),
+      { timeout: 20000 },
+    )
+    .toEqual(["in", "in", "waiting"]);
+  await expect(button(/^Let in selected/)).toHaveCount(0);
+  await search.clear();
+  await expect(extra).not.toBeChecked();
+  await button(/^Select \+1s only/).click();
+  await expect(extra).toBeChecked();
+  await button(/^Reset filters/).click();
+  await expect(extra).not.toBeChecked();
+  await expect(button(/^Sort guests$/)).toContainText("waiting longest first");
+});

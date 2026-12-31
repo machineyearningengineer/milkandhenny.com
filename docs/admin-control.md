@@ -168,6 +168,24 @@ so existing staff links keep working without being reissued.
 For an email, use the event email route with `preview: true` first. Send only
 after reviewing the rendered message and recipient count.
 
+### Invitation approvals
+
+In Events → Invitation, filter by status, guest type, invite version, signature
+or RSVP dates (inclusive, London time). This browser remembers those settings
+and the sort order per event. Reset filters and sort restores the defaults.
+Search terms and selected people are temporary.
+
+Tick individual waiting guests or choose all matching, primary guests only
+or +1s only. Each bulk choice replaces the selection. A name shown just for
+context is never added by that search. Selecting an inviter does not tick
+their +1. Changing a filter or search clears the selection.
+
+**Let in selected** opens the recipient list. Confirming issues tickets and
+sends emails. Keep the tab open. The admin checks each RSVP against the name,
+email and waiting status reviewed. If one fails, earlier approvals stand and
+the list refreshes. Check the remaining names before trying again. Automatic
+approval is a separate setting for future answers.
+
 ### Door links
 
 In Events → Door → Scan tickets, use **New named link** for each helper.

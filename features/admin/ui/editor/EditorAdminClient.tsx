@@ -3,12 +3,8 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Link } from "@tanstack/react-router";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import {
-  adminEditorWordQuery,
-  adminEditorWordsQuery,
-  EMPTY_ADMIN_EDITOR_FILTERS,
-} from "@/features/words/admin-editor.queries";
-import type { AdminEditorWordFilters } from "@/features/words/admin-editor.functions";
+import { adminEditorWordQuery, adminEditorWordsQuery } from "@/features/words/admin-editor.queries";
+import { useHasMounted } from "@/hooks/useHasMounted";
 import { adminSharedWordsQuery } from "@/features/words/admin-shares.queries";
 import { homePageQuery } from "@/features/site/home.queries";
 import { adminContentSummaryQuery } from "@/features/admin/content-summary.queries";
@@ -235,12 +231,12 @@ export function EditorAdminClient({ initialSlug }: { initialSlug?: string }) {
     setFilterTag,
     mediaSearchQuery,
     setMediaSearchQuery,
+    appliedFilters,
+    applyFilters,
     clearFilters,
-  } = useEditorFilters();
-  const [committedFilters, setCommittedFilters] = useState<AdminEditorWordFilters>(
-    EMPTY_ADMIN_EDITOR_FILTERS,
-  );
-  const notesQuery = useQuery(adminEditorWordsQuery(committedFilters));
+  } = useEditorFilters(Boolean(selectedSlug));
+  const hydrated = useHasMounted();
+  const notesQuery = useQuery(adminEditorWordsQuery(appliedFilters));
   const notes: NoteMeta[] = notesQuery.data?.words ?? EMPTY_NOTES;
   const {
     createSlug,
@@ -306,14 +302,14 @@ export function EditorAdminClient({ initialSlug }: { initialSlug?: string }) {
         visibility: filterVisibility,
         tag: filterTag.trim().toLowerCase(),
       };
-      setCommittedFilters(filters);
+      applyFilters(filters);
       await queryClient.fetchQuery({ ...adminEditorWordsQuery(filters), staleTime: 0 });
     } catch (err) {
       setError(err instanceof Error ? err.message : "Failed to load words");
     } finally {
       setBusy(false);
     }
-  }, [filterTag, filterType, filterVisibility, searchQuery, queryClient]);
+  }, [applyFilters, filterTag, filterType, filterVisibility, searchQuery, queryClient]);
 
   const loadSharedStatus = useCallback(
     async (changedSlug?: string) => {
@@ -412,8 +408,9 @@ export function EditorAdminClient({ initialSlug }: { initialSlug?: string }) {
   }, [initialSlug]);
 
   useEffect(() => {
-    if (!selectedSlug && notes[0]) setSelectedSlug(notes[0].slug);
-  }, [notes, selectedSlug]);
+    // The list is only the right one once the saved filters are in.
+    if (hydrated && !selectedSlug && notes[0]) setSelectedSlug(notes[0].slug);
+  }, [hydrated, notes, selectedSlug]);
 
   useEffect(() => {
     if (detailQuery.error) setError(detailQuery.error.message);
@@ -1131,10 +1128,7 @@ export function EditorAdminClient({ initialSlug }: { initialSlug?: string }) {
         onFilterVisibilityChange={setFilterVisibility}
         onFilterTagChange={setFilterTag}
         onApply={() => void loadNotes()}
-        onClear={() => {
-          clearFilters();
-          setCommittedFilters(EMPTY_ADMIN_EDITOR_FILTERS);
-        }}
+        onClear={clearFilters}
       />
 
       <div className="grid gap-6 lg:grid-cols-[280px_1fr]">

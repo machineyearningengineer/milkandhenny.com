@@ -7,6 +7,7 @@ import { AppSelect } from "@/components/AppSelect";
 import { useActionDialog } from "@/hooks/useActionDialog";
 import { useHasMounted } from "@/hooks/useHasMounted";
 import type { OperationsTab } from "../admin-places";
+import { useAdminChoice } from "../hooks/useAdminChoice";
 import { AttendeePreviewMatrix } from "./AttendeePreviewMatrix";
 import { parseSavedInboxViews, type StoredInboxView } from "../admin-inbox-views";
 import { AdminStatus } from "./AdminStatus";
@@ -33,6 +34,8 @@ type InboxItem = {
 };
 type Administrator = { personId: string; name: string };
 type CaseEditor = { itemId: string; mode: "private-note" | "resolve"; value: string };
+const INBOX_STATUSES = ["new", "in-progress", "resolved", "dismissed"] as const;
+const INBOX_SEVERITIES = ["critical", "warning", "prompt", "info"] as const;
 const EMPTY_ITEMS: InboxItem[] = [];
 const EMPTY_ADMINS: Administrator[] = [];
 
@@ -49,8 +52,16 @@ export function AttendeeOperationsPanel({
 }) {
   const queryClient = useQueryClient();
   const hydrated = useHasMounted();
-  const [statusFilter, setStatusFilter] = useState("");
-  const [severityFilter, setSeverityFilter] = useState("");
+  const [statusFilter, setStatusFilter] = useAdminChoice<string>(
+    "inbox-status",
+    "",
+    INBOX_STATUSES,
+  );
+  const [severityFilter, setSeverityFilter] = useAdminChoice<string>(
+    "inbox-severity",
+    "",
+    INBOX_SEVERITIES,
+  );
   const [categoryFilter, setCategoryFilter] = useState("");
   const [eventFilter, setEventFilter] = useState("");
   const inboxFilters = useMemo(
@@ -62,6 +73,7 @@ export function AttendeeOperationsPanel({
     }),
     [statusFilter, severityFilter, categoryFilter, eventFilter],
   );
+  const filtersOn = Object.values(inboxFilters).filter(Boolean).length;
   const inboxQuery = useQuery({ ...adminCaseInboxQuery(inboxFilters), enabled: tab === "inbox" });
   const items: InboxItem[] = inboxQuery.data?.items ?? EMPTY_ITEMS;
   const administrators: Administrator[] = inboxQuery.data?.administrators ?? EMPTY_ADMINS;
@@ -200,7 +212,7 @@ export function AttendeeOperationsPanel({
         <div className="mt-5">
           <Disclosure className="mb-2">
             <DisclosureSummary className="min-h-11 cursor-pointer py-3 font-mono text-xs theme-muted">
-              filter
+              {filtersOn ? `filter, ${filtersOn} on` : "filter"}
             </DisclosureSummary>
             <div className="mb-5 grid gap-3 pb-4 sm:grid-cols-2 lg:grid-cols-5">
               <AppSelect
@@ -208,7 +220,7 @@ export function AttendeeOperationsPanel({
                 onValueChange={setStatusFilter}
                 options={[
                   { value: "", label: "all statuses" },
-                  ...(["new", "in-progress", "resolved", "dismissed"] as const).map((status) => ({
+                  ...INBOX_STATUSES.map((status) => ({
                     value: status,
                     label: status,
                   })),
@@ -221,7 +233,7 @@ export function AttendeeOperationsPanel({
                 onValueChange={setSeverityFilter}
                 options={[
                   { value: "", label: "all severities" },
-                  ...(["critical", "warning", "prompt", "info"] as const).map((severity) => ({
+                  ...INBOX_SEVERITIES.map((severity) => ({
                     value: severity,
                     label: severity,
                   })),
@@ -252,6 +264,20 @@ export function AttendeeOperationsPanel({
               </button>
             </div>
           </Disclosure>
+          {filtersOn ? (
+            <button
+              type="button"
+              onClick={() => {
+                setStatusFilter("");
+                setSeverityFilter("");
+                setCategoryFilter("");
+                setEventFilter("");
+              }}
+              className="mb-2 min-h-11 font-mono text-xs underline underline-offset-4 hover:opacity-70"
+            >
+              clear filters
+            </button>
+          ) : null}
           {savedViews.length ? (
             <div className="mb-4 flex flex-wrap gap-2">
               {savedViews.map((view) => (
