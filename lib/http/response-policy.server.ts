@@ -23,6 +23,7 @@ const PRIVATE_PATH_PREFIXES = [
   "/drop",
   "/exam",
   "/health",
+  "/hi",
   "/lineup",
   "/my",
   "/note",

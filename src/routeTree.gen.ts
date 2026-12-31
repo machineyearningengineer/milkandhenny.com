@@ -17,6 +17,7 @@ import { Route as ExamRouteImport } from './routes/exam'
 import { Route as FeedDotxmlRouteImport } from './routes/feed[.]xml'
 import { Route as FontTestRouteImport } from './routes/font-test'
 import { Route as HealthRouteImport } from './routes/health'
+import { Route as HiRouteImport } from './routes/hi'
 import { Route as IcebreakerRouteImport } from './routes/icebreaker'
 import { Route as LineupRouteImport } from './routes/lineup'
 import { Route as MyRouteImport } from './routes/my'
@@ -298,6 +299,11 @@ const FontTestRoute = FontTestRouteImport.update({
 const HealthRoute = HealthRouteImport.update({
   id: '/health',
   path: '/health',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const HiRoute = HiRouteImport.update({
+  id: '/hi',
+  path: '/hi',
   getParentRoute: () => rootRouteImport,
 } as any)
 const IcebreakerRoute = IcebreakerRouteImport.update({
@@ -1630,6 +1636,7 @@ export interface FileRoutesByFullPath {
   '/feed.xml': typeof FeedDotxmlRoute
   '/font-test': typeof FontTestRoute
   '/health': typeof HealthRoute
+  '/hi': typeof HiRoute
   '/icebreaker': typeof IcebreakerRoute
   '/lineup': typeof LineupRoute
   '/my': typeof MyRoute
@@ -1882,6 +1889,7 @@ export interface FileRoutesByTo {
   '/feed.xml': typeof FeedDotxmlRoute
   '/font-test': typeof FontTestRoute
   '/health': typeof HealthRoute
+  '/hi': typeof HiRoute
   '/icebreaker': typeof IcebreakerRoute
   '/lineup': typeof LineupRoute
   '/my': typeof MyRoute
@@ -2135,6 +2143,7 @@ export interface FileRoutesById {
   '/feed.xml': typeof FeedDotxmlRoute
   '/font-test': typeof FontTestRoute
   '/health': typeof HealthRoute
+  '/hi': typeof HiRoute
   '/icebreaker': typeof IcebreakerRoute
   '/lineup': typeof LineupRoute
   '/my': typeof MyRoute
@@ -2389,6 +2398,7 @@ export interface FileRouteTypes {
     | '/feed.xml'
     | '/font-test'
     | '/health'
+    | '/hi'
     | '/icebreaker'
     | '/lineup'
     | '/my'
@@ -2641,6 +2651,7 @@ export interface FileRouteTypes {
     | '/feed.xml'
     | '/font-test'
     | '/health'
+    | '/hi'
     | '/icebreaker'
     | '/lineup'
     | '/my'
@@ -2893,6 +2904,7 @@ export interface FileRouteTypes {
     | '/feed.xml'
     | '/font-test'
     | '/health'
+    | '/hi'
     | '/icebreaker'
     | '/lineup'
     | '/my'
@@ -3146,6 +3158,7 @@ export interface RootRouteChildren {
   FeedDotxmlRoute: typeof FeedDotxmlRoute
   FontTestRoute: typeof FontTestRoute
   HealthRoute: typeof HealthRoute
+  HiRoute: typeof HiRoute
   IcebreakerRoute: typeof IcebreakerRoute
   LineupRoute: typeof LineupRoute
   MyRoute: typeof MyRoute
@@ -3349,6 +3362,13 @@ declare module '@tanstack/react-router' {
       path: '/health'
       fullPath: '/health'
       preLoaderRoute: typeof HealthRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/hi': {
+      id: '/hi'
+      path: '/hi'
+      fullPath: '/hi'
+      preLoaderRoute: typeof HiRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/icebreaker': {
@@ -5518,6 +5538,7 @@ const rootRouteChildren: RootRouteChildren = {
   FeedDotxmlRoute: FeedDotxmlRoute,
   FontTestRoute: FontTestRoute,
   HealthRoute: HealthRoute,
+  HiRoute: HiRoute,
   IcebreakerRoute: IcebreakerRoute,
   LineupRoute: LineupRoute,
   MyRoute: MyRoute,

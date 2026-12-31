@@ -5,6 +5,7 @@ import { describe, expect, it } from "vitest";
 import { qrArtSvg } from "@/lib/shared/qr-art";
 
 const URLS = [
+  "https://milkandhenny.com/hi",
   "https://milkandhenny.com/scan/pair#pair=abcdefghijklmnopqrstuvwxyz012345",
   "otpauth://totp/Milk%20%26%20Henny:guest%40example.com?secret=JBSWY3DPEHPK3PXP&issuer=Milk%20%26%20Henny&algorithm=SHA1&digits=6&period=30",
   "https://milkandhenny.com/note/nte_abcdefghijklmnop",
