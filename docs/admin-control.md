@@ -185,3 +185,24 @@ A null start on PATCH opens a scheduled link immediately. Already active
 links cannot be rescheduled. Revoke them and issue a fresh named link.
 Permissions apply to everyone holding that URL. Check offline phones have
 synced before turning off a link. Keep QR codes and URLs private.
+
+For guards standing with you, choose **Pair security phones**. Show the
+branded code privately. Each guard scans with their camera, opens their
+usual browser and taps **Pair this phone**. Compare the new Security number
+with the guard, rename it, then **Stop pairing** when everyone is present.
+The code lasts at most five minutes. Creating a replacement closes the
+previous code. A screenshot works during that window, so check the phone
+list and turn off unexpected entries. Stopping pairing does not disable
+existing phones.
+
+Each paired browser can check in and undo its own recent entries. The count
+is the number of valid tickets still checked in by that browser. Cookies
+must stay enabled. A forwarded scanner URL alone cannot open the list.
+Browser storage is not a hardware identity. Revocation blocks online use
+and future sync, but a disconnected phone may still show its cached list.
+Keep phones connected and finish syncing before expiry.
+
+The step-up protected scanner-links POST accepts `{"action":"pair"}`.
+DELETE with `{"action":"stop-pairing"}` closes enrollment. PATCH with
+`token` and `label` renames a paired browser. Paired access is fixed at
+check-in only. For wider duties create a separate named helper link.

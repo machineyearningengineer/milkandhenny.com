@@ -146,6 +146,8 @@ export function ScannerLinks({
   onStatus,
   confirmAction,
   stepUp,
+  closesAt,
+  refreshPhones,
   onChanged,
 }: {
   event: EventRecord;
@@ -157,6 +159,8 @@ export function ScannerLinks({
   onStatus: (message: string) => void;
   confirmAction: ConfirmAction;
   stepUp: StepUpHelpers;
+  closesAt?: string;
+  refreshPhones: () => Promise<void>;
   onChanged: () => Promise<void>;
 }) {
   const [access, setAccess] = useState<ScannerPermissionSet>(presets.Security);
@@ -169,8 +173,32 @@ export function ScannerLinks({
   const [busy, setBusy] = useState(false);
   const teamLabel = `${place.name}${TEAM}`;
   const here = links.filter((link) => live(link) && link.checkpointId === place.id);
-  const team = here.find((link) => link.label === teamLabel);
-  const named = here.filter((link) => link !== team);
+  const [pairing, setPairing] = useState<{ code: string; closesAt: string }>();
+  const [stale, setStale] = useState(false);
+  const paired = here.filter((link) => link.pairedId);
+  const polling = place.id === null && (!!closesAt || paired.length > 0);
+  useEffect(() => {
+    if (!polling) return;
+    let pending = false;
+    const timer = setInterval(
+      async () => {
+        if (document.hidden || pending) return;
+        pending = true;
+        try {
+          await refreshPhones();
+          setStale(false);
+        } catch {
+          setStale(true);
+        } finally {
+          pending = false;
+        }
+      },
+      pairing ? 3000 : 15000,
+    );
+    return () => clearInterval(timer);
+  }, [polling, pairing, refreshPhones]);
+  const team = here.find((link) => !link.pairedId && link.label === teamLabel);
+  const named = here.filter((link) => !link.pairedId && link !== team);
   const shown = here.find((link) => link.token === shownToken) ?? team;
   const endsAt = event.endsAt ? Date.parse(event.endsAt) : Date.parse(event.startsAt) + HOURS_12;
   const over = endsAt <= Date.now();
@@ -195,7 +223,10 @@ export function ScannerLinks({
         body: JSON.stringify(body),
       });
       if (!response.ok) throw new Error(await readErrorMessage(response, failure));
-      const result = (await response.json()) as { link?: ScannerLinkRecord };
+      const result = (await response.json()) as {
+        link?: ScannerLinkRecord;
+        pairing?: { code: string; closesAt: string };
+      };
       await onChanged();
       return result;
     } catch (error) {
@@ -243,6 +274,74 @@ export function ScannerLinks({
 
   return (
     <div>
+      {place.id === null && !over && (
+        <div className="mb-6 max-w-xl border-b theme-border pb-5">
+          <h3 className="font-serif text-xl">Security phones</h3>
+          {closesAt && closesAt !== pairing?.closesAt && (
+            <div className="font-mono text-xs">
+              Pairing open until {formatLondonDateTime(closesAt)} London time. A new code replaces
+              it.
+              <button
+                type="button"
+                className={QUIET}
+                disabled={busy}
+                onClick={() =>
+                  void send("DELETE", { action: "stop-pairing" }, "Could not stop pairing")
+                }
+              >
+                Stop pairing
+              </button>
+            </div>
+          )}
+          {pairing && pairing.closesAt === closesAt ? (
+            <PairCode
+              pairing={pairing}
+              busy={busy}
+              close={async (expired) => {
+                if (
+                  expired ||
+                  (await send("DELETE", { action: "stop-pairing" }, "Could not stop pairing"))
+                )
+                  setPairing(undefined);
+              }}
+            />
+          ) : (
+            <>
+              <p className="my-3 font-mono text-xs theme-muted">
+                One code for five minutes. Each phone gets separate check-in access until the event
+                ends.
+              </p>
+              <button
+                type="button"
+                className={MAIN}
+                disabled={busy}
+                onClick={async () => {
+                  const result = await send("POST", { action: "pair" }, "Could not open pairing");
+                  if (result?.pairing) setPairing(result.pairing);
+                }}
+              >
+                Pair security phones
+              </button>
+            </>
+          )}
+          {stale && <p role="status">Phone list may be out of date. Reconnecting…</p>}
+          <ul className="mt-3 divide-y theme-divide">
+            {paired.map((link) => (
+              <PairedPhone
+                key={link.token}
+                link={link}
+                busy={busy}
+                turnOff={() => void turnOff(link)}
+                rename={async (label) =>
+                  Boolean(
+                    await send("PATCH", { token: link.token, label }, "Could not rename phone"),
+                  )
+                }
+              />
+            ))}
+          </ul>
+        </div>
+      )}
       {shown ? (
         <ShownLink
           key={shown.token}
@@ -264,7 +363,7 @@ export function ScannerLinks({
             )
           }
         />
-      ) : (
+      ) : place.id === null ? null : (
         <div>
           <button
             type="button"
@@ -514,5 +613,98 @@ function ShownLink({
         </div>
       </div>
     </div>
+  );
+}
+
+function PairCode({
+  pairing,
+  busy,
+  close,
+}: {
+  pairing: { code: string; closesAt: string };
+  busy: boolean;
+  close: (expired: boolean) => Promise<void>;
+}) {
+  const [now, setNow] = useState(Date.now);
+  const seconds = Math.max(0, Math.ceil((Date.parse(pairing.closesAt) - now) / 1000));
+  const { dataUrl, failed } = useQrCode(
+    `${window.location.origin}/scan/pair#pair=${pairing.code}`,
+    600,
+  );
+  useEffect(() => {
+    const timer = setInterval(() => setNow(Date.now()), 1000);
+    return () => clearInterval(timer);
+  }, []);
+  useEffect(() => {
+    if (!seconds) void close(true);
+  }, [seconds, close]);
+  return (
+    <div className="my-4 space-y-3 font-mono text-xs">
+      {seconds > 0 && dataUrl && (
+        <AppImage
+          className="w-full max-w-72 rounded bg-white p-2"
+          alt="Pair security phones"
+          width={600}
+          height={600}
+          src={dataUrl}
+        />
+      )}
+      {failed && <p role="alert">Couldn’t draw the code. Stop pairing and try again.</p>}
+      <p>Scan with the phone camera, then tap Pair this phone. Keep the code private.</p>
+      <p>
+        Closes in {Math.floor(seconds / 60)}:{String(seconds % 60).padStart(2, "0")}. Paired phones
+        stay active.
+      </p>
+      <button type="button" disabled={busy} className={MAIN} onClick={() => void close(false)}>
+        Stop pairing
+      </button>
+    </div>
+  );
+}
+function PairedPhone({
+  link,
+  busy,
+  turnOff,
+  rename,
+}: {
+  link: ScannerLinkRecord;
+  busy: boolean;
+  turnOff: () => void;
+  rename: (label: string) => Promise<boolean>;
+}) {
+  const [editing, setEditing] = useState(false);
+  const [label, setLabel] = useState(link.label);
+  return (
+    <li className="py-2">
+      <div className="flex flex-wrap items-center gap-x-4">
+        <div className="mr-auto min-w-0 break-words">
+          <p className="font-serif text-lg">{link.label}</p>
+          <p className="font-mono text-xs theme-muted">
+            {link.checkIns ?? 0} checked in ·{" "}
+            {link.expiresAt && `ends ${formatLondonDateTime(link.expiresAt)} London time · `}
+            {link.lastUsedAt ? `last active ${formatLondonDateTime(link.lastUsedAt)}` : "paired"}
+          </p>
+        </div>
+        <button type="button" className={QUIET} onClick={() => setEditing(!editing)}>
+          {editing ? "cancel" : "rename"}
+        </button>
+        <button type="button" disabled={busy} className={QUIET} onClick={turnOff}>
+          turn it off
+        </button>
+      </div>
+      {editing && (
+        <AddRow
+          label="Phone name"
+          maxLength={60}
+          value={label}
+          onChange={setLabel}
+          button="Save name"
+          busy={busy}
+          onAdd={async () => {
+            if (await rename(label.trim())) setEditing(false);
+          }}
+        />
+      )}
+    </li>
   );
 }

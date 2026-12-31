@@ -848,7 +848,7 @@ test("an offline scan cannot replay after the link becomes view only", async ({ 
 test("an open guest list picks up permission changes and revocation", async ({ page }) => {
   await allowCheckIn(false);
   await page.clock.install();
-  await openDoorWithList(page);
+  await openDoor(page);
   await expect(page.getByText("Guest list · view only")).toBeVisible();
   await allowCheckIn(true);
   await page.clock.fastForward(65000);

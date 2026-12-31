@@ -11,7 +11,7 @@ import {
 } from "node:crypto";
 
 import { Secret, TOTP } from "otpauth";
-import QRCode from "qrcode";
+import { qrPng } from "@/lib/platform/qr-image.server";
 
 import {
   completeAttendeeMfaSession,
@@ -273,7 +273,7 @@ export async function beginTotpEnrollment(): Promise<
     ).rows[0];
   });
   if (!row) return { ok: false, status: 503, error: "MFA setup is unavailable" };
-  const qrDataUrl = await QRCode.toDataURL(uri);
+  const qrDataUrl = `data:image/png;base64,${(await qrPng(uri, 600)).toString("base64")}`;
   return { ok: true, value: { enrollmentId: row.id, secret, qrDataUrl } };
 }
 

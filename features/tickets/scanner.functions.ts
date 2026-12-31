@@ -1,6 +1,6 @@
 import { Effect } from "effect";
 import { createServerFn } from "@tanstack/react-start";
-import { getRequest } from "@tanstack/react-start/server";
+import { getRequest, getCookie } from "@tanstack/react-start/server";
 
 import { ensureServerDeviceId } from "@/lib/platform/device-cookie.server";
 
@@ -26,6 +26,7 @@ import {
 import { getCheckpoint, getCheckpointSummaries, listCheckpointUsage } from "./checkpoints.server";
 import { checkpointAllowanceFor } from "./checkpoint-types";
 import {
+  pairSecurity,
   recordScannerDevice,
   resolveScannerLink,
   upcomingScannerStart,
@@ -88,8 +89,14 @@ export type ScannerPageResult =
 
 async function resolveLiveLink(token: string): Promise<ScannerLinkRecord | null> {
   if (!isValidScannerToken(token)) return null;
-  return resolveScannerLink(token);
+  return resolveScannerLink(token, getCookie("mah-door-browser"));
 }
+
+export const pairSecurityFn = createServerFn({ method: "POST" })
+  .validator((data: { code: string }) => data)
+  .handler(async ({ data }) => ({
+    token: await pairSecurity(data.code, ensureServerDeviceId("mah-door-browser")),
+  }));
 
 const DEVICE_COOKIE = "mah-scanner-device";
 

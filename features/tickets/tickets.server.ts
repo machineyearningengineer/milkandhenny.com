@@ -270,6 +270,7 @@ export type RedeemInput = {
   /** Raw scanned payload, or a bare ticket id typed in as a fallback. */
   scanned: string;
   eventSlug: string;
+  pairedId?: string;
   redeemedBy?: string;
   offline?: boolean;
 };
@@ -307,7 +308,12 @@ export async function redeemTicket(input: RedeemInput): Promise<RedeemOutcome> {
     return { result: "void", ticket: toDoorView(existing, ticketTypeName) };
   }
 
-  const claim = await claimRedemption(existing.id, input.redeemedBy, input.offline === true);
+  const claim = await claimRedemption(
+    existing.id,
+    input.redeemedBy,
+    input.offline === true,
+    input.pairedId,
+  );
 
   if (claim.claimed) {
     const participant = await participantForTicket(claim.ticket.id);
@@ -339,10 +345,14 @@ export async function redeemTicket(input: RedeemInput): Promise<RedeemOutcome> {
   };
 }
 
-export async function unredeemTicket(ticketId: string): Promise<TicketOpResult<void>> {
+export async function unredeemTicket(
+  ticketId: string,
+  pairedId?: string,
+): Promise<TicketOpResult<void>> {
   const ticket = await getTicket(ticketId);
   if (!ticket) return { ok: false, status: 404, error: "Ticket not found" };
-  await releaseRedemption(ticket.id);
+  if (!(await releaseRedemption(ticket.id, pairedId)))
+    return { ok: false, status: 409, error: "Only undo your own check-ins" };
   await publishTicketEvent({
     eventSlug: ticket.eventSlug,
     ticketId: ticket.id,
@@ -356,11 +366,15 @@ export async function unredeemTicket(ticketId: string): Promise<TicketOpResult<v
 const DOOR_UNDO_MS = 10 * 60_000;
 
 /** Take back a check-in from the door: only for this event, and only while it is fresh. */
-export async function undoDoorCheckIn(ticketId: string, eventSlug: string): Promise<boolean> {
+export async function undoDoorCheckIn(
+  ticketId: string,
+  eventSlug: string,
+  pairedId?: string,
+): Promise<boolean> {
   const ticket = await getTicket(ticketId);
   if (!ticket || ticket.eventSlug !== eventSlug || !ticket.redeemedAt) return false;
   if (Date.now() - Date.parse(ticket.redeemedAt) > DOOR_UNDO_MS) return false;
-  return (await unredeemTicket(ticket.id)).ok;
+  return (await unredeemTicket(ticket.id, pairedId)).ok;
 }
 
 export async function voidTicket(
