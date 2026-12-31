@@ -34,6 +34,33 @@ export const Route = createFileRoute("/scan/$token")({
     }),
 });
 
+function Upcoming({ startsAt }: { startsAt: string }) {
+  useEffect(() => {
+    const timer = window.setTimeout(
+      () => window.location.reload(),
+      Math.min(2147483647, Math.max(5000, Date.parse(startsAt) - Date.now() + 500)),
+    );
+    return () => window.clearTimeout(timer);
+  }, [startsAt]);
+  return (
+    <main id="main" className="mx-auto max-w-md px-6 py-16">
+      <h1 className="font-serif text-3xl">Your shift hasn’t started yet</h1>
+      <p className="mt-4 font-mono text-sm">
+        Access opens{" "}
+        {new Date(startsAt).toLocaleString("en-GB", {
+          timeZone: "Europe/London",
+          dateStyle: "medium",
+          timeStyle: "short",
+        })}{" "}
+        London time. This page will refresh automatically.
+      </p>
+      <button className="mt-4 min-h-11 underline" onClick={() => window.location.reload()}>
+        Check again
+      </button>
+    </main>
+  );
+}
+
 function DeadLink({ token }: { token: string }) {
   // A dead link must not keep resurfacing in the resume prompt.
   useEffect(() => {
@@ -75,13 +102,14 @@ function ScanRoute() {
     });
   }, [data]);
 
+  if (!data.found && data.startsAt) return <Upcoming startsAt={data.startsAt} />;
   if (!data.found) return <DeadLink token={token} />;
 
   if (data.mode === "door") {
     if (!data.door.checkIn) return <DoorGuestList key={token} initial={data.door} token={token} />;
     return (
       <DoorScanner
-        key={token}
+        key={JSON.stringify([token, data.permissions])}
         eventSlug={data.eventSlug}
         eventTitle={data.eventTitle}
         initialManifest={data.door.manifestHashes}

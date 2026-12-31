@@ -165,6 +165,7 @@ export type ScannerLinkRecord = {
   /** Effective abilities: role defaults with per-link overrides applied. */
   permissions: ScannerPermissionSet;
   createdAt: string;
+  startsAt?: string;
   expiresAt?: string;
   revokedAt?: string;
   lastUsedAt?: string;

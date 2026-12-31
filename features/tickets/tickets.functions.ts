@@ -31,7 +31,7 @@ import { readManagedTicketOrders, rememberManagedTicketOrder } from "./order-coo
 import { resolveScannerLink } from "./scanner-links.server";
 import { projectRedeemOutcomeForScanner } from "./scanner-boundary";
 import { getTicket } from "./store.server";
-import { isValidScannerToken } from "./checkpoint-types";
+import { isValidScannerToken, type ScannerPermissionSet } from "./checkpoint-types";
 import {
   isValidTicketId,
   type DoorTicketView,
@@ -238,12 +238,20 @@ async function authoriseDoor(
   action: "read" | "checkIn",
   eventSlug: string,
   scannerToken: string | undefined,
-): Promise<{ ok: true; checkIn: boolean; redeemedBy?: string } | { ok: false }> {
+): Promise<
+  | { ok: true; checkIn: boolean; permissions: ScannerPermissionSet; redeemedBy?: string }
+  | { ok: false }
+> {
   if (scannerToken && isValidScannerToken(scannerToken)) {
     const link = await resolveScannerLink(scannerToken);
     if (link && link.eventSlug === eventSlug && link.checkpointId === null) {
       if (action === "checkIn" && !link.permissions.checkIn) return { ok: false };
-      return { ok: true, checkIn: link.permissions.checkIn, redeemedBy: link.label };
+      return {
+        ok: true,
+        checkIn: link.permissions.checkIn,
+        permissions: link.permissions,
+        redeemedBy: link.label,
+      };
     }
   }
   return { ok: false };
@@ -303,6 +311,7 @@ export type DoorDataResult =
       eventSlug: string;
       eventTitle: string;
       checkIn: boolean;
+      permissions: ScannerPermissionSet;
       rsvps?: Awaited<ReturnType<typeof venueRsvps>>;
       manifestHashes: string[];
       generatedAt: string;
@@ -347,6 +356,7 @@ export const getDoorDataFn = createServerFn({ method: "GET" })
       eventSlug: event.slug,
       eventTitle: event.title,
       checkIn: auth.checkIn,
+      permissions: auth.permissions,
       rsvps: auth.checkIn ? undefined : await venueRsvps(event.slug),
       manifestHashes: auth.checkIn ? manifest.hashes : [],
       generatedAt: manifest.generatedAt,

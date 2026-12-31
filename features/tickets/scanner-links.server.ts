@@ -37,6 +37,7 @@ type ScannerLinkRow = {
   role: string;
   permissions: unknown;
   created_at: Date;
+  starts_at: Date | null;
   expires_at: Date | null;
   revoked_at: Date | null;
   last_used_at: Date | null;
@@ -56,6 +57,7 @@ function toLink(row: ScannerLinkRow): ScannerLinkRecord {
     role,
     permissions: effectiveScannerPermissions(role, overrides),
     createdAt: row.created_at.toISOString(),
+    startsAt: row.starts_at?.toISOString(),
     expiresAt: row.expires_at?.toISOString(),
     revokedAt: row.revoked_at?.toISOString(),
     lastUsedAt: row.last_used_at?.toISOString(),
@@ -72,6 +74,8 @@ export type CreateScannerLinkInput = {
   checkpointId: string | null;
   label: string;
   checkIn?: boolean;
+  permissions?: Partial<Record<ScannerPermission, boolean>>;
+  startsAt?: string;
   role?: ScannerRole;
   expiresAt?: string;
 };
@@ -109,10 +113,29 @@ export async function createScannerLink(
     expiresAt = parsed;
   }
 
+  const starts = input.startsAt === undefined ? null : new Date(input.startsAt);
+  if (
+    starts &&
+    (!Number.isFinite(starts.getTime()) ||
+      starts.getTime() <= Date.now() ||
+      (expiresAt && starts >= expiresAt))
+  ) {
+    return { ok: false, status: 400, error: "Choose a future start before the link expires" };
+  }
+  const permissions: Partial<Record<ScannerPermission, boolean>> = {};
+  if (input.checkpointId === null) {
+    for (const key of SCANNER_PERMISSIONS) {
+      const value = input.permissions?.[key];
+      if (typeof value === "boolean") permissions[key] = value;
+    }
+    if (input.checkIn === false || permissions.checkIn === false) {
+      for (const key of SCANNER_PERMISSIONS) permissions[key] = false;
+    }
+  }
   const role: ScannerRole = isScannerRole(input.role) ? input.role : "scanner";
   const row = await queryOne<ScannerLinkRow>(
-    `insert into scanner_links (token, label, event_slug, checkpoint_id, role, expires_at, permissions)
-     values ($1, $2, $3, $4, $5, $6, $7::jsonb)
+    `insert into scanner_links (token, label, event_slug, checkpoint_id, role, expires_at, permissions, starts_at)
+     values ($1, $2, $3, $4, $5, $6, $7::jsonb, $8)
      returning *`,
     [
       generateScannerToken(),
@@ -121,9 +144,8 @@ export async function createScannerLink(
       input.checkpointId,
       role,
       expiresAt,
-      JSON.stringify(
-        input.checkpointId === null && input.checkIn === false ? { checkIn: false } : {},
-      ),
+      JSON.stringify(permissions),
+      starts,
     ],
   );
   if (!row) return { ok: false, status: 500, error: "Failed to create the link" };
@@ -187,10 +209,17 @@ export async function recordScannerDevice(token: string, deviceId: string): Prom
  */
 export async function updateScannerLink(
   token: string,
-  changes: { role?: ScannerRole; permissions?: Partial<Record<ScannerPermission, boolean>> },
+  changes: {
+    startsAt?: string | null;
+    role?: ScannerRole;
+    permissions?: Partial<Record<ScannerPermission, boolean>>;
+  },
 ): Promise<TicketOpResult<ScannerLinkRecord>> {
   if (!isValidScannerToken(token)) return { ok: false, status: 400, error: "Unknown link" };
 
+  if (changes.startsAt != null && !(Date.parse(changes.startsAt) > Date.now())) {
+    return { ok: false, status: 400, error: "Choose a future start time or use Start now" };
+  }
   // Merge only the toggled abilities so a stale admin tab cannot restore check-in.
   const overrides: Record<string, boolean> = {};
   for (const permission of SCANNER_PERMISSIONS) {
@@ -201,15 +230,25 @@ export async function updateScannerLink(
   const row = await queryOne<ScannerLinkRow>(
     `update scanner_links
         set role = coalesce($2, role),
-            permissions = permissions || $3::jsonb
-      where token = $1
+            permissions = permissions || $3::jsonb,
+            starts_at = case when $4 then $5::timestamptz else starts_at end
+      where token = $1 and revoked_at is null
+        and (not $4 or (starts_at > now() and ($5::timestamptz is null or expires_at is null or $5 < expires_at)))
       returning *`,
     [
       token,
       changes.role && isScannerRole(changes.role) ? changes.role : null,
       JSON.stringify(overrides),
+      changes.startsAt !== undefined,
+      changes.startsAt ?? null,
     ],
   );
+  if (!row && changes.startsAt !== undefined)
+    return {
+      ok: false,
+      status: 409,
+      error: "Only an upcoming link can be rescheduled. Choose a start before expiry.",
+    };
   if (!row) return { ok: false, status: 404, error: "Unknown link" };
   log.info("scanner-links.update", "Scanner link updated", {});
   return { ok: true, value: toLink(row) };
@@ -252,9 +291,22 @@ export async function resolveScannerLink(token: string): Promise<ScannerLinkReco
         set last_used_at = now()
       where token = $1
         and revoked_at is null
+        and (starts_at is null or starts_at <= now())
         and (expires_at is null or expires_at > now())
       returning *`,
     [token],
   );
   return row ? toLink(row) : null;
+}
+
+/** Before activation, reveal only the unlock time. No device registration or guest data. */
+export async function upcomingScannerStart(token: string) {
+  if (!isValidScannerToken(token)) return undefined;
+  const row = await queryOne<{ starts_at: Date }>(
+    `select starts_at from scanner_links
+    where token=$1 and revoked_at is null and starts_at>now()
+    and (expires_at is null or expires_at>now())`,
+    [token],
+  );
+  return row?.starts_at.toISOString();
 }

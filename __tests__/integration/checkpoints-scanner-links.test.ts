@@ -440,6 +440,48 @@ describeWithDatabase("ticket admission operations (postgres)", () => {
       await seedDinnerCheckpoint();
     });
 
+    it("enforces scheduled shifts and preserves the same token on early release", async () => {
+      const { updateScannerLink, upcomingScannerStart } =
+        await import("@/features/tickets/scanner-links.server");
+      const startsAt = new Date(Date.now() + 3600000).toISOString();
+      const expiresAt = new Date(Date.now() + 7200000).toISOString();
+      const input = {
+        eventSlug: SLUG,
+        checkpointId: null,
+        label: "Security",
+        startsAt,
+        expiresAt,
+        permissions: { requestGuests: false },
+      };
+      for (const bad of ["invalid", new Date(Date.now() - 60000).toISOString(), expiresAt])
+        expect((await createScannerLink({ ...input, startsAt: bad })).ok).toBe(false);
+      const made = await createScannerLink(input);
+      if (!made.ok) throw Error(made.error);
+      const token = made.value.token;
+      expect(await resolveScannerLink(token)).toBeNull();
+      expect(await upcomingScannerStart(token)).toBe(startsAt);
+      expect((await updateScannerLink(token, { startsAt: expiresAt })).ok).toBe(false);
+      expect((await updateScannerLink(token, { permissions: { approveRequests: true } })).ok).toBe(
+        true,
+      );
+      expect(await resolveScannerLink(token)).toBeNull();
+      expect((await updateScannerLink(token, { startsAt: null })).ok).toBe(true);
+      expect(await resolveScannerLink(token)).toMatchObject({
+        expiresAt,
+        permissions: {
+          requestGuests: false,
+          checkIn: true,
+          addGuests: false,
+          approveRequests: true,
+        },
+      });
+      expect((await updateScannerLink(token, { startsAt })).ok).toBe(false);
+      const second = await createScannerLink(input);
+      if (!second.ok) throw Error(second.error);
+      await revokeScannerLink(second.value.token);
+      expect(await upcomingScannerStart(second.value.token)).toBeUndefined();
+    });
+
     it("creates, resolves, and revokes a door link", async () => {
       const created = await createScannerLink({
         eventSlug: SLUG,

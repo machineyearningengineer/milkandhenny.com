@@ -862,3 +862,24 @@ test("an open guest list picks up permission changes and revocation", async ({ p
   await page.clock.fastForward(65000);
   await expect(page.getByText("This link isn't active")).toBeVisible();
 });
+
+test("a scheduled security link hides names until its shift and only checks in", async ({
+  page,
+}) => {
+  await database.query(
+    `update scanner_links set starts_at=now()+interval '1 day', permissions='{"requestGuests":false}' where event_slug=$1`,
+    [eventSlug],
+  );
+  const response = await page.goto(scannerPath, { waitUntil: "domcontentloaded" });
+  await waitForAppHydration(page);
+  await expect(page.getByText("Your shift hasn’t started yet")).toBeVisible();
+  expect(await response!.text()).not.toContain("Alice Early");
+  await database.query(
+    "update scanner_links set starts_at=now()-interval '1 minute' where event_slug=$1",
+    [eventSlug],
+  );
+  await openDoorWithList(page);
+  await expect(page.getByRole("button", { name: "add a guest" })).toHaveCount(0);
+  await scan(page, "Alice Early");
+  await expect(result(page)).toContainText("checked in");
+});

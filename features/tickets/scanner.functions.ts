@@ -25,7 +25,11 @@ import {
 } from "./guest-requests.server";
 import { getCheckpoint, getCheckpointSummaries, listCheckpointUsage } from "./checkpoints.server";
 import { checkpointAllowanceFor } from "./checkpoint-types";
-import { recordScannerDevice, resolveScannerLink } from "./scanner-links.server";
+import {
+  recordScannerDevice,
+  resolveScannerLink,
+  upcomingScannerStart,
+} from "./scanner-links.server";
 import { listTicketsForEvent } from "./store.server";
 import { getDoorDataFn } from "./tickets.functions";
 import type { DoorDataResult } from "./tickets.functions";
@@ -50,7 +54,7 @@ export type CheckpointDirectoryTicket = {
 };
 
 export type ScannerPageResult =
-  | { found: false }
+  | { found: false; startsAt?: string }
   | {
       found: true;
       mode: "door";
@@ -102,7 +106,7 @@ export const getScannerPageFn = createServerFn({ method: "GET" })
   .validator((data: { token: string }) => data)
   .handler(async ({ data }): Promise<ScannerPageResult> => {
     const link = await resolveLiveLink(data.token);
-    if (!link) return { found: false };
+    if (!link) return { found: false, startsAt: await upcomingScannerStart(data.token) };
 
     const event = await getEvent(link.eventSlug);
     if (!event) return { found: false };
@@ -117,7 +121,8 @@ export const getScannerPageFn = createServerFn({ method: "GET" })
     if (link.checkpointId === null) {
       const [door, requests] = await Promise.all([
         getDoorDataFn({ data: { eventSlug: link.eventSlug, scannerToken: link.token } }),
-        !link.permissions.checkIn
+        !link.permissions.checkIn ||
+        (!link.permissions.requestGuests && !link.permissions.approveRequests)
           ? []
           : link.permissions.approveRequests
             ? listGuestRequests(link.eventSlug, "pending")
@@ -240,7 +245,7 @@ export type GuestSubmitResult =
  * manager to decide.
  */
 export const guestSubmitFn = createServerFn({ method: "POST" })
-  .validator((data: { token: string; name: string; note?: string }) => data)
+  .validator((data: { token: string; name: string; note?: string; direct?: boolean }) => data)
   .handler(async ({ data }): Promise<GuestSubmitResult> => {
     const link = await resolveLiveLink(data.token);
     if (!link?.permissions.checkIn) return { authorised: false };
@@ -248,6 +253,8 @@ export const guestSubmitFn = createServerFn({ method: "POST" })
     const name = data.name?.trim();
     if (!name) return { authorised: true, ok: false, error: "Who should be added?" };
 
+    if (data.direct !== undefined && data.direct !== link.permissions.addGuests)
+      return { authorised: true, ok: false, error: "Access changed. Refresh before trying again." };
     if (link.permissions.addGuests) {
       const event = await getEvent(link.eventSlug);
       const ticketTypeId =
@@ -303,7 +310,11 @@ export const guestRequestsFn = createServerFn({ method: "GET" })
   .validator((data: { token: string }) => data)
   .handler(async ({ data }): Promise<GuestRequestsResult> => {
     const link = await resolveLiveLink(data.token);
-    if (!link?.permissions.checkIn) return { authorised: false };
+    if (
+      !link?.permissions.checkIn ||
+      (!link.permissions.requestGuests && !link.permissions.approveRequests)
+    )
+      return { authorised: false };
     const requests = link.permissions.approveRequests
       ? await listGuestRequests(link.eventSlug, "pending")
       : await listGuestRequestsForToken(link.token);
@@ -319,7 +330,7 @@ export const guestRequestCancelFn = createServerFn({ method: "POST" })
   .validator((data: { token: string; id: number }) => data)
   .handler(async ({ data }): Promise<GuestActionResult> => {
     const link = await resolveLiveLink(data.token);
-    if (!link?.permissions.checkIn) return { authorised: false };
+    if (!link?.permissions.checkIn || !link.permissions.requestGuests) return { authorised: false };
     const result = await cancelGuestRequest(data.id, link.token);
     if (!result.ok) return { authorised: true, ok: false, error: result.error };
     return { authorised: true, ok: true };

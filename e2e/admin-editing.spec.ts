@@ -158,3 +158,83 @@ test("an attendee email must be previewed again after it changes", async ({ page
     await database.end();
   }
 });
+
+test("door presets separate security, helpers and venue managers", async ({ page }) => {
+  test.setTimeout(120000);
+  const pool = new Pool({ connectionString: process.env.TEST_DATABASE_URL });
+  const slug = `door-admin-${Date.now()}`;
+  try {
+    await pool.query(
+      "insert into events(slug,title,status,starts_at,timezone) values ($1,'Door QA','published',now()+interval '2 days','Europe/London')",
+      [slug],
+    );
+    await pool.query(
+      "insert into ticket_types(event_slug,id,name,quantity) values ($1,'general','General',10)",
+      [slug],
+    );
+    await unlock(page);
+    await page.goto(`/admin?view=events&eventWorkspace=events&event=${slug}`);
+    await waitForAppHydration(page);
+    await page
+      .getByRole("navigation", { name: "Door QA tools" })
+      .getByRole("button", { name: "door", exact: true })
+      .click();
+    const check = page.getByLabel("Check people in", { exact: true });
+    const ask = page.getByLabel("Request guest additions");
+    await expect(check).toBeChecked();
+    await expect(ask).not.toBeChecked();
+    await page.getByRole("button", { name: "Venue manager", exact: true }).click();
+    await expect(check).not.toBeChecked();
+    await expect(ask).toBeDisabled();
+    await page.getByRole("button", { name: "Trusted helper", exact: true }).click();
+    await expect(ask).toBeChecked();
+    await page.getByRole("button", { name: "Security", exact: true }).click();
+    await page.getByLabel("Schedule access").check();
+    await page.getByLabel("Name of one helper").fill("Front door");
+    await page.getByRole("button", { name: "Create link", exact: true }).click();
+    const pw = page.locator("input[type=password]:visible");
+    await expect(pw.or(page.getByText("Just for Front door"))).toBeVisible();
+    if (await pw.isVisible()) {
+      await pw.fill("playwright-admin-password");
+      await pw.press("Enter");
+    }
+    await expect(page.getByText("Just for Front door")).toBeVisible();
+    await expect(page.getByText(/Scheduled for /)).toBeVisible();
+    const { rows } = await pool.query(
+      "select starts_at>now() as scheduled,permissions from scanner_links where event_slug=$1",
+      [slug],
+    );
+    expect(rows).toEqual([
+      {
+        scheduled: true,
+        permissions: {
+          checkIn: true,
+          requestGuests: false,
+          approveRequests: false,
+          addGuests: false,
+        },
+      },
+    ]);
+    await page.getByRole("button", { name: "Start now", exact: true }).click();
+    await expect(page.getByText(/Scheduled for /)).toHaveCount(0);
+    await page.getByLabel("Check people in", { exact: true }).first().click();
+    await expect(page.getByText(/View only. Includes pending names/)).toBeVisible();
+    const updated = await pool.query(
+      "select starts_at,permissions from scanner_links where event_slug=$1",
+      [slug],
+    );
+    expect(updated.rows).toEqual([
+      {
+        starts_at: null,
+        permissions: {
+          checkIn: false,
+          requestGuests: false,
+          approveRequests: false,
+          addGuests: false,
+        },
+      },
+    ]);
+  } finally {
+    await pool.end();
+  }
+});
