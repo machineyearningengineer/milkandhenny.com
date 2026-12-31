@@ -59,3 +59,22 @@ export function useAdminFilterKey(name: string, linked = false): [string, (value
 function filterKey(value: string | null) {
   return value && /^[a-z0-9][a-z0-9_.:-]{0,79}$/i.test(value) ? value : null;
 }
+
+/** Display toggles only. Never use this for consent, recipient selection or permissions. */
+export function useAdminToggle(
+  name: string,
+  initial = false,
+): [boolean, (next: boolean | ((current: boolean) => boolean)) => void] {
+  const [value, choose] = useAdminChoice(name, initial ? "on" : "off", ["on", "off"] as const);
+  const active = value === "on";
+  return [
+    active,
+    useCallback(
+      (next: boolean | ((current: boolean) => boolean)) => {
+        const enabled = typeof next === "function" ? next(active) : next;
+        choose(enabled ? "on" : "off");
+      },
+      [active, choose],
+    ),
+  ];
+}

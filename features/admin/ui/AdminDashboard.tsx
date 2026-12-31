@@ -1,5 +1,7 @@
 "use client";
 
+import { resetAdminMemory } from "./admin-memory";
+import { useAdminScope } from "./hooks/useAdminDraftState";
 import { Disclosure, DisclosureSummary } from "@/components/Disclosure";
 import { lazy, Suspense, useCallback, useEffect, useState, type ReactNode } from "react";
 import { Link } from "@tanstack/react-router";
@@ -168,6 +170,7 @@ export function AdminDashboard({
   const todayQuery = useQuery({ ...adminTodayQuery, enabled: permissions.viewOperations });
   const inboxItems = inboxQuery.data?.items ?? [];
   const loading = contentQuery.isFetching || systemQuery.isFetching;
+  const preferenceScope = useAdminScope();
   const { confirm: confirmAction, dialog: actionDialog } = useActionDialog();
   const [statusMessage, setStatusMessage] = useState("");
   const [errorMessage, setErrorMessage] = useState("");
@@ -530,6 +533,31 @@ export function AdminDashboard({
         </PanelBoundary>
       ) : null}
 
+      {place.area === "settings" ? (
+        <div className="mt-8 border-t theme-border pt-4 font-mono text-xs theme-muted">
+          <p>this browser remembers your tabs, filters, sort order and display choices.</p>
+          <button
+            type="button"
+            className="min-h-11 underline underline-offset-4 hover:text-foreground"
+            onClick={async () => {
+              if (
+                !(await confirmAction({
+                  title: "Reset your admin views?",
+                  description:
+                    "This clears your remembered pages, filters and display choices in this browser. Your drafts, named views and event settings stay as they are.",
+                  confirmLabel: "reset views",
+                }))
+              )
+                return;
+              if (resetAdminMemory(preferenceScope))
+                setStatusMessage("Your admin views have been reset.");
+              else setErrorMessage("Views reset for this tab. Browser storage is unavailable.");
+            }}
+          >
+            reset my admin views
+          </button>
+        </div>
+      ) : null}
       <section className="space-y-10">
         {view === "overview" ? (
           <PanelBoundary label="today">

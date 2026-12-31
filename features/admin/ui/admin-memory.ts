@@ -176,3 +176,30 @@ export function rememberedArea(scope: string, area: AdminArea): AdminDestination
   const destination = { section: view, ...fields };
   return adminPlaceFor(destination).area === area ? destination : undefined;
 }
+
+/** Only automatic view preferences. Saved views, drafts and sign-in live outside this namespace. */
+export function resetAdminMemory(scope: string): boolean {
+  const prefix = adminMemoryKey(scope, "");
+  const keys = new Set(held.keys());
+  let complete = true;
+  try {
+    for (let i = 0; i < localStorage.length; i++) {
+      const key = localStorage.key(i);
+      if (key?.startsWith(prefix)) keys.add(key);
+    }
+  } catch {
+    complete = false;
+  }
+  for (const key of keys) {
+    if (!key.startsWith(prefix)) continue;
+    held.delete(key);
+    try {
+      localStorage.removeItem(key);
+    } catch {
+      held.set(key, null);
+      complete = false;
+    }
+  }
+  for (const listener of listeners) listener();
+  return complete;
+}

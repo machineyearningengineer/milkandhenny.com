@@ -16,6 +16,10 @@ async function visit() {
 beforeEach(() => {
   stored = new Map();
   vi.stubGlobal("localStorage", {
+    get length() {
+      return stored.size;
+    },
+    key: (index: number) => Array.from(stored.keys())[index] ?? null,
     getItem: (key: string) => stored.get(key) ?? null,
     setItem: (key: string, value: string) => void stored.set(key, value),
     removeItem: (key: string) => void stored.delete(key),
@@ -186,4 +190,19 @@ describe("saved list choices", () => {
     expect(renderToString(createElement(List))).toBe("newest");
     expect(renderToString(createElement(List, { linked: "oldest" }))).toBe("oldest");
   });
+});
+
+it("resets only this admin's automatic preferences including unopened areas", async () => {
+  const memory = await visit();
+  memory.rememberAdminLocation(SCOPE, { view: "events", tab: "invitation" });
+  const key = memory.adminMemoryKey(SCOPE, "list:ticket-dark");
+  memory.writeAdminMemory(key, "on");
+  memory.writeAdminMemory(memory.adminMemoryKey("another", "list:ticket-dark"), "on");
+  stored.set("draft", "keep");
+  const next = await visit();
+  expect(next.readAdminMemory(key)).toBe("on");
+  expect(next.resetAdminMemory(SCOPE)).toBe(true);
+  expect(next.readAdminMemory(key)).toBeNull();
+  expect((await visit()).rememberedArea(SCOPE, "events")).toBeUndefined();
+  expect([...stored.values()]).toEqual(["on", "keep"]);
 });

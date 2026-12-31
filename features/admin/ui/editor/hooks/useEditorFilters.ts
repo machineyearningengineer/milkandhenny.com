@@ -5,7 +5,7 @@ import { EMPTY_ADMIN_EDITOR_FILTERS } from "@/features/words/admin-editor.querie
 import type { AdminEditorWordFilters } from "@/features/words/admin-editor.functions";
 import { WORD_TYPE_TABS } from "@/features/words/types";
 import { WORD_VISIBILITIES } from "@/features/words/content-types";
-import { useAdminChoice, useAdminFilterKey } from "../../hooks/useAdminChoice";
+import { useAdminChoice, useAdminFilterKey, useAdminToggle } from "../../hooks/useAdminChoice";
 import type { NoteVisibility, ShareStateFilter, WordType } from "../types";
 
 const VISIBILITIES = ["all", ...WORD_VISIBILITIES] as const;
@@ -13,7 +13,7 @@ const SHARE_STATES = ["all", "active", "expired", "revoked"] as const;
 
 /** `linked` is true when the address names a word, which has to be in the list to open. */
 export function useEditorFilters(linked: boolean) {
-  const [showPreview, setShowPreview] = useState(false);
+  const [showPreview, setShowPreview] = useAdminToggle("editor-preview");
   const [newShareExpiryDays, setNewShareExpiryDays] = useState<number>(7);
   const [shareStateFilter, setShareStateFilter] = useAdminChoice<ShareStateFilter>(
     "word-shares-show",

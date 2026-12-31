@@ -1,5 +1,6 @@
 "use client";
 
+import { useAdminToggle } from "../hooks/useAdminChoice";
 import { SITE_TIME_ZONE } from "@/lib/shared/config";
 import { useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
@@ -68,8 +69,8 @@ export function TodayPanel({
   const todayQuery = useQuery(adminTodayQuery);
   const event = todayQuery.data ?? null;
   const [busy, setBusy] = useState<string>();
-  const [showAll, setShowAll] = useState(false);
-  const [reportsOpen, setReportsOpen] = useState(false);
+  const [showAll, setShowAll] = useAdminToggle("today-all");
+  const [reportsOpen, setReportsOpen] = useAdminToggle("today-reports");
 
   const change = async (item: AdminInboxItem, body: Record<string, unknown>) => {
     const response = await authFetch("/api/admin/operations/inbox", {

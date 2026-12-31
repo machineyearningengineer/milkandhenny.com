@@ -100,7 +100,9 @@ Reach for these before writing another version of the same thing.
   A new event tab goes in `EVENT_TABS`.
 - **How a list was filtered or sorted**: `useAdminChoice`, for choices from a fixed list. Kept in this
   browser for each admin. A filter that can hide rows shows that it is on and can be cleared in one
-  press. Searches use `useRemembered` and last as long as the tab.
+  press. Use `useAdminToggle` for display choices and `useAdminFilterKey` for short identifiers.
+  Settings → reset my admin views clears automatic preferences for the current admin on this browser.
+  Named views and drafts have their own storage. Searches use `useRemembered` and last as long as the tab.
 
 - **Everything about one person**: their page. Tickets, sign-in, roles, blocking, whether they can
   send files, how much at once, and what they have sent. Each file opens on the files page, and the

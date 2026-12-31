@@ -710,4 +710,19 @@ test("filtered guest approvals keep +1s independent and remember only filters", 
   await button(/^Reset filters/).click();
   await expect(extra).not.toBeChecked();
   await expect(button(/^Sort guests$/)).toContainText("waiting longest first");
+
+  await page.goto("/admin?view=operations&operationsTab=preview");
+  await waitForAppHydration(page);
+  const dark = page.getByRole("checkbox", { name: "dark theme" });
+  const phone = page.getByRole("checkbox", { name: "phone width" });
+  await dark.check();
+  await phone.uncheck();
+  await page.reload();
+  await waitForAppHydration(page);
+  await expect(dark).toBeChecked();
+  await expect(phone).not.toBeChecked();
+  await button(/^reset my admin views$/i).click();
+  await button(/^reset views$/i).click();
+  await expect(dark).not.toBeChecked();
+  await expect(phone).toBeChecked();
 });
