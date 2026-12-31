@@ -1,3 +1,6 @@
+import { rememberedArea } from "../admin-memory";
+import { useAdminScope } from "../hooks/useAdminDraftState";
+import { canAccessAdminDestination } from "../admin-permissions";
 import { useEffect, useRef, type ReactNode } from "react";
 import type { GlobalAdminPermissionSet } from "@/features/attendee-operations/types";
 import {
@@ -34,6 +37,7 @@ export function AdminAreaNav({
   waiting: number;
   onNavigate: (destination: AdminDestination) => void;
 }) {
+  const scope = useAdminScope();
   const places = visibleAdminPlaces(permissions);
   const areas = ADMIN_AREAS.flatMap((area) => {
     const first = places.find((place) => place.area === area && !place.quiet);
@@ -52,7 +56,12 @@ export function AdminAreaNav({
             <li key={area} className="min-w-0 flex-1 sm:flex-none">
               <button
                 type="button"
-                onClick={() => onNavigate(destination)}
+                onClick={() => {
+                  const prior = selected ? undefined : rememberedArea(scope, area);
+                  onNavigate(
+                    prior && canAccessAdminDestination(prior, permissions) ? prior : destination,
+                  );
+                }}
                 aria-current={selected ? "page" : undefined}
                 className={`relative flex min-h-14 w-full flex-col items-center justify-center gap-1 font-mono text-[10px] transition-opacity hover:opacity-70 sm:min-h-11 sm:flex-row sm:text-xs ${
                   selected ? "font-bold text-foreground" : "theme-subtle"

@@ -7,7 +7,7 @@ import { AppSelect } from "@/components/AppSelect";
 import { useActionDialog } from "@/hooks/useActionDialog";
 import { useHasMounted } from "@/hooks/useHasMounted";
 import type { OperationsTab } from "../admin-places";
-import { useAdminChoice } from "../hooks/useAdminChoice";
+import { useAdminChoice, useAdminFilterKey } from "../hooks/useAdminChoice";
 import { AttendeePreviewMatrix } from "./AttendeePreviewMatrix";
 import { parseSavedInboxViews, type StoredInboxView } from "../admin-inbox-views";
 import { AdminStatus } from "./AdminStatus";
@@ -62,8 +62,8 @@ export function AttendeeOperationsPanel({
     "",
     INBOX_SEVERITIES,
   );
-  const [categoryFilter, setCategoryFilter] = useState("");
-  const [eventFilter, setEventFilter] = useState("");
+  const [categoryFilter, setCategoryFilter] = useAdminFilterKey("inbox-category");
+  const [eventFilter, setEventFilter] = useAdminFilterKey("inbox-event");
   const inboxFilters = useMemo(
     () => ({
       status: statusFilter,

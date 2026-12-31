@@ -1,11 +1,13 @@
+import { useAdminScope } from "./useAdminDraftState";
 import { useEffect, useState } from "react";
 
 /** What was typed in a list, still there after a refresh. It lasts as long as the browser tab. */
 export function useRemembered(key: string, initial: string): [string, (value: string) => void] {
-  const storageKey = `mah-admin-list:${key}`;
+  const storageKey = `mah-admin-list:${useAdminScope()}:${key}`;
   const [value, setValue] = useState(initial);
   useEffect(() => {
     // A link that asks for something particular wins over what was here before.
+    setValue(initial);
     if (initial) return;
     try {
       const saved = sessionStorage.getItem(storageKey);

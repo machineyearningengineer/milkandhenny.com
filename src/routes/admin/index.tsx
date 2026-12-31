@@ -409,6 +409,10 @@ function AdminPage() {
       return;
     }
     const last = lastAdminLocation(draftScope);
+    if (last?.editor && permissions.manageContent) {
+      void navigate({ to: "/admin/editor", search: {}, replace: true });
+      return;
+    }
     // Replaced, so Back leaves the admin and never lands on an address that moves on by itself.
     void navigate({
       search: last && allowed(last.view, last.operationsTab) ? last : { view: "overview" },
@@ -531,6 +535,7 @@ function AdminPage() {
                 search: {
                   view: destination.section,
                   communicationTab: destination.communicationTab,
+                  communicationEvent: destination.communicationEvent,
                   operationsTab: destination.operationsTab,
                   eventWorkspace: destination.eventWorkspace,
                   tab: destination.tab,

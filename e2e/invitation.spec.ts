@@ -669,6 +669,12 @@ test("filtered guest approvals keep +1s independent and remember only filters", 
   await expect(page).toHaveURL(/tab=invitation/);
   await expect(button(/^waiting \d/)).toHaveAttribute("aria-pressed", "true");
   await expect(button(/^Sort guests$/)).toContainText("newest first");
+  const nav = page.getByRole("navigation", { name: "Admin", exact: true });
+  await nav.getByRole("button", { name: "messages", exact: true }).click();
+  await expect(page).toHaveURL(/view=communications/);
+  await nav.getByRole("button", { name: "events", exact: true }).click();
+  await expect(page).toHaveURL(/tab=invitation/);
+  await expect(button(/^Sort guests$/)).toContainText("newest first");
   await expect(search).toHaveValue("");
   await expect(extra).not.toBeChecked();
   await page.setViewportSize({ width: 390, height: 844 });

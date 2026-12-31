@@ -95,7 +95,9 @@ Reach for these before writing another version of the same thing.
   event's own list, each with its own link, amounts and count.
 - **Where someone was**: the page, person, event or game goes in the address, so back and refresh
   return to it. `admin-memory.ts` decides what of an address may be kept for the next visit: never a
-  person, a ticket, a search or a half-done form. A new event tab goes in `EVENT_TABS`.
+  person, a ticket, a search or a half-done form. Each area remembers its last page independently. Today always opens the overview.
+  Direct links take priority. The editor can reopen without restoring a specific post.
+  A new event tab goes in `EVENT_TABS`.
 - **How a list was filtered or sorted**: `useAdminChoice`, for choices from a fixed list. Kept in this
   browser for each admin. A filter that can hide rows shows that it is on and can be cleared in one
   press. Searches use `useRemembered` and last as long as the tab.

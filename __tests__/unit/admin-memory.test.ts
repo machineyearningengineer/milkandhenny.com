@@ -89,6 +89,44 @@ describe("the last admin page", () => {
     expect(last).toEqual({ view: "events", tab: undefined, event: "winter-party" });
   });
 
+  it("restores each area independently and keeps Today and explicit destinations available", async () => {
+    const memory = await visit();
+    memory.rememberAdminLocation(SCOPE, {
+      view: "events",
+      event: "winter-party",
+      tab: "invitation",
+    });
+    memory.rememberAdminLocation(SCOPE, {
+      view: "communications",
+      communicationTab: "event-plan",
+      communicationEvent: "another-party",
+    });
+    memory.rememberAdminLocation(SCOPE, {
+      view: "content",
+      tab: "words",
+      editor: true,
+      slug: "hidden",
+    });
+    const restored = await visit();
+    expect(restored.rememberedArea(SCOPE, "events")).toMatchObject({
+      section: "events",
+      event: "winter-party",
+      tab: "invitation",
+    });
+    expect(restored.rememberedArea(SCOPE, "messages")).toMatchObject({
+      section: "communications",
+      communicationTab: "event-plan",
+      communicationEvent: "another-party",
+    });
+    expect(restored.rememberedArea(SCOPE, "content")).toEqual({ section: "content", tab: "words" });
+    expect(restored.lastAdminLocation(SCOPE)).toEqual({
+      view: "content",
+      editor: true,
+      tab: "words",
+    });
+    expect(restored.rememberedArea(SCOPE, "today")).toBeUndefined();
+    expect([...stored.values()].join()).not.toContain("hidden");
+  });
   it("should keep two admins on one browser apart", async () => {
     const memory = await visit();
     memory.rememberAdminLocation("one", { view: "games" });

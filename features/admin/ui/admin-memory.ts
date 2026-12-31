@@ -1,6 +1,9 @@
 import { isValidEventSlug } from "@/features/events/types";
 import {
   ADMIN_PLACES,
+  adminPlaceFor,
+  type AdminArea,
+  type AdminDestination,
   isAdminSection,
   isCommunicationsTab,
   isOperationsTab,
@@ -70,6 +73,8 @@ export type AdminLocation = {
   operationsTab?: OperationsTab;
   communicationTab?: CommunicationsTab;
   open?: string;
+  communicationEvent?: string;
+  editor?: true;
 };
 
 const slug = (value: unknown) =>
@@ -107,15 +112,19 @@ export function adminLocation(value: unknown): AdminLocation | null {
             : "inbox",
       };
     case "communications":
-      // The event is left out, so planned emails open on the next one and not on one that is over.
       return {
         view,
+        communicationEvent: slug(search.communicationEvent),
         communicationTab: isCommunicationsTab(search.communicationTab)
           ? search.communicationTab
           : undefined,
       };
     case "content":
-      return { view, tab: placeTab(view, search.tab) };
+      return {
+        view,
+        tab: placeTab(view, search.tab),
+        ...(search.editor === true ? { editor: true as const } : {}),
+      };
     case "settings": {
       const tab = placeTab(view, search.tab);
       return { view, tab, open: tab === "guests" ? slug(search.open) : undefined };
@@ -129,13 +138,24 @@ const LAST_LOCATION = "last-location";
 
 export function rememberAdminLocation(scope: string, search: unknown): void {
   const location = adminLocation(search);
-  if (location) writeAdminMemory(adminMemoryKey(scope, LAST_LOCATION), JSON.stringify(location));
+  if (!location) return;
+  writeAdminMemory(adminMemoryKey(scope, LAST_LOCATION), JSON.stringify(location));
+  const { view, editor, ...fields } = location;
+  const { area } = adminPlaceFor({ section: view, ...fields });
+  // Today is always a way home. Return to the words list rather than a document from Content.
+  if (area !== "today")
+    writeAdminMemory(
+      adminMemoryKey(scope, "area:" + area),
+      JSON.stringify({ view, ...fields, tab: editor ? "words" : fields.tab }),
+    );
 }
 
-export function lastAdminLocation(scope: string): AdminLocation | null {
+export function lastAdminLocation(scope: string, area?: AdminArea): AdminLocation | null {
   try {
     return adminLocation(
-      JSON.parse(readAdminMemory(adminMemoryKey(scope, LAST_LOCATION)) ?? "null"),
+      JSON.parse(
+        readAdminMemory(adminMemoryKey(scope, area ? "area:" + area : LAST_LOCATION)) ?? "null",
+      ),
     );
   } catch {
     return null;
@@ -147,4 +167,12 @@ export function isPlainAdminAddress(search: Record<string, unknown>): boolean {
   return Object.entries(search).every(
     ([name, value]) => value === undefined || name === "auth" || name === "next",
   );
+}
+
+export function rememberedArea(scope: string, area: AdminArea): AdminDestination | undefined {
+  const saved = lastAdminLocation(scope, area);
+  if (!saved || area === "today") return;
+  const { view, ...fields } = saved;
+  const destination = { section: view, ...fields };
+  return adminPlaceFor(destination).area === area ? destination : undefined;
 }

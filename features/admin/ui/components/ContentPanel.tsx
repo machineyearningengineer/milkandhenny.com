@@ -1,5 +1,6 @@
 "use client";
 
+import { useAdminChoice } from "../hooks/useAdminChoice";
 import { Disclosure, DisclosureSummary } from "@/components/Disclosure";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Link } from "@tanstack/react-router";
@@ -121,7 +122,11 @@ export function ContentPanel({
   const queryClient = useQueryClient();
   const [audit, setAudit] = useState<ContentAuditResponse | null>(null);
   const [auditLoading, setAuditLoading] = useState(false);
-  const [auditView, setAuditView] = useState<AuditView>("all");
+  const [auditView, setAuditView] = useAdminChoice<AuditView>("content-audit", "all", [
+    "all",
+    "broken-refs",
+    "invalid-albums",
+  ]);
   const [showAllBrokenRefs, setShowAllBrokenRefs] = useState(false);
   const sharedWordsQuery = useQuery({
     ...adminSharedWordsQuery,
@@ -199,7 +204,7 @@ export function ContentPanel({
         throw new Error((data.error as string) || "Failed to run content audit");
       }
       setAudit(data as ContentAuditResponse);
-      setAuditView("all");
+
       setShowAllBrokenRefs(false);
       onStatus(data.cached ? "Loaded cached content audit." : "Content audit completed.");
       // Defer so the results section exists in the DOM.

@@ -611,7 +611,7 @@ export function InvitationGuests({
         </ul>
       )}
       {total > 0 && (
-        <div className="sticky bottom-2 z-10 flex flex-wrap items-center justify-between gap-x-3 rounded-xl border theme-border bg-background px-4 py-2 font-mono text-xs shadow-lg">
+        <div className="sticky bottom-[calc(4rem+env(safe-area-inset-bottom))] sm:bottom-2 z-10 flex flex-wrap items-center justify-between gap-x-3 rounded-xl border theme-border bg-background px-4 py-2 font-mono text-xs shadow-lg">
           <span role="status">
             {total} selected · {additional} +1s{over ? ` · only ${spaces} spaces left` : ""}
           </span>

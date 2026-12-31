@@ -1,3 +1,5 @@
+import { useEffect } from "react";
+import { rememberAdminLocation } from "@/features/admin/ui/admin-memory";
 import { Link, createFileRoute } from "@tanstack/react-router";
 import { SITE_NAME } from "@/lib/shared/config";
 import { getAdminEditorAccessFn } from "@/features/auth/auth.functions";
@@ -47,6 +49,10 @@ export const Route = createFileRoute("/admin/editor")({
 function AdminEditorPage() {
   const auth = Route.useLoaderData();
   const { slug } = Route.useSearch();
+  useEffect(() => {
+    if (auth.ok)
+      rememberAdminLocation(auth.draftScope, { view: "content", tab: "words", editor: true });
+  }, [auth]);
   if (!auth.ok) {
     return (
       <main id="main" className="min-h-dvh flex items-center justify-center px-6">

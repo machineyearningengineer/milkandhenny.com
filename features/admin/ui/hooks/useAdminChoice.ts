@@ -37,3 +37,25 @@ export function useAdminChoice<T extends string>(
   );
   return [shown ?? savedChoice(saved, initial, allowed), choose];
 }
+
+/** Short category, event and tag identifiers. Leave searches and partial free text out of storage. */
+export function useAdminFilterKey(name: string, linked = false): [string, (value: string) => void] {
+  const key = adminMemoryKey(useAdminScope(), "list:" + name);
+  const [input, setInput] = useState<string | undefined>(linked ? "" : undefined);
+  const saved = useSyncExternalStore(
+    subscribeAdminMemory,
+    () => readAdminMemory(key),
+    () => null,
+  );
+  const change = useCallback(
+    (next: string) => {
+      setInput(next);
+      writeAdminMemory(key, filterKey(next.trim()));
+    },
+    [key],
+  );
+  return [input ?? filterKey(saved) ?? "", change];
+}
+function filterKey(value: string | null) {
+  return value && /^[a-z0-9][a-z0-9_.:-]{0,79}$/i.test(value) ? value : null;
+}

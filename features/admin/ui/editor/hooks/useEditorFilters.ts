@@ -5,7 +5,7 @@ import { EMPTY_ADMIN_EDITOR_FILTERS } from "@/features/words/admin-editor.querie
 import type { AdminEditorWordFilters } from "@/features/words/admin-editor.functions";
 import { WORD_TYPE_TABS } from "@/features/words/types";
 import { WORD_VISIBILITIES } from "@/features/words/content-types";
-import { useAdminChoice } from "../../hooks/useAdminChoice";
+import { useAdminChoice, useAdminFilterKey } from "../../hooks/useAdminChoice";
 import type { NoteVisibility, ShareStateFilter, WordType } from "../types";
 
 const VISIBILITIES = ["all", ...WORD_VISIBILITIES] as const;
@@ -21,7 +21,9 @@ export function useEditorFilters(linked: boolean) {
     SHARE_STATES,
   );
   const [searchQuery, setSearchQuery] = useState("");
-  const [filterTag, setFilterTag] = useState("");
+  const [appliedTag, setAppliedTag] = useAdminFilterKey("words-tag", linked);
+  const [pickedTag, setFilterTag] = useState<string>();
+  const filterTag = pickedTag ?? appliedTag;
   const [appliedType, setAppliedType] = useAdminChoice<WordType | "all">(
     "words-type",
     "all",
@@ -34,7 +36,7 @@ export function useEditorFilters(linked: boolean) {
     VISIBILITIES,
     linked ? "all" : undefined,
   );
-  const [appliedText, setAppliedText] = useState({ q: "", tag: "" });
+  const [appliedText, setAppliedText] = useState("");
   // Picked but not applied yet.
   const [pickedType, setFilterType] = useState<WordType | "all">();
   const [pickedVisibility, setFilterVisibility] = useState<NoteVisibility | "all">();
@@ -43,19 +45,21 @@ export function useEditorFilters(linked: boolean) {
   const [mediaSearchQuery, setMediaSearchQuery] = useState("");
 
   const appliedFilters: AdminEditorWordFilters = useMemo(
-    () => ({ ...appliedText, type: appliedType, visibility: appliedVisibility }),
-    [appliedText, appliedType, appliedVisibility],
+    () => ({ q: appliedText, tag: appliedTag, type: appliedType, visibility: appliedVisibility }),
+    [appliedText, appliedTag, appliedType, appliedVisibility],
   );
 
   const applyFilters = useCallback(
     (filters: AdminEditorWordFilters) => {
-      setAppliedText({ q: filters.q, tag: filters.tag });
+      setAppliedText(filters.q);
+      setAppliedTag(filters.tag);
+      setFilterTag(undefined);
       setAppliedType(filters.type);
       setAppliedVisibility(filters.visibility);
       setFilterType(undefined);
       setFilterVisibility(undefined);
     },
-    [setAppliedType, setAppliedVisibility],
+    [setAppliedType, setAppliedVisibility, setAppliedTag],
   );
 
   function clearFilters() {
