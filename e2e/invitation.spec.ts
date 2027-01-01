@@ -68,7 +68,11 @@ test("the invite survives a blocked stylesheet and offers a retry if a script fa
   await page.goto("/shiny-shokoto?design=ring&fbclid=example");
   const help = page.getByRole("dialog", { name: "Trouble opening the invitation" });
   await expect(help).toBeVisible();
-  await expect(help.getByRole("link")).toHaveAttribute("href", /^mailto:/);
+  await expect(help.getByRole("link", { name: /Email me/ })).toHaveAttribute("href", /^mailto:/);
+  await expect(help.getByRole("link", { name: /shiny-shokoto/ })).toHaveAttribute(
+    "href",
+    /^https?:.*\/shiny-shokoto/,
+  );
   await Promise.all([
     page.waitForEvent("domcontentloaded"),
     help.getByRole("button", { name: "Try again" }).click(),
@@ -76,6 +80,55 @@ test("the invite survives a blocked stylesheet and offers a retry if a script fa
   await expect(help).toHaveCount(0);
   await expect(page.locator("body")).toHaveCSS("background-color", "rgb(185, 180, 28)");
 });
+
+test("a script Instagram adds and our policy blocks is not a broken invite", async ({ page }) => {
+  // Instagram's own browser puts scripts in the page. Slow ours down so theirs fails first.
+  await page.addInitScript(() => {
+    new MutationObserver((_, watching) => {
+      if (!document.body) return;
+      watching.disconnect();
+      const added = document.createElement("script");
+      added.src = "https://connect.facebook.net/en_US/pcm.js";
+      added.onerror = () => (document.documentElement.dataset.blocked = "yes");
+      document.body.append(added);
+    }).observe(document, { childList: true, subtree: true });
+  });
+  await page.route("https://connect.facebook.net/**", (route) => route.abort());
+  await page.route("**/invitation/film.js*", async (route) => {
+    await new Promise((done) => setTimeout(done, 1000));
+    await route.continue();
+  });
+  await page.goto("/shiny-shokoto?design=film");
+  await expect(page.locator("html")).toHaveAttribute("data-blocked", "yes");
+  await expect(page.getByRole("link", { name: "Already RSVP’d?" })).toBeVisible();
+  await expect(page.getByRole("dialog")).toHaveCount(0);
+});
+
+for (const [app, userAgent, href] of [
+  [
+    "an iPhone",
+    "Mozilla/5.0 (iPhone; CPU iPhone OS 18_7 like Mac OS X) AppleWebKit/605.1.15 Mobile/22H352 Instagram 460.0.0.34.63",
+    /^x-safari-https?:\/\/[^/]+\/shiny-shokoto\?design=ring$/,
+  ],
+  [
+    "Android",
+    "Mozilla/5.0 (Linux; Android 16; Pixel 9; wv) AppleWebKit/537.36 Chrome/150.0.0.0 Mobile Safari/537.36 Instagram 460.0.0.34.63",
+    /^intent:\/\/[^/]+\/shiny-shokoto\?design=ring#Intent;scheme=https?;.*end$/,
+  ],
+] as const)
+  test(`a broken invite inside Instagram on ${app} links out to the browser`, async ({
+    browser,
+    baseURL,
+  }) => {
+    const context = await browser.newContext({ baseURL, userAgent });
+    const page = await context.newPage();
+    await page.route("**/invitation/live.js*", (route) => route.abort());
+    await page.goto("/shiny-shokoto?design=ring");
+    const help = page.getByRole("dialog", { name: "Trouble opening the invitation" });
+    await expect(help.getByRole("link", { name: /shiny-shokoto/ })).toHaveAttribute("href", href);
+    await expect(help.getByText(/Tap the menu/)).toBeVisible();
+    await context.close();
+  });
 
 test("the envelope's song starts even when the first tap lands on Abel's head", async ({
   page,
