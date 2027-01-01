@@ -233,6 +233,15 @@ export async function eventForNote(token: string): Promise<string | null> {
   return row?.event_slug ?? null;
 }
 
+/** Where somebody in the room writes to the screen, or null while notes are closed. */
+export async function notePath(eventSlug: string): Promise<string | null> {
+  const row = await queryOne<{ note_token: string | null }>(
+    "select note_token from invitations where event_slug = $1",
+    [eventSlug],
+  );
+  return row?.note_token ? `/note/${row.note_token}` : null;
+}
+
 export async function saveNote(eventSlug: string, name: string, body: string): Promise<void> {
   await query("insert into invitation_notes (event_slug, name, body) values ($1, $2, $3)", [
     eventSlug,
