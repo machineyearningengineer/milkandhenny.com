@@ -11,9 +11,25 @@
       help.style.cssText =
         "position:fixed;inset:0;margin:auto;width:min(340px,90vw);max-height:90dvh;overflow:auto;box-sizing:border-box;border:0;border-radius:16px;background:#210e12;color:#fff7de;padding:24px;font:17px/1.45 system-ui;text-align:left;z-index:2147483647";
       help.innerHTML = `<strong style="font-size:22px">Shiny Shokoto</strong>
-        <p style="margin:12px 0">The invite is having trouble loading. Try opening milkandhenny.com/shiny-shokoto in Safari or Chrome.</p>
+        <p style="margin:12px 0">The invite is having trouble loading.</p>
         <button type="button" style="position:static;display:block;background:#fff7de;color:#210e12;border:0;border-radius:24px;width:100%;min-height:48px;font:inherit;cursor:pointer">Try again</button>
+        <a class="out" style="display:block;text-align:center;color:inherit;padding:14px 0 10px">Open milkandhenny.com/shiny-shokoto in Safari or Chrome</a>
+        <p class="stuck" style="margin:0 0 6px;font-size:15px;text-align:center" hidden>Nothing happened? Tap the menu (•••) at the top, then open it in your browser.</p>
         <a style="display:block;text-align:center;color:inherit;padding:12px 0" href="mailto:{{contact}}?subject=Shiny%20Shokoto%20RSVP">Email me about your RSVP</a>`;
+      const out = help.querySelector(".out");
+      const here = location.host + location.pathname + location.search;
+      const scheme = location.protocol.slice(0, -1);
+      // An ordinary link stays inside Instagram and the like, so ask the phone for its browser.
+      // Some versions of those apps ignore that, so the menu is there as well.
+      const inApp = /FBAN|FBAV|Instagram|Line\/|LinkedInApp|TikTok|Snapchat|Twitter/i.test(
+        navigator.userAgent,
+      );
+      out.href = !inApp
+        ? location.href
+        : /Android/i.test(navigator.userAgent)
+          ? `intent://${here}#Intent;scheme=${scheme};action=android.intent.action.VIEW;category=android.intent.category.BROWSABLE;end`
+          : `x-safari-${scheme}://${here}`;
+      help.querySelector(".stuck").hidden = !inApp;
       help.querySelector("button").onclick = () => location.reload();
       for (const type of ["pointerdown", "pointerup", "touchstart", "touchend", "click", "keydown"])
         help.addEventListener(type, (event) => event.stopPropagation());
@@ -23,8 +39,11 @@
     }
     const timeout = setTimeout(show, 5000);
     function fault(event) {
+      // Only our own scripts count. Instagram adds its own to the page and our policy blocks them,
+      // which used to put this over an invitation that was working.
       const el = event.target;
-      if (!(el instanceof HTMLScriptElement || event.filename?.includes("/invitation/"))) return;
+      const source = el instanceof HTMLScriptElement ? el.src : event.filename;
+      if (!source?.startsWith(location.origin + "/invitation/")) return;
       failed = true;
       show();
     }

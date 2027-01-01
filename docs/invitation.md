@@ -135,6 +135,8 @@ again after a design changes). It shows first, and stays for reduced motion, dat
 - `mh-invitation` remembers the design for 60 days.
 - While the switch is on, `/` is the invitation on every visit and for link previews. Nothing on it
   leads to the ordinary site. `/?site=1` still opens it.
+- The trouble-loading message (`pages/recovery.html`) is for our own scripts only. Instagram adds scripts that our
+  policy blocks, and those mustn't count. Inside an app its link asks for the phone's browser.
 - `?design=ring` shows one without dealing it. `?ticket=…` reopens a guest's own, already signed.
 - **Already RSVP’d?** and **Manage my RSVP** open `/shiny-shokoto?manage=1`, a guest's own page. The
   existing attendee link, code or passkey verifies them. A ticket link alone cannot edit details.
