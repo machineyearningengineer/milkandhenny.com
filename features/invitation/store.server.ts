@@ -756,3 +756,18 @@ export async function invitationDesigns(slug: string | undefined, emails: string
   for (const row of rows) designs.set(row.email, savedDesign(row.design));
   return designs;
 }
+
+/** An approval replaces the waiting request with its ticket reply. */
+export async function designCounts() {
+  const rows = await query<{ design: string; total: number }>(
+    `
+ select design,count(*)::int as total from (
+ select design from invitation_requests where event_slug=$1 and status='waiting'
+ union all
+ select r.design from invitation_replies r join tickets t on t.id=r.ticket_id
+ where r.event_slug=$1 and t.status='valid'
+ ) active group by design`,
+    [INVITATION_EVENT_SLUG],
+  );
+  return Object.fromEntries(rows.map((row) => [row.design, row.total]));
+}

@@ -4,7 +4,7 @@ import filmStyle from "../../public/invitation/film.css?raw";
 import clothStyle from "../../public/invitation/cloth.css?raw";
 import playerStyle from "../../public/invitation/player.css?raw";
 import type { managedInvitation } from "@/features/event-operations/manage-invitation.server";
-import { randomInt } from "node:crypto";
+import { dealDesign } from "./deal.server";
 
 import { log } from "@/lib/platform/logger.server";
 import { isPaymentsConfigured } from "@/lib/platform/stripe.server";
@@ -125,8 +125,7 @@ export async function invitationDocument(
   const design =
     stored !== undefined
       ? savedDesign(stored)
-      : ([asked, dealt].find(isInvitationDesign) ??
-        INVITATION_DESIGNS[randomInt(INVITATION_DESIGNS.length)]);
+      : ([asked, dealt].find(isInvitationDesign) ?? (await dealDesign()));
 
   const config: InvitationConfig = {
     path: INVITATION_PATH,

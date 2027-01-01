@@ -132,6 +132,10 @@ again after a design changes). It shows first, and stays for reduced motion, dat
 
 ## Rules
 
+- Each server draws without replacement from batches of 15 for new visitors. Each design gets three
+  slots. If waiting requests plus valid replies differ by five or more, one slot moves from the
+  leading design to the least represented. Ties are random. A failed count uses equal shares.
+  This steers future invitations, with no guarantee of equal RSVP totals.
 - `mh-invitation` remembers the design for 60 days.
 - While the switch is on, `/` is the invitation on every visit and for link previews. Nothing on it
   leads to the ordinary site. `/?site=1` still opens it.
