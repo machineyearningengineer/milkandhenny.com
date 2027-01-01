@@ -198,6 +198,14 @@ again after a design changes). It shows first, and stays for reduced motion, dat
 - A phone set to reduce motion is asked first: let it dance, or keep it still. The answer lasts until the tab closes.
 - A fault in the invitation falls back to the ordinary homepage.
 
+## Signature board
+
+Open **signature board** at the top of the Shiny Shokoto invitation list. The private preview
+checks every 30 seconds while visible. Waiting guests and visible ticket holders appear together.
+Burgundy or Cream is remembered on this browser. Typed names need a fresh opt-in each time.
+Check drawings for handwritten names before sharing. Story PNG is 1080 × 1920 and print PNG is
+3000 × 4243 for A-series paper. Neither file contains the controls or a guest list.
+
 ## The wall
 
 `/wall/<token>` is for the screen at the party. The token is the only credential: it shows first

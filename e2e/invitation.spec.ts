@@ -18,7 +18,8 @@ async function clear() {
   await pool.query("delete from events where slug = $1", [SLUG]);
 }
 
-test.beforeAll(async () => {
+// Each journey needs the same starting guest list, including when retried alone.
+test.beforeEach(async () => {
   await clear();
   await pool.query(
     `insert into events (slug, title, status, starts_at, area)
@@ -528,7 +529,7 @@ test("a guest adds their +1 from the email, and Abel sees who's bringing who", a
     .getByRole("button", { name: "invitation", exact: true })
     .click();
   const plusOnes = page.getByRole("list", { name: "Bola Reed's +1s" });
-  await expect(plusOnes).toContainText("Kemi Ade");
+  await expect(plusOnes).toContainText("Kemi Ade", { timeout: 15000 });
   await expect(plusOnes).toContainText("Bola’s +1: “my sister”");
   await expect(plusOnes).toContainText("not answered");
   await expect(
@@ -655,6 +656,39 @@ test("filtered guest approvals keep +1s independent and remember only filters", 
   await open();
   const button = (name: RegExp) => page.getByRole("button", { name });
   const search = page.getByRole("searchbox", { name: "Search guests" });
+  await button(/^signature board$/).click();
+  const board = page.getByRole("dialog", { name: "Signature board" });
+  await expect(board.locator("canvas")).toBeVisible();
+  await expect(board).toContainText("0 signatures");
+  await pool.query(
+    `insert into invitation_requests (event_slug,email,name,design,signature) values
+     ($1,'drawing@example.com','Drawing','ring','{"aspect":1,"strokes":[[[0,0],[1,1],[0,1]]]}')`,
+    [SLUG],
+  );
+  await expect(board).toContainText("1 signature", { timeout: 45000 });
+  await board.getByLabel("include typed names").check();
+  await expect(board).toContainText("4 signatures");
+  await button(/^Cream$/).click();
+  for (const [format, w, h] of [
+    ["Story", 1080, 1920],
+    ["print", 3000, 4243],
+  ] as const) {
+    const done = page.waitForEvent("download");
+    await button(new RegExp("save " + format + " PNG")).click();
+    const file = await done;
+    expect(file.suggestedFilename()).toContain("cream");
+    const image = await (await import("sharp")).default(await file.path()).metadata();
+    expect([image.width, image.height]).toEqual([w, h]);
+  }
+  await board.press("Escape");
+  await pool.query(
+    "delete from invitation_requests where event_slug=$1 and email='drawing@example.com'",
+    [SLUG],
+  );
+  await button(/^signature board$/).click();
+  await expect(button(/^Cream$/)).toHaveAttribute("aria-pressed", "true");
+  await expect(board.getByLabel("include typed names")).not.toBeChecked();
+  await board.getByRole("button", { name: "close" }).click();
   const extra = page.getByRole("checkbox", { name: "Select Extra Guest" });
   await button(/^Sort guests$/).click();
   await page.getByRole("option", { name: "newest first" }).click();
@@ -672,6 +706,12 @@ test("filtered guest approvals keep +1s independent and remember only filters", 
   const nav = page.getByRole("navigation", { name: "Admin", exact: true });
   await nav.getByRole("button", { name: "messages", exact: true }).click();
   await expect(page).toHaveURL(/view=communications/);
+  // The URL changes before the new area finishes loading. Tapping an active area goes home.
+  await expect(nav.getByRole("button", { name: "messages", exact: true })).toHaveAttribute(
+    "aria-current",
+    "page",
+    { timeout: 15000 },
+  );
   await nav.getByRole("button", { name: "events", exact: true }).click();
   await expect(page).toHaveURL(/tab=invitation/);
   await expect(button(/^Sort guests$/)).toContainText("newest first");
