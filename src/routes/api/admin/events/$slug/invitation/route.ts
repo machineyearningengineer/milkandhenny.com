@@ -9,6 +9,7 @@ import {
   approveRequest,
   correctRequestEmail,
   declineRequest,
+  markCantMakeIt,
   moveToWaiting,
   removeGuest,
 } from "@/features/event-operations/invitation-reply.server";
@@ -125,6 +126,17 @@ async function handlePOST(request: Request, slug: string) {
         });
         if (!outcome.ok) return Response.json({ error: outcome.error }, { status: outcome.status });
         return Response.json({ ...(await readAdminView(slug)), emailed: outcome.emailed });
+      }
+      case "cant-make-it": {
+        const { id, state } = body;
+        if (typeof id !== "string") break;
+        if (state !== "in" && state !== "waiting" && state !== "out") break;
+        const outcome = await markCantMakeIt(id, state, {
+          origin: getBaseUrlForRequest(request),
+          signal: request.signal,
+        });
+        if (!outcome.ok) return Response.json({ error: outcome.error }, { status: outcome.status });
+        return Response.json(await readAdminView(slug));
       }
       case "edit-invitee":
       case "edit-contact": {

@@ -360,6 +360,12 @@ test("a returning guest verifies their inbox and edits an existing RSVP", async 
     [SLUG, email],
   );
   expect(kept.rows).toEqual([{ name: "Alex Guest", status: "withdrawn" }]);
+  // They can after all, from the same link in their email.
+  await page.goto(path);
+  await expect(page.getByRole("heading", { name: "Can you make it now, Alex?" })).toBeVisible();
+  await page.getByRole("button", { name: "Put me back" }).click();
+  await expect(page.getByRole("heading", { name: "You're in, Alex." })).toBeVisible();
+  await expect(page.getByText("You're back on.")).toBeVisible();
 });
 
 test("the phone they answered on shows where they stand, and keeps the ticket behind a sign-in", async ({
@@ -827,16 +833,26 @@ test("filtered guest approvals keep +1s independent and remember only filters", 
   await button(/^Clear selection$/).click();
 
   // Somebody who can't make it is kept, out of the queue, and can still be let in.
-  await pool.query(
-    "update invitation_requests set status='withdrawn' where event_slug=$1 and email='batchtwo@example.com'",
-    [SLUG],
-  );
-  await button(/^refresh$/).click();
+  await button(/^Mark Batch Two as can't make it$/).click();
+  const dropping = page.getByRole("dialog", { name: "Batch Two can't make it?" });
+  await expect(dropping).toContainText("They aren't emailed");
+  await dropping.getByRole("button", { name: "They can't make it" }).click();
   await button(/^can't make it \d+$/).click();
   await expect(button(/^Edit Batch Two’s name$/)).toBeVisible();
   await expect(page.getByRole("checkbox", { name: "Select Batch Two" })).toHaveCount(0);
   await button(/^Let Batch Two in after all$/).click();
   await expect(page.getByRole("status").filter({ hasText: "Batch Two is in" })).toBeVisible();
+  await button(/^Reset filters/).click();
+  // Removing for good is the only thing that blocks them, and it can be lifted.
+  await button(/^Remove Batch Two for good$/).click();
+  await page
+    .getByRole("dialog", { name: "Remove Batch Two for good?" })
+    .getByRole("button", { name: "Remove for good" })
+    .click();
+  await button(/^Let Batch Two RSVP again$/).click();
+  await page.getByRole("dialog").getByRole("button", { name: "Let them RSVP" }).click();
+  await button(/^can't make it \d+$/).click();
+  await expect(button(/^Let Batch Two in after all$/)).toBeVisible();
   await button(/^Reset filters/).click();
 
   // A filter left on from last time can't make somebody look missing.

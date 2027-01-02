@@ -144,6 +144,10 @@
       });
       location.replace("/shiny-shokoto?withdrawn=1");
     },
+    async return(form) {
+      await post("/shiny-shokoto", { action: "return", id: form.dataset.id });
+      await refresh("You're back on.");
+    },
   };
   document.addEventListener("submit", async (event) => {
     const form = event.target,

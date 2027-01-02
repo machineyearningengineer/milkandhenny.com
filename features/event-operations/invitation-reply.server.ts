@@ -38,7 +38,8 @@ import {
   saveReply,
   saveRequest,
   setRequestEmail,
-  returnToWaiting,
+  takeBackTicket,
+  markWithdrawn,
   setRequestStatus,
   ticketForReply,
   type InvitationRequest,
@@ -510,12 +511,49 @@ export async function moveToWaiting(
 ): Promise<Decision> {
   const event = await openEvent(context.signal);
   if (!event) return { ok: false, status: 409, error: "The event is not open" };
-  const request = await returnToWaiting(event.slug, replyId);
+  const request = await takeBackTicket(event.slug, replyId, "waiting");
   if (!request)
     return { ok: false, status: 409, error: "They're already here, or no longer on the list" };
   if (!tell) return { ok: true, emailed: true };
   const reference = `${request.id}:${Date.now()}`;
   return { ok: true, emailed: await sendStanding(event, request, "returned", context, reference) };
+}
+
+/** They told Abel they can't come. Nobody is emailed, and they can answer again. */
+export async function markCantMakeIt(
+  id: string,
+  from: "in" | "waiting" | "out",
+  context: SendContext,
+): Promise<Decision> {
+  const event = await openEvent(context.signal);
+  if (!event) return { ok: false, status: 409, error: "The event is not open" };
+  const done =
+    from === "in"
+      ? await takeBackTicket(event.slug, id, "withdrawn")
+      : await markWithdrawn(event.slug, id, from);
+  return done
+    ? { ok: true, emailed: true }
+    : { ok: false, status: 409, error: "Their RSVP has changed. Refresh the list." };
+}
+
+/** They couldn't make it, now they can, and they've proved the email is theirs. */
+export async function answerAgain(
+  id: string,
+  emails: string[],
+  context: SendContext,
+): Promise<InvitationReplyResult> {
+  const request = await requestById(INVITATION_EVENT_SLUG, id);
+  if (request?.status !== "withdrawn" || !emails.includes(request.email))
+    return { ok: false, status: 409, error: "Your RSVP has changed. Open it again to continue." };
+  return answerInvitation(
+    {
+      ...request,
+      phone: request.phone ?? undefined,
+      instagram: request.instagram ?? undefined,
+      marketingOptIn: false,
+    },
+    context,
+  );
 }
 
 const publicId = (ticket: TicketRecord) => ticket.accessReference ?? ticket.id;

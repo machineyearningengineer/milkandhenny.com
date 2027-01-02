@@ -66,8 +66,11 @@ ticket, so open the shared album before the last one goes.
 | -------------------------------------- | ------------------------------------------------------- |
 | They answer, and have to be let in     | "I've got you down": you'll let them know               |
 | **let in**, or **let all in**          | "You're in", with the ticket. They join the wall        |
-| **say no**                             | "I can't fit you in". Answering again changes nothing   |
-| **take off the list**                  | "You're off the list". The ticket stops working         |
+| **say no**                             | "I can't fit you in". They can't RSVP again             |
+| They or you say they can't make it     | No email. Everything is kept and they can RSVP again    |
+| **move back to waiting**               | An email only if you tick it. They keep their place     |
+| **remove for good**                    | "You're off the list". They can't RSVP again            |
+| **let them RSVP again**                | No email. Lifts a no or a removal                       |
 | **let in after all**                   | "You're in", with a new ticket                          |
 | **save and send again**, while waiting | "I've got you down" again, at the new address           |
 | **let everyone straight in instead**   | Answers get a ticket at once, until the tickets run out |
@@ -77,7 +80,7 @@ leave the signature alone. A new address for a waiting guest or unanswered +1 se
 email. Changing a ticket holder’s address updates the ticket without sending a copy. Checked-in
 guests are read-only here. The design beside the status opens a preview without guest details.
 
-Saying no or taking somebody off also takes their signature down, on a wall that's already open too.
+Anything that takes somebody's ticket back also takes their signature down, on a wall that's already open too.
 Once they sign in, their page says the same as the email.
 
 **If you cancel the party**, everybody with a ticket and everybody waiting gets your reason by email,

@@ -172,6 +172,7 @@ type TurnAway = (
   action: "decline" | "remove",
 ) => Promise<void>;
 type BackToWaiting = (guest: { id: string; name: string }) => Promise<void>;
+type CantMakeIt = (guest: { id: string; name: string }, state: string) => Promise<void>;
 
 /** One person: their signature, how to reach them, and who they are. */
 function Person({
@@ -309,12 +310,14 @@ function Actions({
   change,
   turnAway,
   backToWaiting,
+  cantMakeIt,
 }: {
   guest: ListedGuest;
   busy: boolean;
   change: Change;
   turnAway: TurnAway;
   backToWaiting: BackToWaiting;
+  cantMakeIt: CantMakeIt;
 }) {
   if (guest.state === "unanswered")
     return (
@@ -353,10 +356,19 @@ function Actions({
               type="button"
               disabled={busy}
               className={ACTION}
-              aria-label={`Take ${reply.name} off the list`}
+              aria-label={`Mark ${reply.name} as can't make it`}
+              onClick={() => void cantMakeIt(reply, guest.state)}
+            >
+              can&rsquo;t make it
+            </button>
+            <button
+              type="button"
+              disabled={busy}
+              className={ACTION}
+              aria-label={`Remove ${reply.name} for good`}
               onClick={() => void turnAway(reply, "remove")}
             >
-              take off the list
+              remove for good
             </button>
           </>
         )}
@@ -398,6 +410,19 @@ function Actions({
         >
           {waiting ? "let in" : "let in after all"}
         </button>
+        {guest.state === "withdrawn" ? null : (
+          <button
+            type="button"
+            disabled={busy}
+            className={ACTION}
+            aria-label={
+              waiting ? `Mark ${request.name} as can't make it` : `Let ${request.name} RSVP again`
+            }
+            onClick={() => void cantMakeIt(request, guest.state)}
+          >
+            {waiting ? <>can&rsquo;t make it</> : "let them RSVP again"}
+          </button>
+        )}
         {waiting ? (
           <button
             type="button"
@@ -424,6 +449,7 @@ export function InvitationGuests({
   change,
   turnAway,
   backToWaiting,
+  cantMakeIt,
   onRefresh,
   onDownload,
 }: {
@@ -435,6 +461,7 @@ export function InvitationGuests({
   change: Change;
   turnAway: TurnAway;
   backToWaiting: BackToWaiting;
+  cantMakeIt: CantMakeIt;
   onRefresh: () => void;
   onDownload: () => void;
 }) {
@@ -501,7 +528,7 @@ export function InvitationGuests({
     });
     if (ok && (await approve(guests))) setSelected(new Set());
   };
-  const actions = { busy: busy || total > 0, change, turnAway, backToWaiting };
+  const actions = { busy: busy || total > 0, change, turnAway, backToWaiting, cantMakeIt };
   const person = (guest: ListedGuest) => (
     <div className="flex items-start gap-2">
       {guest.state === "waiting" && (

@@ -191,18 +191,22 @@ the spot opens up, but they keep their place in the queue, signature and +1. The
 are only emailed if you tick the box. They show as **was in before**, and **Select
 all matching** leaves them out, so they're let in again one at a time.
 
-A guest who taps **I can't make it** on their own page moves to **can't make it**,
-whether they were waiting or in. Their details, signature and +1 are kept. A ticket
+A guest who taps **I can't make it** on their own page, or who you mark with the same
+button, moves to **can't make it**, whether they were waiting or in. Marking them
+yourself sends no email. Their details, signature and +1 are kept. A ticket
 they held stops working and the spot opens up. They can RSVP again while answers are
-open, which puts them at the back of the queue, or you can let them in after all.
+open, or sign in and tap **Put me back**, which puts them at the back of the queue, or you can let them in after all.
 Nobody who answers is ever deleted from the list.
 
-**Take off the list** is final for the guest: it emails them and stops them answering again.
+**Remove for good** emails them and stops them answering again, as **say no** does for
+somebody waiting. Their details are still kept, under **said no**. **Let them RSVP
+again** lifts it without an email, by moving them to **can't make it**.
 
 **Let in selected** opens the recipient list. Confirming issues tickets and
 sends emails. Keep the tab open. The admin checks each RSVP against the name,
-email and waiting status reviewed. If one fails, earlier approvals stand and
-the list refreshes. Check the remaining names before trying again. Automatic
+email and waiting status reviewed. If one fails it carries on, then names who
+wasn't let in and why. They stay ticked. It only stops early if you're signed
+out or the site keeps failing. Automatic
 approval is a separate setting for future answers.
 
 ### Door links
