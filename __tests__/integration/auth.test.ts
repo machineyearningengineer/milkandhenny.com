@@ -445,6 +445,71 @@ describe("auth security flows", () => {
     expect(mismatch?.status).toBe(401);
   });
 
+  it("asks again after five minutes for serious changes and an hour for the guest list", async () => {
+    const redis = createRedisMock();
+    vi.doMock("@/lib/platform/redis.server", () => ({ getRedis: () => redis }));
+    const {
+      handleVerifyRequest,
+      createAdminStepUpToken,
+      issueAdminTokenForCli,
+      requireAdminStepUp,
+    } = await import("@/features/auth/auth.server");
+    const start = Date.now();
+    const clock = vi.spyOn(Date, "now").mockReturnValue(start);
+    const after = (minutes: number) => clock.mockReturnValue(start + minutes * 60_000);
+    try {
+      const verified = await handleVerifyRequest(
+        mockRequest({
+          jsonBody: { password: process.env.ADMIN_PASSWORD },
+        }) as unknown as NextRequest,
+        "admin",
+      );
+      const { token } = (await verified.json()) as { token: string };
+      const browser = (more = {}) =>
+        mockRequest({
+          headers: { cookie: `mah-auth-admin=${token}`, ...more },
+        }) as unknown as NextRequest;
+      const ask = async (level: "strict" | "routine", request = browser(), password?: string) =>
+        (await (await createAdminStepUpToken(request, password, level)).json()) as {
+          token: string;
+          code?: string;
+        };
+
+      // Signing in was the check, but a terminal's token has to show the password.
+      const signedIn = await ask("strict");
+      expect(typeof signedIn.token).toBe("string");
+      const terminal = mockRequest({
+        headers: { authorization: `Bearer ${token}` },
+      }) as unknown as NextRequest;
+      expect((await ask("routine", terminal)).code).toBe("PASSWORD_REQUIRED");
+      const cli = await issueAdminTokenForCli({ ip: "127.0.0.1", ua: "cli" });
+      const moved = mockRequest({
+        headers: { cookie: `mah-auth-admin=${cli}` },
+      }) as unknown as NextRequest;
+      expect((await ask("routine", moved)).code).toBe("PASSWORD_REQUIRED");
+
+      after(30);
+      const held = browser({ "x-admin-step-up": signedIn.token });
+      expect(await requireAdminStepUp(held, "routine")).toBeNull();
+      expect((await requireAdminStepUp(held))?.status).toBe(401);
+      expect((await ask("strict")).code).toBe("PASSWORD_REQUIRED");
+      // A token handed out now is still only as fresh as the sign-in behind it.
+      const routine = await ask("routine");
+      const later = browser({ "x-admin-step-up": routine.token });
+      expect(await requireAdminStepUp(later, "routine")).toBeNull();
+      expect((await requireAdminStepUp(later))?.status).toBe(401);
+
+      after(61);
+      expect((await requireAdminStepUp(later, "routine"))?.status).toBe(401);
+      expect((await ask("routine")).code).toBe("PASSWORD_REQUIRED");
+      expect((await ask("routine", browser(), "wrong")).code).toBe("PASSWORD_INVALID");
+      const again = await ask("strict", browser(), process.env.ADMIN_PASSWORD);
+      expect(await requireAdminStepUp(browser({ "x-admin-step-up": again.token }))).toBeNull();
+    } finally {
+      clock.mockRestore();
+    }
+  });
+
   it("token-version bump invalidates previously issued tokens", async () => {
     const redis = createRedisMock();
     vi.doMock("@/lib/platform/redis.server", () => ({ getRedis: () => redis }));

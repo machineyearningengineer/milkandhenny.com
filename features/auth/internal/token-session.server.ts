@@ -60,10 +60,14 @@ export const ROLES: Record<AuthRole, RoleConfig> = {
 export const TOKEN_ROLES: TokenRole[] = ["admin", "upload"];
 export const REVOCABLE_ROLES: readonly RevocableRole[] = ["admin", "upload"];
 export const TOKEN_EXPIRY_SECONDS_BY_ROLE: Record<TokenRole, number> = {
-  admin: 60 * 60, // 1h
+  admin: 8 * 60 * 60, // 8h
   upload: 12 * 60 * 60, // 12h
 };
+/** A CLI token is a bearer credential kept outside the browser, so it stays short. */
+const CLI_TOKEN_EXPIRY_SECONDS = 60 * 60;
 export const ADMIN_STEP_UP_TTL_SECONDS = 5 * 60;
+/** One guest at a time is routine work: letting them in, fixing a name, saying no. */
+export const ADMIN_ROUTINE_STEP_UP_TTL_SECONDS = 60 * 60;
 export const LOGIN_DEDUPE_WINDOW_SECONDS = 15;
 export const MIN_AUTH_SECRET_LENGTH = 32;
 export const MIN_ADMIN_PASSWORD_LENGTH = 12;
@@ -269,7 +273,7 @@ export function isValidTokenJti(value: string): boolean {
   return value.length <= 128 && /^[a-z0-9]+-[0-9a-f-]{36}-[0-9a-f]{12}$/i.test(value);
 }
 
-export async function signToken(role: TokenRole): Promise<string | null> {
+export async function signToken(role: TokenRole, forCli = false): Promise<string | null> {
   const { secret } = getAuthSecretStatus();
   if (!secret) return null;
   const tokenVersion = await getCurrentTokenVersion(role);
@@ -280,9 +284,10 @@ export async function signToken(role: TokenRole): Promise<string | null> {
   const payload = {
     role,
     iat: now,
-    exp: now + TOKEN_EXPIRY_SECONDS_BY_ROLE[role],
+    exp: now + (forCli ? CLI_TOKEN_EXPIRY_SECONDS : TOKEN_EXPIRY_SECONDS_BY_ROLE[role]),
     jti: generateTokenJti(),
     tv: tokenVersion,
+    ...(forCli ? { cli: true } : {}),
   };
 
   const headerB64 = base64UrlEncode(Buffer.from(JSON.stringify(header)));
@@ -348,12 +353,20 @@ export async function issueAdminTokenForCli(metadata: {
   ip: string;
   ua: string;
 }): Promise<string | null> {
-  const token = await signToken("admin");
+  const token = await signToken("admin", true);
   if (!token) return null;
   return (await registerTokenSession(token, { ...metadata, source: "cli" })) ? token : null;
 }
 
-export type TokenPayload = { role: TokenRole; exp: number; iat: number; jti: string; tv: number };
+export type TokenPayload = {
+  role: TokenRole;
+  exp: number;
+  iat: number;
+  jti: string;
+  tv: number;
+  /** Approved from a browser rather than issued for a password. */
+  cli?: true;
+};
 export type StepUpPayload = {
   kind: "admin-step-up";
   parentJti: string;

@@ -797,7 +797,7 @@ export function EditorAdminClient({ initialSlug }: { initialSlug?: string }) {
 
     const stepUp = await ensureStepUpToken();
     if (!stepUp.ok) {
-      if ("error" in stepUp) setError(stepUp.error);
+      if (stepUp.error) setError(stepUp.error);
       return;
     }
 

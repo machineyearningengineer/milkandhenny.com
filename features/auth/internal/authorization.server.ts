@@ -5,7 +5,9 @@ import { getRedis } from "@/lib/platform/redis.server";
 import { postgresTokenStoreSelected, revokePostgresToken } from "./token-state-postgres.server";
 import { getAuthCookieName } from "../cookies";
 import { adminRoutePermission } from "../admin-route-permissions";
+import type { StepUpLevel } from "../step-up";
 import {
+  ADMIN_ROUTINE_STEP_UP_TTL_SECONDS,
   ADMIN_STEP_UP_TTL_SECONDS,
   base64UrlDecode,
   base64UrlEncode,
@@ -74,16 +76,23 @@ export async function requireAuthWithPayload(
   };
 }
 
-export function signStepUpToken(parentJti: string): string | null {
+const stepUpWindow = (level: StepUpLevel) =>
+  level === "routine" ? ADMIN_ROUTINE_STEP_UP_TTL_SECONDS : ADMIN_STEP_UP_TTL_SECONDS;
+
+/** `verifiedAt` is when they last proved who they are, so a token can't look newer than that. */
+export function signStepUpToken(
+  parentJti: string,
+  verifiedAt = Math.floor(Date.now() / 1000),
+  ttlSeconds = ADMIN_STEP_UP_TTL_SECONDS,
+): string | null {
   const { secret } = getAuthSecretStatus();
   if (!secret) return null;
   const header = { alg: "HS256", typ: "JWT" };
-  const now = Math.floor(Date.now() / 1000);
   const payload: StepUpPayload = {
     kind: "admin-step-up",
     parentJti,
-    iat: now,
-    exp: now + ADMIN_STEP_UP_TTL_SECONDS,
+    iat: verifiedAt,
+    exp: verifiedAt + ttlSeconds,
     nonce: randomUUID(),
   };
 
@@ -94,7 +103,11 @@ export function signStepUpToken(parentJti: string): string | null {
   return `${message}.${base64UrlEncode(sig)}`;
 }
 
-export function verifyStepUpToken(token: string, parentJti: string): boolean {
+export function verifyStepUpToken(
+  token: string,
+  parentJti: string,
+  level: StepUpLevel = "strict",
+): boolean {
   const { secret } = getAuthSecretStatus();
   if (!secret) return false;
   const parts = token.split(".");
@@ -111,9 +124,9 @@ export function verifyStepUpToken(token: string, parentJti: string): boolean {
 
   if (payload.kind !== "admin-step-up") return false;
   if (payload.parentJti !== parentJti) return false;
-  if (typeof payload.exp !== "number" || payload.exp < Math.floor(Date.now() / 1000)) {
-    return false;
-  }
+  const now = Math.floor(Date.now() / 1000);
+  if (typeof payload.exp !== "number" || payload.exp < now) return false;
+  if (typeof payload.iat !== "number" || now - payload.iat > stepUpWindow(level)) return false;
   const expectedSig = createHmac("sha256", secret).update(message).digest();
   const actualSig = base64UrlDecode(sigB64);
   return actualSig.length === expectedSig.length && timingSafeEqual(actualSig, expectedSig);
@@ -122,9 +135,12 @@ export function verifyStepUpToken(token: string, parentJti: string): boolean {
 /**
  * Enforces "step-up" for destructive admin actions.
  * Requires `x-admin-step-up` header containing a short-lived token bound to the
- * caller's admin session `jti`.
+ * caller's admin session `jti`. Ask for "routine" only where a mistake is small and can be put right.
  */
-export async function requireAdminStepUp(request: Request): Promise<Response | null> {
+export async function requireAdminStepUp(
+  request: Request,
+  level: StepUpLevel = "strict",
+): Promise<Response | null> {
   const { error, payload } = await requireAuthWithPayload(request, "admin");
   if (error || !payload) return error;
 
@@ -137,7 +153,7 @@ export async function requireAdminStepUp(request: Request): Promise<Response | n
       { status: 428 },
     );
   }
-  if (!verifyStepUpToken(stepUpToken, payload.jti)) {
+  if (!verifyStepUpToken(stepUpToken, payload.jti, level)) {
     return Response.json(
       { error: "Invalid or expired step-up token", code: "STEP_UP_INVALID" },
       { status: 401 },
@@ -148,12 +164,14 @@ export async function requireAdminStepUp(request: Request): Promise<Response | n
 
 /**
  * Issues an admin step-up token after re-checking the root password or a
- * named administrator's fresh, user-verified passkey session.
+ * named administrator's fresh, user-verified passkey session. Signing in is the same check, so it
+ * counts until the window for this level has passed.
  * Designed for `/api/admin/step-up` and consumed via `x-admin-step-up`.
  */
 export async function createAdminStepUpToken(
   request: Request,
   password?: string,
+  level: StepUpLevel = "strict",
 ): Promise<Response> {
   const auth = await authenticateRequest(request, "admin");
   if (!auth.ok) return Response.json({ error: auth.error }, { status: auth.status });
@@ -163,7 +181,11 @@ export async function createAdminStepUpToken(
   // The local development cookie is already a loopback-only credential and is exempt from
   // step-up checks. Let its browser use the same endpoint as a signed admin session.
   if (getLocalDevAdminAuth(request))
-    return Response.json({ token: "local-dev-step-up", expiresInSeconds: 300 });
+    return Response.json({
+      token: "local-dev-step-up",
+      expiresInSeconds: ADMIN_STEP_UP_TTL_SECONDS,
+      routineExpiresInSeconds: ADMIN_ROUTINE_STEP_UP_TTL_SECONDS,
+    });
 
   const reservation = await reserveStepUpAttempt(payload.jti);
   if (!reservation.backendAvailable && process.env.NODE_ENV === "production") {
@@ -179,6 +201,8 @@ export async function createAdminStepUpToken(
     );
   }
 
+  const now = Math.floor(Date.now() / 1000);
+  let verifiedAt = now;
   if (auth.token.startsWith("person:")) {
     const { getAttendeeSessionForRequest } =
       await import("@/features/attendee-access/session.server");
@@ -190,7 +214,7 @@ export async function createAdminStepUpToken(
       attendee?.personId !== payload.jti ||
       attendee.assurance?.phishingResistant !== true ||
       !Number.isFinite(authenticatedAt) ||
-      Date.now() - authenticatedAt > ADMIN_STEP_UP_TTL_SECONDS * 1000
+      Date.now() - authenticatedAt > stepUpWindow(level) * 1000
     ) {
       return Response.json(
         {
@@ -200,6 +224,16 @@ export async function createAdminStepUpToken(
         { status: 428 },
       );
     }
+    verifiedAt = Math.min(now, Math.floor(authenticatedAt / 1000));
+  } else if (
+    !password?.trim() &&
+    // A browser session starts with the password. A CLI token starts with an approval instead, even
+    // when somebody moves it into a cookie.
+    !payload.cli &&
+    !extractBearer(request) &&
+    now - payload.iat <= stepUpWindow(level)
+  ) {
+    verifiedAt = payload.iat;
   } else {
     if (!password?.trim()) {
       return Response.json(
@@ -215,11 +249,14 @@ export async function createAdminStepUpToken(
       );
     }
     if (!safeCompare(password.trim(), adminSecretStatus.secret)) {
-      return Response.json({ error: "Invalid password" }, { status: 401 });
+      return Response.json(
+        { error: "That password isn't right", code: "PASSWORD_INVALID" },
+        { status: 401 },
+      );
     }
   }
 
-  const token = signStepUpToken(payload.jti);
+  const token = signStepUpToken(payload.jti, verifiedAt, ADMIN_ROUTINE_STEP_UP_TTL_SECONDS);
   if (!token) {
     return Response.json({ error: "Failed to create step-up token" }, { status: 503 });
   }
@@ -227,7 +264,8 @@ export async function createAdminStepUpToken(
   return Response.json({
     ok: true,
     token,
-    expiresInSeconds: ADMIN_STEP_UP_TTL_SECONDS,
+    expiresInSeconds: verifiedAt + ADMIN_STEP_UP_TTL_SECONDS - now,
+    routineExpiresInSeconds: verifiedAt + ADMIN_ROUTINE_STEP_UP_TTL_SECONDS - now,
   });
 }
 

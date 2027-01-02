@@ -26,6 +26,7 @@ import {
 } from "@/features/invitation/store.server";
 import { forgetTakeover, invitationIsOpen } from "@/features/invitation/takeover.server";
 import {
+  invitationStepUp,
   INVITATION_EVENT_SLUG,
   MAX_PLUS_ONES,
   MAX_WALL_LINE,
@@ -54,13 +55,17 @@ async function handleGET(request: Request, slug: string) {
 }
 
 async function handlePOST(request: Request, slug: string) {
-  const authErr = await requireAdminStepUp(request);
+  // The check may need to read the body again, so this reads a copy.
+  const body = (await request
+    .clone()
+    .json()
+    .catch(() => null)) as Record<string, unknown> | null;
+  const authErr = await requireAdminStepUp(request, invitationStepUp(body?.action));
   if (authErr) return authErr;
   if (slug !== INVITATION_EVENT_SLUG) {
     return Response.json({ error: "This event has no invitation" }, { status: 404 });
   }
   try {
-    const body = (await request.json().catch(() => null)) as Record<string, unknown> | null;
     switch (body?.action) {
       case "takeover":
         if (typeof body.on !== "boolean") break;

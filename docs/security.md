@@ -26,7 +26,16 @@ Notes:
 
 See also: [storage-and-auth.md](./storage-and-auth.md) for cookie and browser-storage ownership.
 
-Destructive admin actions require **step-up** re-auth (`POST /api/admin/step-up`) and include `x-admin-step-up` on the request.
+Protected admin actions require **step-up** re-auth (`POST /api/admin/step-up`) and include `x-admin-step-up` on the request. There are two levels:
+
+| Level              | Lasts     | Covers                                                                                |
+| ------------------ | --------- | ------------------------------------------------------------------------------------- |
+| `strict` (default) | 5 minutes | Refunds, deletes, access, links and switches that affect a whole event                |
+| `routine`          | 1 hour    | One invitation guest at a time: let in, say no, take off, edit, +1s, hide a signature |
+
+A browser sign-in counts as the check until the level's window has passed. A token is only as fresh as the sign-in or confirmation behind it.
+
+If the sign-in or the confirmation runs out partway through something, the admin asks for it over the same page and repeats the refused request once. The server refuses before it changes anything, so nothing runs twice. Signing in as somebody else reloads the page instead.
 
 You can revoke:
 
@@ -130,7 +139,8 @@ Why auth commands are API-backed:
 
 CLI sessions are stored in the same Postgres token-session table as browser
 sessions. The admin panel labels them `CLI · terminal session`; browser logins
-are labelled `browser session`. Both are one-hour admin JWTs and can be revoked
+are labelled `browser session`. Browser sessions last eight hours and CLI
+sessions one hour. Both are admin JWTs and can be revoked
 individually or by role.
 
 Operational check:

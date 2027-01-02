@@ -7,7 +7,7 @@ import { createAdminStepUpToken } from "@/features/auth/auth.server";
  * short-lived step-up token used for destructive actions.
  */
 async function handlePOST(request: Request) {
-  let body: { password?: string };
+  let body: { password?: string; level?: string };
   try {
     body = await request.json();
   } catch {
@@ -17,6 +17,7 @@ async function handlePOST(request: Request) {
   return createAdminStepUpToken(
     request,
     typeof body.password === "string" ? body.password : undefined,
+    body.level === "routine" ? "routine" : "strict",
   );
 }
 

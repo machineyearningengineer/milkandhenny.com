@@ -3,7 +3,9 @@
 import { useCallback, useEffect, useState } from "react";
 
 import { countGuests, groupGuests, type GuestGroup } from "@/features/invitation/guest-list";
+import type { EnsureStepUp } from "@/features/auth/step-up";
 import {
+  invitationStepUp,
   INVITATION_DESIGNS,
   INVITATION_PATH,
   type InvitationAdminView,
@@ -15,9 +17,7 @@ import { InvitationGuests } from "./InvitationGuests";
 
 type AuthFetch = (url: string, options?: RequestInit) => Promise<Response>;
 type StepUp = {
-  ensureStepUpToken: () => Promise<
-    { ok: true; token: string } | { ok: false; error?: string; cancelled?: boolean }
-  >;
+  ensureStepUpToken: EnsureStepUp;
   withStepUpHeaders: (token: string, headers?: Record<string, string>) => HeadersInit;
 };
 
@@ -107,7 +107,7 @@ export function InvitationPanel({
   /** Runs the changes one after another and stops at the first that fails. */
   const changeAll = async (bodies: Record<string, unknown>[], done: string): Promise<boolean> => {
     onError("");
-    const token = await stepUp.ensureStepUpToken();
+    const token = await stepUp.ensureStepUpToken(invitationStepUp(bodies[0]?.action));
     if (!token.ok) {
       if (!token.cancelled) onError(token.error ?? "Step-up failed");
       return false;

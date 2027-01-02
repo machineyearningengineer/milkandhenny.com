@@ -1,9 +1,27 @@
+import type { StepUpLevel } from "@/features/auth/step-up";
+
 /** The five ways the Shiny Shokoto invitation can arrive. Safe for browser and server. */
 export const INVITATION_DESIGNS = ["letter", "film", "player", "ring", "cloth"] as const;
 export type InvitationDesign = (typeof INVITATION_DESIGNS)[number];
 
 /** The event the invitation's words and drawings are about. */
 export const INVITATION_EVENT_SLUG = "shiny-shokoto";
+const ONE_GUEST_ACTIONS = [
+  "approve",
+  "approve-selected",
+  "decline",
+  "remove",
+  "edit-invitee",
+  "edit-contact",
+  "correct-email",
+  "free-plus-one",
+  "plus-ones",
+  "hide",
+  "hide-note",
+];
+/** Going down the list is routine. The switches for the whole event are not. */
+export const invitationStepUp = (action: unknown): StepUpLevel =>
+  ONE_GUEST_ACTIONS.some((known) => known === action) ? "routine" : "strict";
 /** The dancing on its own, framed by a guest's own page. */
 export const DANCE_PATH = "/shiny-shokoto/dance";
 export const INVITATION_PATH = "/shiny-shokoto";
