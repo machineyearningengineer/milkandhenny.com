@@ -28,10 +28,10 @@ See also: [storage-and-auth.md](./storage-and-auth.md) for cookie and browser-st
 
 Protected admin actions require **step-up** re-auth (`POST /api/admin/step-up`) and include `x-admin-step-up` on the request. There are two levels:
 
-| Level              | Lasts     | Covers                                                                                |
-| ------------------ | --------- | ------------------------------------------------------------------------------------- |
-| `strict` (default) | 5 minutes | Refunds, deletes, access, links and switches that affect a whole event                |
-| `routine`          | 1 hour    | One invitation guest at a time: let in, say no, take off, edit, +1s, hide a signature |
+| Level              | Lasts     | Covers                                                                                                      |
+| ------------------ | --------- | ----------------------------------------------------------------------------------------------------------- |
+| `strict` (default) | 5 minutes | Refunds, deletes, access, links and switches that affect a whole event                                      |
+| `routine`          | 1 hour    | One invitation guest at a time: let in, move back to waiting, say no, take off, edit, +1s, hide a signature |
 
 A browser sign-in counts as the check until the level's window has passed. A token is only as fresh as the sign-in or confirmation behind it.
 

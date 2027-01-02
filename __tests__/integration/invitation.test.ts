@@ -40,6 +40,7 @@ import {
   fixOwnEmail,
   inviteToNext,
   invitePlusOne,
+  moveToWaiting,
   removeGuest,
 } from "@/features/event-operations/invitation-reply.server";
 import {
@@ -64,6 +65,7 @@ import {
   readAdminView,
   venueRsvps,
   readWallExtras,
+  removeUnansweredPlusOne,
   rotateWallToken,
   saveNote,
   setApproval,
@@ -922,6 +924,145 @@ describeWithDatabase("invitation (postgres)", () => {
       expect(await removeGuest(reply.id, context)).toMatchObject({ ok: false, status: 404 });
       const [request] = (await readAdminView(SLUG)).requests;
       expect(await approveRequest(request.id, context)).toMatchObject({ ok: true });
+    });
+
+    it("moves a guest back to waiting with their place, signature and +1", async () => {
+      const id = await ask();
+      await query("update invitation_requests set created_at = now() - interval '3 days'");
+      const first = (await readAdminView(SLUG)).requests[0];
+      expect(first.wasIn).toBe(false);
+      await approveRequest(id, context);
+      const [{ id: ticketId }] = await query<{ id: string }>("select id from tickets");
+      await query(
+        "insert into invitation_plus_ones (ticket_id, guest_name, guest_email) values ($1, 'Kemi', 'kemi@example.com')",
+        [ticketId],
+      );
+      sendEmail.mockClear();
+      const [reply] = (await readAdminView(SLUG)).replies;
+      // Two taps at once take one ticket back, and nobody is told unless Abel says so.
+      const both = await Promise.all([
+        moveToWaiting(reply.id, false, context),
+        moveToWaiting(reply.id, false, context),
+      ]);
+      expect(both.filter(({ ok }) => ok)).toHaveLength(1);
+      expect(sendEmail).not.toHaveBeenCalled();
+      expect(await query("select id from tickets where status = 'valid'")).toHaveLength(0);
+      expect(await listWall(SLUG)).toHaveLength(0);
+      const view = await readAdminView(SLUG);
+      expect(view.replies).toHaveLength(0);
+      expect(view.requests).toEqual([{ ...first, wasIn: true }]);
+      expect(view.plusOnes).toMatchObject([{ name: "Kemi", inviterId: id }]);
+
+      // Letting them in again gives them a new ticket, and the +1 follows.
+      expect(await approveRequest(id, context)).toEqual({ ok: true, emailed: true });
+      const again = await readAdminView(SLUG);
+      expect(again.plusOnes).toMatchObject([{ name: "Kemi", inviterId: again.replies[0].id }]);
+      sendEmail.mockClear();
+      expect(await moveToWaiting(again.replies[0].id, true, context)).toEqual({
+        ok: true,
+        emailed: true,
+      });
+      expect(subjects()).toEqual(["You're back on the waiting list, Ada."]);
+    });
+
+    it("moves back a guest who never had to ask, but not one who has arrived", async () => {
+      await seed();
+      await signIn();
+      const [reply] = (await readAdminView(SLUG)).replies;
+      await query("update tickets set redeemed_at = now()");
+      expect(await moveToWaiting(reply.id, false, context)).toMatchObject({
+        ok: false,
+        status: 409,
+      });
+      await query("update tickets set redeemed_at = null");
+      expect(await moveToWaiting(reply.id, false, context)).toMatchObject({ ok: true });
+      expect((await readAdminView(SLUG)).requests).toMatchObject([
+        { name: "Ada Lovelace", status: "waiting", createdAt: reply.createdAt, wasIn: true },
+      ]);
+    });
+
+    /** What "I can't make it" on their own page does. */
+    const withdraw = async () => {
+      const [{ id: person }] = await query<{ id: string }>(
+        "insert into event_people default values returning id",
+      );
+      await query(
+        `insert into event_person_identifiers(person_id,kind,value_hash,email_address,verified_at)
+         values ($1,'email',repeat('c',64),'ada@example.com',now())`,
+        [person],
+      );
+      const mine = await managedInvitation(person, null, shinyInvitation);
+      const body = { action: "withdraw", id: mine?.entry.id, previousEmail: "ada@example.com" };
+      expect((await editInvitation(person, body, shinyInvitation)).ok).toBe(true);
+      await query("delete from event_people where id = $1", [person]);
+    };
+
+    it.each([
+      ["waiting", false],
+      ["in", true],
+    ])("keeps everything about a guest who was %s and can't make it", async (_, wasIn) => {
+      const id = await ask();
+      await query(
+        "insert into invitation_plus_ones (request_id, guest_name, guest_email) values ($1, 'Kemi', 'kemi@example.com')",
+        [id],
+      );
+      const [first] = (await readAdminView(SLUG)).requests;
+      if (wasIn) await approveRequest(id, context);
+      await withdraw();
+
+      const view = await readAdminView(SLUG);
+      expect(view.replies).toHaveLength(0);
+      expect(view.requests).toEqual([{ ...first, status: "withdrawn", wasIn }]);
+      expect(view.plusOnes).toMatchObject([{ name: "Kemi", inviterId: id }]);
+      expect(await query("select id from tickets where status = 'valid'")).toHaveLength(0);
+      expect(await venueRsvps(SLUG)).toEqual({ pending: [], unanswered: 0 });
+
+      // A tap on a list that hasn't refreshed mustn't send them a ticket, or a no.
+      sendEmail.mockClear();
+      expect(await approveRequest(id, context)).toMatchObject({ ok: false, status: 409 });
+      expect(await declineRequest(id, context)).toMatchObject({ ok: false, status: 404 });
+      expect(sendEmail).not.toHaveBeenCalled();
+      expect(await approveRequest(id, context, undefined, true)).toMatchObject({ ok: true });
+      expect((await readAdminView(SLUG)).replies).toMatchObject([{ name: "Ada Lovelace" }]);
+    });
+
+    it("puts a guest who can make it after all at the back, and emails them again", async () => {
+      const id = await ask();
+      await query("update invitation_requests set created_at = now() - interval '3 days'");
+      await withdraw();
+      sendEmail.mockClear();
+      expect(await answer("ada@example.com", "Ada Byron")).toMatchObject({
+        ok: true,
+        waiting: true,
+        check: { email: "ada@example.com" },
+      });
+      expect(sendEmail).toHaveBeenCalledTimes(1);
+      expect(sendEmail.mock.calls[0][1].idempotencyKey).not.toBe(`invitation:waiting:${id}`);
+      const [request] = (await readAdminView(SLUG)).requests;
+      expect(request).toMatchObject({ id, name: "Ada Byron", status: "waiting" });
+      expect(Date.now() - Date.parse(request.createdAt)).toBeLessThan(60_000);
+    });
+
+    it("frees a guest's +1 when the person they named can't make it", async () => {
+      await ask();
+      await query(
+        `insert into invitation_requests (event_slug, email, name, design, signature)
+         values ($1, 'host@example.com', 'Host', 'film', '{"typed":"H"}')`,
+        [SLUG],
+      );
+      const [{ id: host }] = await query<{ id: string }>(
+        "select id from invitation_requests where email = 'host@example.com'",
+      );
+      await query(
+        "insert into invitation_plus_ones (request_id, guest_name, guest_email) values ($1, 'Ada', 'ada@example.com')",
+        [host],
+      );
+      expect(await removeUnansweredPlusOne(SLUG, "ada@example.com", host)).toBe(false);
+      await withdraw();
+      expect((await venueRsvps(SLUG)).unanswered).toBe(0);
+      expect(await removeUnansweredPlusOne(SLUG, "ada@example.com", host)).toBe(true);
+      const { requests } = await readAdminView(SLUG);
+      expect(requests.find(({ email }) => email === "ada@example.com")?.status).toBe("withdrawn");
     });
 
     it("removes a guest who never had to ask", async () => {

@@ -249,7 +249,7 @@ export function renderStandingEmail(input: {
   event: EventRecord;
   design: InvitationDesign;
   name: string;
-  standing: "waiting" | "declined" | "removed";
+  standing: "waiting" | "declined" | "removed" | "returned";
   /** They can name a +1 while they wait. */
   canBring?: boolean;
   origin: string;
@@ -275,6 +275,14 @@ export function renderStandingEmail(input: {
     removed: {
       subject: `You're off the list, ${name}.`,
       lines: ["I've had to cancel your ticket, so it won't work at the door."],
+      foot: "If you think I've got this wrong, reply and tell me.",
+    },
+    returned: {
+      subject: `You're back on the waiting list, ${name}.`,
+      lines: [
+        "I've had to take your ticket back for now, so it won't work at the door.",
+        "You haven't lost your place. I'll send you a new ticket if I can let you in.",
+      ],
       foot: "If you think I've got this wrong, reply and tell me.",
     },
   }[input.standing];

@@ -32,7 +32,13 @@ function csvCell(value: string | undefined): string {
 }
 
 function downloadList(eventSlug: string, groups: GuestGroup[]): void {
-  const status = { in: "in", waiting: "waiting", out: "said no", unanswered: "not answered" };
+  const status = {
+    in: "in",
+    waiting: "waiting",
+    out: "said no",
+    withdrawn: "can't make it",
+    unanswered: "not answered",
+  };
   const rows = [
     ["status", "name", "+1 of", "who they are", "email", "phone", "instagram", "invitation"].concat(
       "answered",
@@ -167,6 +173,38 @@ export function InvitationPanel({
     if (sure) await change({ action, id: guest.id }, `${guest.name} has been told`);
   };
 
+  const backToWaiting = async (guest: { id: string; name: string }): Promise<void> => {
+    let tell = false;
+    const sure = await confirm({
+      title: `Move ${guest.name} back to waiting?`,
+      description: (
+        <>
+          <p>
+            Their ticket stops working and the spot opens up. They keep their place in the queue,
+            their signature and their +1.
+          </p>
+          <label className="mt-4 flex min-h-11 items-center gap-3">
+            <input
+              type="checkbox"
+              className="size-5 shrink-0 accent-current"
+              onChange={(event) => {
+                tell = event.target.checked;
+              }}
+            />
+            Email them to say so
+          </label>
+          <p>If you don&rsquo;t, they won&rsquo;t know their ticket has stopped working.</p>
+        </>
+      ),
+      confirmLabel: "Move them back",
+    });
+    if (sure)
+      await change(
+        { action: "back-to-waiting", id: guest.id, tell },
+        `${guest.name} is waiting again${tell ? "" : ". They haven’t been told"}`,
+      );
+  };
+
   if (!view) {
     return (
       <p role="status" className="font-mono text-xs theme-muted">
@@ -208,6 +246,7 @@ export function InvitationPanel({
             `${counts.in} in`,
             arrived > 0 && `${arrived} here`,
             counts.unanswered > 0 && `+1s not answered: ${counts.unanswered}`,
+            counts.withdrawn > 0 && `${counts.withdrawn} can't make it`,
             counts.out > 0 && `${counts.out} said no`,
             view.spaces !== undefined &&
               `${view.spaces} ${view.spaces === 1 ? "space" : "spaces"} left`,
@@ -269,6 +308,7 @@ export function InvitationPanel({
           busy={busy}
           change={change}
           turnAway={turnAway}
+          backToWaiting={backToWaiting}
           onRefresh={() => void load()}
           onDownload={() => downloadList(eventSlug, groups)}
         />

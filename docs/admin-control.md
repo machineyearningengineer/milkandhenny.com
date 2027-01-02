@@ -186,6 +186,19 @@ or +1s only. Each bulk choice replaces the selection. A name shown just for
 context is never added by that search. Selecting an inviter does not tick
 their +1. Changing a filter or search clears the selection.
 
+**Move back to waiting** is for someone who is in. Their ticket stops working and
+the spot opens up, but they keep their place in the queue, signature and +1. They
+are only emailed if you tick the box. They show as **was in before**, and **Select
+all matching** leaves them out, so they're let in again one at a time.
+
+A guest who taps **I can't make it** on their own page moves to **can't make it**,
+whether they were waiting or in. Their details, signature and +1 are kept. A ticket
+they held stops working and the spot opens up. They can RSVP again while answers are
+open, which puts them at the back of the queue, or you can let them in after all.
+Nobody who answers is ever deleted from the list.
+
+**Take off the list** is final for the guest: it emails them and stops them answering again.
+
 **Let in selected** opens the recipient list. Confirming issues tickets and
 sends emails. Keep the tab open. The admin checks each RSVP against the name,
 email and waiting status reviewed. If one fails, earlier approvals stand and

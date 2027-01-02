@@ -5428,6 +5428,15 @@ const MIGRATIONS: Migration[] = [
       create index tickets_device on tickets(redeemed_device) where redeemed_device is not null;
     `,
   },
+  {
+    id: "0134_invitation_withdrawn",
+    sql: `
+      -- A guest who can't make it is kept, where their answer used to be deleted.
+      alter table invitation_requests drop constraint invitation_requests_status_check;
+      alter table invitation_requests add constraint invitation_requests_status_check
+        check (status in ('waiting', 'in', 'out', 'withdrawn'));
+    `,
+  },
 ];
 
 interface PitchDocumentSchemaRow extends QueryResultRow {

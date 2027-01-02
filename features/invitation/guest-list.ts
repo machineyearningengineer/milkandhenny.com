@@ -13,7 +13,7 @@ export type ListedGuest = {
   inviter?: string;
   at: string;
 } & (
-  | { state: "waiting" | "out"; request: InvitationRequestView }
+  | { state: "waiting" | "out" | "withdrawn"; request: InvitationRequestView }
   | { state: "in"; reply: InvitationReplyView; brought: number }
   | { state: "unanswered"; design?: InvitationReplyView["design"] }
 );
@@ -21,7 +21,15 @@ export type ListedGuest = {
 /** Somebody, and the people they're bringing. */
 export type GuestGroup = { guest: ListedGuest; plusOnes: ListedGuest[] };
 
-export const GUEST_FILTERS = ["all", "waiting", "unknown", "unanswered", "in", "out"] as const;
+export const GUEST_FILTERS = [
+  "all",
+  "waiting",
+  "unknown",
+  "unanswered",
+  "in",
+  "withdrawn",
+  "out",
+] as const;
 export type GuestFilter = (typeof GUEST_FILTERS)[number];
 export type GuestSort = "needs-you" | "newest" | "name";
 
@@ -116,6 +124,7 @@ export function countGuests(groups: GuestGroup[]): Record<GuestFilter, number> {
     unknown: people.filter(isUnknown).length,
     unanswered: count("unanswered"),
     in: count("in"),
+    withdrawn: count("withdrawn"),
     out: count("out"),
   };
 }
@@ -235,9 +244,17 @@ export function hiddenMatches(
   );
 }
 
-/** Search can also show a matching guest's family. Only direct hits enter a bulk selection. */
+/**
+ * Search can also show a matching guest's family. Only direct hits enter a bulk selection, and never
+ * somebody who was moved back out of the party: they're ticked one at a time.
+ */
 export function matchingRequests(shown: ReturnType<typeof showGuests>, search: string) {
-  return shown.flatMap(visibleGuests).filter((person) => matches(person, "waiting", search));
+  return shown
+    .flatMap(visibleGuests)
+    .filter(
+      (person) =>
+        person.state === "waiting" && !person.request.wasIn && matches(person, "waiting", search),
+    );
 }
 
 export function approvalSummary(groups: GuestGroup[], selected: Set<string>) {

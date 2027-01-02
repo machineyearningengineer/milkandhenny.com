@@ -38,6 +38,7 @@ import {
   saveReply,
   saveRequest,
   setRequestEmail,
+  returnToWaiting,
   setRequestStatus,
   ticketForReply,
   type InvitationRequest,
@@ -256,24 +257,27 @@ async function askFirst(
   existing: InvitationRequest | null,
   context: SendContext,
 ): Promise<InvitationReplyResult> {
+  // They couldn't make it and now they can, so this is a new answer.
+  const back = existing?.status === "withdrawn";
+  const first = !existing || back;
   const saved =
-    existing ??
+    (back ? null : existing) ??
     (await saveRequest({ ...input, eventSlug: event.slug, email: normaliseEmail(input.email) }));
   // Null is a second tap that lost the race; the first one is sending the email.
   if (!saved) return { ok: true, waiting: true, emailed: true };
   // A ticket cancelled elsewhere leaves 'in' behind. Asking again puts them back in the queue.
-  const again = saved.status === "in" && (await setRequestStatus(saved.id, "waiting"));
-  if (!existing) await rememberConsent(input, `invitation:${saved.id}`);
+  const again = back || (saved.status === "in" && (await setRequestStatus(saved.id, "waiting")));
+  if (first) await rememberConsent(input, `invitation:${saved.id}`);
   const reference = again ? `${saved.id}:${Date.now()}` : saved.id;
   const emailed = await sendStanding(event, saved, "waiting", context, reference);
-  const fix = existing ? undefined : createFixToken(saved);
+  const fix = first ? createFixToken(saved) : undefined;
   return { ok: true, waiting: true, emailed, check: fix ? { email: saved.email, fix } : undefined };
 }
 
 async function sendStanding(
   event: EventRecord,
   guest: Pick<InvitationRequest, "design" | "name" | "email"> & { id?: string },
-  standing: "waiting" | "declined" | "removed",
+  standing: "waiting" | "declined" | "removed" | "returned",
   context: SendContext,
   reference: string,
   replacesRecipient?: string,
@@ -300,11 +304,12 @@ async function sendStanding(
 
 type Decision = { ok: true; emailed: boolean } | Failure;
 
-/** Says yes to someone who is waiting, or changes a no into a yes. */
+/** Says yes to someone who is waiting, or changes a no into a yes, theirs only when Abel means to. */
 export async function approveRequest(
   id: string,
   context: SendContext,
   expected?: { email: string; name: string },
+  afterWithdrawing = false,
 ): Promise<Decision> {
   const event = await openEvent(context.signal);
   if (!event) return { ok: false, status: 409, error: "The event is not open" };
@@ -322,6 +327,12 @@ export async function approveRequest(
           error: "This RSVP changed. Review the refreshed guest list before continuing.",
         };
       if (request.status === "in") return { ok: true, emailed: true };
+      if (request.status === "withdrawn" && !afterWithdrawing)
+        return {
+          ok: false,
+          status: 409,
+          error: "They've just said they can't make it. Refresh the list.",
+        };
       const result = await letIn(
         event,
         {
@@ -350,7 +361,7 @@ export async function declineRequest(id: string, context: SendContext): Promise<
   const event = await openEvent(context.signal);
   if (!event) return { ok: false, status: 409, error: "The event is not open" };
   const request = await requestById(event.slug, id);
-  if (!request || request.status === "in") {
+  if (!request || request.status === "in" || request.status === "withdrawn") {
     return { ok: false, status: 404, error: "They're not waiting any more" };
   }
   if (!(await setRequestStatus(request.id, "out"))) return { ok: true, emailed: true };
@@ -489,6 +500,22 @@ export async function removeGuest(replyId: string, context: SendContext): Promis
     guest.ticketId,
   );
   return { ok: true, emailed };
+}
+
+/** Takes the ticket back and lets them wait again. They only hear about it when Abel says so. */
+export async function moveToWaiting(
+  replyId: string,
+  tell: boolean,
+  context: SendContext,
+): Promise<Decision> {
+  const event = await openEvent(context.signal);
+  if (!event) return { ok: false, status: 409, error: "The event is not open" };
+  const request = await returnToWaiting(event.slug, replyId);
+  if (!request)
+    return { ok: false, status: 409, error: "They're already here, or no longer on the list" };
+  if (!tell) return { ok: true, emailed: true };
+  const reference = `${request.id}:${Date.now()}`;
+  return { ok: true, emailed: await sendStanding(event, request, "returned", context, reference) };
 }
 
 const publicId = (ticket: TicketRecord) => ticket.accessReference ?? ticket.id;

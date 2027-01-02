@@ -355,6 +355,11 @@ test("a returning guest verifies their inbox and edits an existing RSVP", async 
   await page.getByRole("link", { name: "I can't make it" }).click();
   await page.getByRole("button", { name: "Take me off the list" }).click();
   await expect(page.getByText("Your RSVP has been withdrawn.")).toBeVisible();
+  const kept = await pool.query(
+    "select name,status from invitation_requests where event_slug=$1 and email=$2",
+    [SLUG, email],
+  );
+  expect(kept.rows).toEqual([{ name: "Alex Guest", status: "withdrawn" }]);
 });
 
 test("the phone they answered on shows where they stand, and keeps the ticket behind a sign-in", async ({
@@ -809,6 +814,30 @@ test("filtered guest approvals keep +1s independent and remember only filters", 
   await button(/^Reset filters/).click();
   await expect(extra).not.toBeChecked();
   await expect(button(/^Sort guests$/)).toContainText("waiting longest first");
+
+  // Back to waiting: no ticket, clearly marked, and never swept up by select all.
+  await page.getByRole("button", { name: "Move Batch Host back to waiting" }).click();
+  const moving = page.getByRole("dialog", { name: "Move Batch Host back to waiting?" });
+  await expect(moving.getByRole("checkbox", { name: "Email them to say so" })).not.toBeChecked();
+  await moving.getByRole("button", { name: "Move them back" }).click();
+  await expect(page.getByText("was in before")).toHaveCount(1);
+  await button(/^Select all matching/).click();
+  await expect(page.getByRole("checkbox", { name: "Select Batch Host" })).not.toBeChecked();
+  await expect(extra).toBeChecked();
+  await button(/^Clear selection$/).click();
+
+  // Somebody who can't make it is kept, out of the queue, and can still be let in.
+  await pool.query(
+    "update invitation_requests set status='withdrawn' where event_slug=$1 and email='batchtwo@example.com'",
+    [SLUG],
+  );
+  await button(/^refresh$/).click();
+  await button(/^can't make it \d+$/).click();
+  await expect(button(/^Edit Batch Two’s name$/)).toBeVisible();
+  await expect(page.getByRole("checkbox", { name: "Select Batch Two" })).toHaveCount(0);
+  await button(/^Let Batch Two in after all$/).click();
+  await expect(page.getByRole("status").filter({ hasText: "Batch Two is in" })).toBeVisible();
+  await button(/^Reset filters/).click();
 
   // A filter left on from last time can't make somebody look missing.
   await button(/^Invitation version$/).click();

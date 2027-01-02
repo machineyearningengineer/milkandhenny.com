@@ -11,6 +11,7 @@ const ONE_GUEST_ACTIONS = [
   "approve-selected",
   "decline",
   "remove",
+  "back-to-waiting",
   "edit-invitee",
   "edit-contact",
   "correct-email",
@@ -138,7 +139,7 @@ export type InvitationReplyView = {
   allowed: number;
 };
 
-/** Someone who has answered but holds no ticket: waiting for a yes, or turned down. */
+/** Someone who has answered but holds no ticket: waiting for a yes, turned down, or can't make it. */
 export type InvitationRequestView = {
   id: string;
   name: string;
@@ -147,10 +148,12 @@ export type InvitationRequestView = {
   instagram?: string;
   design: InvitationDesign;
   signature: InvitationSignature;
-  status: "waiting" | "out";
+  status: "waiting" | "out" | "withdrawn";
   createdAt: string;
   /** The last email to them came back, so the address is probably wrong. */
   emailFailed: boolean;
+  /** They had a ticket once, so letting them in again should be a decision about them. */
+  wasIn: boolean;
   /** The guest whose +1 this is. */
   broughtBy?: string;
 };
