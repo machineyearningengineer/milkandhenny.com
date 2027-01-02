@@ -804,6 +804,17 @@ test("filtered guest approvals keep +1s independent and remember only filters", 
   await expect(extra).not.toBeChecked();
   await expect(button(/^Sort guests$/)).toContainText("waiting longest first");
 
+  // A filter left on from last time can't make somebody look missing.
+  await button(/^Invitation version$/).click();
+  await page.getByRole("option", { name: "film", exact: true }).click();
+  await expect(page.getByText(/^Filtered to film: \d+ of \d+$/)).toBeVisible();
+  const outside = page.getByRole("region", { name: "Found outside your filters" });
+  await expect(outside).toHaveCount(0);
+  await search.fill("batch two");
+  await expect(outside.getByRole("button", { name: "Edit Batch Two’s name" })).toBeVisible();
+  await expect(page.getByText("nobody matches that")).toHaveCount(0);
+  await button(/^Reset filters/).click();
+
   await page.goto("/admin?view=operations&operationsTab=preview");
   await waitForAppHydration(page);
   const dark = page.getByRole("checkbox", { name: "dark theme" });

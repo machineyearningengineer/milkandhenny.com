@@ -29,6 +29,19 @@ const designs = [
   ...INVITATION_DESIGNS.map((value) => ({ value, label: value })),
 ];
 
+/** The filters that are on, in words. They come back between visits, so the list has to say so. */
+export function activeFilters(value: GuestCriteria): string[] {
+  const picked = (options: readonly { value: string; label: string }[], choice: string) =>
+    choice === "all" ? undefined : options.find((option) => option.value === choice)?.label;
+  return [
+    picked(roles, value.role),
+    picked(designs, value.design),
+    picked(signatures, value.signature),
+    value.from && `from ${value.from}`,
+    value.to && `to ${value.to}`,
+  ].filter((label): label is string => Boolean(label));
+}
+
 export function readGuestFilters(key: string): GuestCriteria {
   try {
     const saved = JSON.parse(readAdminMemory(key) ?? "null");

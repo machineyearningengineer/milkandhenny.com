@@ -172,7 +172,13 @@ after reviewing the rendered message and recipient count.
 
 In Events → Invitation, filter by status, guest type, invite version, signature
 or RSVP dates (inclusive, London time). This browser remembers those settings
-and the sort order per event. Reset filters and sort restores the defaults.
+and the sort order per event. The list says which filters are on and how many
+people they leave. Reset filters and sort restores the defaults.
+
+A search looks through everyone. Matches the filters hide are listed under
+**found outside your filters**. They can be ticked one by one, but **Select all
+matching** leaves them out. The guests, people and pitches lists do the same.
+
 Search terms and selected people are temporary.
 
 Tick individual waiting guests or choose all matching, primary guests only

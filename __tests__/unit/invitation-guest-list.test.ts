@@ -5,6 +5,7 @@ import {
   matchingRequests,
   countGuests,
   groupGuests,
+  hiddenMatches,
   showGuests,
 } from "@/features/invitation/guest-list";
 import type { InvitationAdminView } from "@/features/invitation/types";
@@ -80,6 +81,52 @@ describe("Abel's guest list", () => {
     expect(show({ search: "sister" })).toEqual(["~Ada>Kemi"]);
     expect(show({ search: "ada" })).toEqual(["Ada>Kemi,Pia"]);
     expect(show({ search: "@omar" })).toEqual(["Omar"]);
+  });
+
+  it("orders a +1 by their own name and date when their guest is only context", () => {
+    const list = groupGuests({
+      replies: [reply("Zed", 1)],
+      requests: [request("Bola", 8), request("Cara", 5), request("Dami", 6)],
+      plusOnes: [named("Bola", "Zed", 2)],
+    });
+    const order = (sort: "name" | "newest" | "needs-you") =>
+      showGuests(list, { filter: "waiting", search: "", sort }).map(
+        ({ guest, plusOnes, context }) => (context ? plusOnes[0] : guest).name,
+      );
+    expect(order("name")).toEqual(["Bola", "Cara", "Dami"]);
+    expect(order("newest")).toEqual(["Bola", "Dami", "Cara"]);
+    expect(order("needs-you")).toEqual(["Cara", "Dami", "Bola"]);
+  });
+
+  it("finds whoever was searched for, even when the filters hide them", () => {
+    const find = (search: string, more = {}) => {
+      const options = { filter: "all", sort: "name", search, ...more } as const;
+      const shown = showGuests(groups, options);
+      return hiddenMatches(groups, shown, options).map(
+        ({ guest, plusOnes, context }) =>
+          `${context ? "~" : ""}${guest.name}${plusOnes.length ? `>${plusOnes.map((p) => p.name)}` : ""}`,
+      );
+    };
+    expect(find("nia", { design: "ring" })).toEqual(["Nia"]);
+    expect(find("nia", { filter: "in" })).toEqual(["Nia"]);
+    expect(find("kemi", { design: "ring" })).toEqual(["~Ada>Kemi"]);
+    // Already on show, or never searched for.
+    expect(find("nia")).toEqual([]);
+    expect(find("", { design: "ring" })).toEqual([]);
+    expect(find("nobody", { design: "ring" })).toEqual([]);
+  });
+
+  it("finds a name without its accents, hyphens or the words between", () => {
+    const list = groupGuests({
+      replies: [],
+      requests: [request("Ṣọlá Adé", 1), request("Som E-Agwu", 2)],
+      plusOnes: [],
+    });
+    const find = (search: string) =>
+      showGuests(list, { filter: "all", sort: "name", search }).map(({ guest }) => guest.name);
+    expect(find("sola")).toEqual(["Ṣọlá Adé"]);
+    expect(find("Ṣọlá")).toEqual(["Ṣọlá Adé"]);
+    expect(find("som agwu")).toEqual(["Som E-Agwu"]);
   });
 
   it("still lists a +1 whose guest has lost their ticket", () => {
