@@ -218,9 +218,15 @@ Check drawings for handwritten names before sharing. Story PNG is 1080 × 1920 a
 names and signatures, and can hide one. Making a new link stops the old one. Cancelled and hidden
 guests do not appear. Move the mouse on the page to see the controls.
 
+People who arrive or sign within a few seconds of each other come up together, up to six at a time,
+with a short rest after. If more than twelve are waiting, the earliest go straight onto the wall. X
+while a group is up hides all of them; put anyone back from the guest list.
+
 Between dances it shows three other things:
 
 - **Words**, one at a time on the beat. Edit them on the invitation tab, one line each.
+  A 👍 straight after a 🧍 is turned to point at them.
+  Two words with a slash, like girl/boy, glitch from one to the other.
 - **Notes** from the room, once **open notes** is pressed. That puts a code on the wall which opens
   `/note/<token>`. Notes go straight up. Press X at the wall, or **take down** on the tab.
 - **Films and pictures** dropped on the page. They stay in that browser and are gone on a reload. A
