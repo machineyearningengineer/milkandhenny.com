@@ -1,5 +1,6 @@
 "use client";
 
+import { approveEach, batchProblems, type BatchGuest } from "../approve-batch";
 import { useCallback, useEffect, useState } from "react";
 
 import { countGuests, groupGuests, type GuestGroup } from "@/features/invitation/guest-list";
@@ -93,6 +94,7 @@ export function InvitationPanel({
   const [view, setView] = useState<InvitationAdminView | null>(null);
   const [board, setBoard] = useState(false);
   const [busy, setBusy] = useState(false);
+  const [approving, setApproving] = useState(false);
   const [words, setWords] = useState<string | null>(null);
   const { confirm, dialog } = useActionDialog();
 
@@ -110,52 +112,88 @@ export function InvitationPanel({
     void load();
   }, [load]);
 
-  /** Runs the changes one after another and stops at the first that fails. */
-  const changeAll = async (bodies: Record<string, unknown>[], done: string): Promise<boolean> => {
+  // Closing the tab halfway would leave the rest waiting.
+  useEffect(() => {
+    if (!approving) return;
+    const warn = (event: BeforeUnloadEvent) => event.preventDefault();
+    window.addEventListener("beforeunload", warn);
+    return () => window.removeEventListener("beforeunload", warn);
+  }, [approving]);
+
+  const approveAll = async (guests: BatchGuest[]): Promise<boolean> => {
     onError("");
-    const token = await stepUp.ensureStepUpToken(invitationStepUp(bodies[0]?.action));
+    const token = await stepUp.ensureStepUpToken(invitationStepUp("approve-selected"));
     if (!token.ok) {
       if (!token.cancelled) onError(token.error ?? "Step-up failed");
       return false;
     }
     setBusy(true);
-    let completed = 0;
-    const batch = bodies[0]?.action === "approve-selected";
-    let unsent = 0;
+    setApproving(true);
     try {
-      for (const [index, body] of bodies.entries()) {
-        if (bodies.length > 1) onStatus(`${index + 1} of ${bodies.length}…`);
-        const response = await authFetch(endpoint, {
-          method: "POST",
-          headers: stepUp.withStepUpHeaders(token.token, { "Content-Type": "application/json" }),
-          body: JSON.stringify(body),
-        });
-        const data = (await response.json().catch(() => null)) as
-          | (InvitationAdminView & { error?: string; emailed?: boolean })
-          | null;
-        if (!response.ok || !data) throw new Error(data?.error ?? "That didn't save");
-        if (data.emailed === false) unsent++;
-        completed++;
-        if (!batch) setView(data);
-      }
-      onStatus(done);
-      if (unsent > 0)
-        onError(`Saved, but ${unsent === 1 ? "an email" : `${unsent} emails`} didn't send`);
-      return true;
-    } catch (error) {
-      if (batch)
-        onStatus(`${completed} of ${bodies.length} approved. Review the rest before retrying.`);
-      onError(
-        (error instanceof Error ? error.message : "That didn't save") +
-          (unsent ? ` ${unsent} ticket emails failed.` : ""),
+      const result = await approveEach(
+        guests,
+        async (guest) => {
+          const response = await authFetch(endpoint, {
+            method: "POST",
+            headers: stepUp.withStepUpHeaders(token.token, { "Content-Type": "application/json" }),
+            body: JSON.stringify({ action: "approve-selected", ...guest }),
+          });
+          const data = (await response.json().catch(() => null)) as {
+            error?: string;
+            emailed?: boolean;
+          } | null;
+          return {
+            ok: response.ok && data !== null,
+            status: response.status,
+            error: data?.error,
+            emailed: data?.emailed,
+          };
+        },
+        (position) => onStatus(`${position} of ${guests.length}…`),
       );
-      return false;
+      onStatus(
+        result.approved === guests.length
+          ? `${guests.length} let in`
+          : `${result.approved} of ${guests.length} let in. The rest are still ticked.`,
+      );
+      onError(batchProblems(result, guests.length));
+      return result.approved === guests.length;
     } finally {
-      if (batch) await load();
+      await load();
+      setApproving(false);
       setBusy(false);
     }
   };
-  const change = (body: Record<string, unknown>, done: string) => changeAll([body], done);
+
+  const change = async (body: Record<string, unknown>, done: string): Promise<boolean> => {
+    onError("");
+    const token = await stepUp.ensureStepUpToken(invitationStepUp(body.action));
+    if (!token.ok) {
+      if (!token.cancelled) onError(token.error ?? "Step-up failed");
+      return false;
+    }
+    setBusy(true);
+    try {
+      const response = await authFetch(endpoint, {
+        method: "POST",
+        headers: stepUp.withStepUpHeaders(token.token, { "Content-Type": "application/json" }),
+        body: JSON.stringify(body),
+      });
+      const data = (await response.json().catch(() => null)) as
+        | (InvitationAdminView & { error?: string; emailed?: boolean })
+        | null;
+      if (!response.ok || !data) throw new Error(data?.error ?? "That didn't save");
+      setView(data);
+      onStatus(done);
+      if (data.emailed === false) onError("Saved, but an email didn't send");
+      return true;
+    } catch (error) {
+      onError(error instanceof Error ? error.message : "That didn't save");
+      return false;
+    } finally {
+      setBusy(false);
+    }
+  };
 
   const turnAway = async (
     guest: { id: string; name: string },
@@ -163,14 +201,32 @@ export function InvitationPanel({
   ): Promise<void> => {
     const removing = action === "remove";
     const sure = await confirm({
-      title: removing ? `Take ${guest.name} off the list?` : `Say no to ${guest.name}?`,
+      title: removing ? `Remove ${guest.name} for good?` : `Say no to ${guest.name}?`,
       description: removing
-        ? "Their ticket stops working and they get an email saying so."
-        : "They get an email saying you can't fit them in. You can change your mind later.",
-      confirmLabel: removing ? "Take them off" : "Say no",
+        ? "Their ticket stops working, they get an email saying so, and they can't RSVP again. If they told you they can't come, use “can't make it” instead. You can undo this under “said no”."
+        : "They get an email saying you can't fit them in, and they can't RSVP again. You can change your mind later.",
+      confirmLabel: removing ? "Remove for good" : "Say no",
       intent: "danger",
     });
     if (sure) await change({ action, id: guest.id }, `${guest.name} has been told`);
+  };
+
+  const cantMakeIt = async (guest: { id: string; name: string }, state: string): Promise<void> => {
+    const unblocking = state === "out";
+    const sure = await confirm({
+      title: unblocking ? `Let ${guest.name} RSVP again?` : `${guest.name} can't make it?`,
+      description: unblocking
+        ? "They move to “can't make it”, and can RSVP again or put themselves back in the queue. They aren't emailed."
+        : `${state === "in" ? "Their ticket stops working and the spot opens up. " : ""}Everything they sent is kept. They aren't emailed, and they can RSVP again if they change their mind.`,
+      confirmLabel: unblocking ? "Let them RSVP" : "They can't make it",
+    });
+    if (sure)
+      await change(
+        { action: "cant-make-it", id: guest.id, state },
+        unblocking
+          ? `${guest.name} can RSVP again. They haven’t been emailed`
+          : `${guest.name} can't make it. They haven’t been emailed`,
+      );
   };
 
   const backToWaiting = async (guest: { id: string; name: string }): Promise<void> => {
@@ -294,21 +350,14 @@ export function InvitationPanel({
           eventSlug={eventSlug}
           spaces={view.spaces}
           approve={(guests) =>
-            changeAll(
-              guests.map(({ key, name, email }) => ({
-                action: "approve-selected",
-                id: key,
-                name,
-                email,
-              })),
-              `${guests.length} let in`,
-            )
+            approveAll(guests.map(({ key, name, email = "" }) => ({ id: key, name, email })))
           }
           groups={groups}
           busy={busy}
           change={change}
           turnAway={turnAway}
           backToWaiting={backToWaiting}
+          cantMakeIt={cantMakeIt}
           onRefresh={() => void load()}
           onDownload={() => downloadList(eventSlug, groups)}
         />

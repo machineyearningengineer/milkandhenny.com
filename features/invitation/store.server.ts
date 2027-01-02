@@ -241,10 +241,11 @@ export async function giveBackTicket(
   return request;
 }
 
-/** Back in the queue. Null when they've lost the ticket already or are through the door. */
-export async function returnToWaiting(
+/** Back in the queue, or out of it by choice. Null when they've no ticket left or are through the door. */
+export async function takeBackTicket(
   eventSlug: string,
   replyId: string,
+  status: "waiting" | "withdrawn",
 ): Promise<InvitationRequest | null> {
   if (!UUID.test(replyId)) return null;
   return transaction(async (client) => {
@@ -257,8 +258,23 @@ export async function returnToWaiting(
         [eventSlug, replyId],
       )
     ).rows;
-    return ticket ? giveBackTicket(client, ticket.id, "waiting") : null;
+    return ticket ? giveBackTicket(client, ticket.id, status) : null;
   });
+}
+
+/** Somebody without a ticket told Abel they can't come. False when they've moved on since. */
+export async function markWithdrawn(
+  eventSlug: string,
+  id: string,
+  from: "waiting" | "out",
+): Promise<boolean> {
+  if (!UUID.test(id)) return false;
+  const row = await queryOne(
+    `update invitation_requests set status = 'withdrawn', decided_at = now()
+      where event_slug = $1 and id = $2 and status = $3 returning id`,
+    [eventSlug, id, from],
+  );
+  return row !== null;
 }
 
 export async function setWords(eventSlug: string, words: string[]): Promise<void> {
@@ -381,8 +397,16 @@ export async function saveReply(input: {
   instagram?: string;
 }): Promise<void> {
   await query(
-    `insert into invitation_replies (ticket_id, order_id, event_slug, design, signature, phone, instagram)
-     values ($1, $2, $3, $4, $5::jsonb, $6, $7)
+    // However many +1s they were given before they lost their last ticket, they still have.
+    `insert into invitation_replies
+            (ticket_id, order_id, event_slug, design, signature, phone, instagram, plus_ones)
+     values ($1, $2, $3, $4, $5::jsonb, $6, $7,
+             (select r.plus_ones
+                from tickets mine
+                join tickets t on t.event_slug = mine.event_slug and lower(t.email) = lower(mine.email)
+                 and t.id <> mine.id
+                join invitation_replies r on r.ticket_id = t.id
+               where mine.id = $1 order by r.created_at desc limit 1))
      on conflict (ticket_id) do nothing`,
     [
       input.ticketId,

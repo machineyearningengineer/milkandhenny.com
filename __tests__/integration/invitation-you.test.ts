@@ -282,6 +282,41 @@ describeWithDatabase("a guest's own page (postgres)", () => {
     expect(html).not.toContain("find your RSVP");
   });
 
+  it("lets somebody who couldn't make it put themselves back in the queue", async () => {
+    await seed({ approval: true });
+    await answer();
+    await query(
+      "update invitation_requests set status = 'withdrawn', created_at = now() - interval '3 days'",
+    );
+    const [{ id }] = await query<{ id: string }>("select id from invitation_requests");
+    const back = async () =>
+      (
+        await manageRequest(
+          new Request("http://localhost/shiny-shokoto", {
+            method: "POST",
+            headers: { origin: "http://localhost", "content-type": "application/json" },
+            body: JSON.stringify({ action: "return", id }),
+          }),
+          shinyInvitation,
+        )
+      ).status;
+    expect(await back()).toBe(401);
+    await signInAs("stranger@example.com");
+    expect(await back()).toBe(409);
+    await signInAs("ada@example.com");
+    const html = await (await visit("/shiny-shokoto?manage=1")).text();
+    expect(html).toContain("Can you make it now, Ada?");
+    expect(html).toContain(`data-send="return" data-id="${id}"`);
+    expect(await back()).toBe(200);
+    expect(await back()).toBe(409);
+    expect(
+      await query(
+        "select status, created_at > now() - interval '1 minute' as last from invitation_requests",
+      ),
+    ).toEqual([{ status: "waiting", last: true }]);
+    expect(await (await visit("/shiny-shokoto?manage=1")).text()).toContain("got you down, Ada.");
+  });
+
   it("says the party's off on every link, and gives the homepage back", async () => {
     await seed();
     await setTakeover(SLUG, true);

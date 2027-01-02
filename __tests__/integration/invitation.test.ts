@@ -40,6 +40,7 @@ import {
   fixOwnEmail,
   inviteToNext,
   invitePlusOne,
+  markCantMakeIt,
   moveToWaiting,
   removeGuest,
 } from "@/features/event-operations/invitation-reply.server";
@@ -1024,6 +1025,39 @@ describeWithDatabase("invitation (postgres)", () => {
       expect(sendEmail).not.toHaveBeenCalled();
       expect(await approveRequest(id, context, undefined, true)).toMatchObject({ ok: true });
       expect((await readAdminView(SLUG)).replies).toMatchObject([{ name: "Ada Lovelace" }]);
+    });
+
+    it("marks a guest who told Abel they can't come, from wherever they stand", async () => {
+      const id = await ask();
+      const status = async () => (await readAdminView(SLUG)).requests.map((one) => one.status);
+      sendEmail.mockClear();
+      expect(await markCantMakeIt(id, "waiting", context)).toMatchObject({ ok: true });
+      expect(await status()).toEqual(["withdrawn"]);
+      // The list they were tapped on is out of date.
+      expect(await markCantMakeIt(id, "waiting", context)).toMatchObject({
+        ok: false,
+        status: 409,
+      });
+      expect(sendEmail).not.toHaveBeenCalled();
+
+      await approveRequest(id, context, undefined, true);
+      let [reply] = (await readAdminView(SLUG)).replies;
+      await setPlusOnes(SLUG, reply.id, 3);
+      sendEmail.mockClear();
+      expect(await markCantMakeIt(reply.id, "in", context)).toMatchObject({ ok: true });
+      expect(await status()).toEqual(["withdrawn"]);
+      expect(await query("select id from tickets where status = 'valid'")).toHaveLength(0);
+      expect(sendEmail).not.toHaveBeenCalled();
+
+      // Taken off too soon: blocked until they're marked instead. Their +1s survive both.
+      await approveRequest(id, context, undefined, true);
+      [reply] = (await readAdminView(SLUG)).replies;
+      expect(reply.allowed).toBe(3);
+      await removeGuest(reply.id, context);
+      expect(await answer()).toMatchObject({ ok: false, status: 409 });
+      expect(await markCantMakeIt(id, "out", context)).toMatchObject({ ok: true });
+      expect(await answer()).toMatchObject({ ok: true, waiting: true });
+      expect(await status()).toEqual(["waiting"]);
     });
 
     it("puts a guest who can make it after all at the back, and emails them again", async () => {

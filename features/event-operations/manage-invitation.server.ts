@@ -6,8 +6,9 @@ import { getAttendeeSessionForRequest } from "@/features/attendee-access/session
 import { giveBackTicket } from "@/features/invitation/store.server";
 import { updateTicketHolderInTransaction } from "@/features/tickets/store.server";
 import { invitationIsOpen } from "@/features/invitation/takeover.server";
-import { signedInGuest } from "@/features/invitation/you.server";
+import { signedInGuest, verifiedEmails } from "@/features/invitation/you.server";
 import {
+  answerAgain,
   changeOwnPlusOne,
   inviteGuestToNext,
   invitePlusOne,
@@ -344,6 +345,16 @@ export async function manageRequest(request: Request, event: RsvpEvent) {
       return await managePlusOne(request, body);
     const session = await getAttendeeSessionForRequest(request);
     if (!session?.personId || session.pendingMfa) return failed(401, "Verify your email again.");
+    if (body.action === "return") {
+      const result = await answerAgain(
+        typeof body.id === "string" ? body.id : "",
+        await verifiedEmails(session.personId),
+        { origin: getBaseUrlForRequest(request), signal: request.signal },
+      );
+      return result.ok
+        ? Response.json({ waiting: "waiting" in result }, { headers })
+        : failed(result.status, result.error);
+    }
     return await editInvitation(session.personId, body, event);
   } catch (error) {
     return apiErrorFromRequest(

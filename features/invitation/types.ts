@@ -12,6 +12,7 @@ const ONE_GUEST_ACTIONS = [
   "decline",
   "remove",
   "back-to-waiting",
+  "cant-make-it",
   "edit-invitee",
   "edit-contact",
   "correct-email",

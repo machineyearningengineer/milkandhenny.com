@@ -14,7 +14,7 @@ import { invitationDateLine, SHARE_PHOTOS } from "./email.server";
 import { createReturnToken, idFromReturnToken } from "./fix-token.server";
 import { cookie, DESIGN_COOKIE, fill, html } from "./page.server";
 import { HOSTS } from "./plus-one-link.server";
-import { notePath, plusOnesLeft } from "./store.server";
+import { notePath, plusOnesLeft, readApproval } from "./store.server";
 import { invitationIsOpen, partyStage } from "./takeover.server";
 import {
   DANCE_PATH,
@@ -89,7 +89,7 @@ async function guestsByEmail(emails: string[]): Promise<You[]> {
   );
 }
 
-async function verifiedEmails(personId: string): Promise<string[]> {
+export async function verifiedEmails(personId: string): Promise<string[]> {
   const rows = await query<{ email: string }>(
     `select lower(email_address) as email from event_person_identifiers
       where person_id = $1 and kind = 'email' and verified_at is not null
@@ -290,20 +290,33 @@ export async function cancelledDocument(request: Request): Promise<Response | nu
   );
 }
 
-/** Somebody I said no to, once they've proved the email is theirs. */
-async function turnedDown(emails: string[]) {
-  return queryOne<{ name: string; design: InvitationDesign }>(
-    `select name, design from invitation_requests
-      where event_slug = $1 and status = 'out' and email = any($2::text[]) limit 1`,
+/** Somebody I said no to, or who couldn't make it, once they've proved the email is theirs. */
+async function offTheList(emails: string[]) {
+  return queryOne<{ id: string; name: string; design: InvitationDesign; withdrawn: boolean }>(
+    `select id, name, design, status = 'withdrawn' as withdrawn from invitation_requests
+      where event_slug = $1 and status in ('out', 'withdrawn') and email = any($2::text[])
+      order by withdrawn desc, id limit 1`,
     [INVITATION_EVENT_SLUG, emails],
   );
 }
 
-/** Signed in, but not on the list: I said no, or nearly always they used another email. */
+/** Signed in, but not on the list: they couldn't make it, I said no, or they used another email. */
 export async function noRsvpDocument(request: Request, personId: string): Promise<Response> {
   const emails = await verifiedEmails(personId);
   const [mine] = emails;
-  const no = await turnedDown(emails);
+  const no = await offTheList(emails);
+  if (no?.withdrawn)
+    return html(
+      draw(savedDesign(no.design), {
+        title: `Can you make it now, ${firstName(no.name)}?`,
+        words: `You're off the list for now. I can put you back ${(await readApproval(INVITATION_EVENT_SLUG)) ? "in the queue" : "on"}.`,
+        action: `<form data-send="return" data-id="${escapeHtml(no.id)}"><button class="main">Put me back</button><p class="said" role="alert"></p></form>`,
+        lines: [],
+        picture: true,
+        foot: `<a href="/my">My account</a>`,
+      }),
+      { "Referrer-Policy": "no-referrer" },
+    );
   if (no) {
     const chat = hostChatUrl(`Hi, it's ${no.name}. About your birthday: `);
     return html(
