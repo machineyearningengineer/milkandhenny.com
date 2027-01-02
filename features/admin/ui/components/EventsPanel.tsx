@@ -13,6 +13,7 @@ import { adminEventsQuery } from "@/features/events/events.queries";
 import { formatEventDateTime, type EventRecord } from "@/features/events/types";
 import { homePageQuery } from "@/features/site/home.queries";
 import type { AdminDestination } from "../admin-places";
+import type { EnsureStepUp } from "@/features/auth/step-up";
 import { useAdminDraftState } from "../hooks/useAdminDraftState";
 import { AdminTabs } from "./AdminSectionNav";
 import { AdminStatus } from "./AdminStatus";
@@ -102,9 +103,7 @@ export function EventsPanel({
   authFetch: AuthFetch;
   onError: (message: string) => void;
   onStatus: (message: string) => void;
-  ensureStepUpToken: () => Promise<
-    { ok: true; token: string } | { ok: false; cancelled?: true; error?: string }
-  >;
+  ensureStepUpToken: EnsureStepUp;
   withStepUpHeaders: (token: string, extra?: Record<string, string>) => Record<string, string>;
   initialEventSlug?: string;
   /** A tab of the event, or `all` for the list, or `new`. */

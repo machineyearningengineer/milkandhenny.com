@@ -15,6 +15,5 @@ export function getAuthCookieName(role: AuthCookieRole): string {
 
 export function getAuthCookieMaxAgeSeconds(role: AuthCookieRole): number {
   // Keep in sync with TOKEN_EXPIRY_SECONDS_BY_ROLE in `features/auth/auth.server.ts`.
-  if (role === "admin") return 60 * 60;
-  return 12 * 60 * 60; // upload
+  return (role === "admin" ? 8 : 12) * 60 * 60;
 }

@@ -1,3 +1,4 @@
+import type { EnsureStepUp } from "@/features/auth/step-up";
 import type { DoorTicketView } from "@/features/tickets/types";
 
 export type AuthFetch = (url: string, options?: RequestInit) => Promise<Response>;
@@ -62,9 +63,7 @@ export type EventTicketSummary = {
 };
 
 export type StepUpHelpers = {
-  ensureStepUpToken: () => Promise<
-    { ok: true; token: string } | { ok: false; cancelled?: true; error?: string }
-  >;
+  ensureStepUpToken: EnsureStepUp;
   withStepUpHeaders: (token: string, extra?: Record<string, string>) => Record<string, string>;
 };
 

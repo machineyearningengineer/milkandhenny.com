@@ -593,16 +593,24 @@ test("a guest adds their +1 from the email, and Abel sees who's bringing who", a
   await plusOnes.getByRole("button", { name: "cancel" }).click();
   await page.getByRole("button", { name: "Edit Bola Reed’s phone number" }).click();
   await page.getByLabel("Bola Reed’s phone number", { exact: true }).fill("07700900888");
+  // Signing in a moment ago counts, so going down the list never asks again.
   await page.getByRole("textbox", { name: "Bola Reed’s phone number" }).press("Enter");
-  await page.getByLabel("Admin password", { exact: true }).fill("playwright-admin-password");
-  await page.getByRole("button", { name: "verify", exact: true }).click();
   await expect(page.getByRole("button", { name: "Edit Bola Reed’s phone number" })).toHaveText(
     "07700900888",
   );
   await page.getByRole("button", { name: "Edit Alex Example’s name" }).click();
   const rename = page.getByRole("textbox", { name: "Alex Example’s name" });
   await rename.fill("Alex Guest");
+  // Signed out halfway through: signing in again on the same page finishes what was pressed.
+  await page.context().clearCookies();
   await rename.press("Enter");
+  const signedOut = page.getByRole("dialog", { name: "You’ve been signed out" });
+  await signedOut.getByLabel("Admin password", { exact: true }).fill("not the password");
+  await signedOut.getByRole("button", { name: "verify", exact: true }).click();
+  await expect(signedOut).toContainText("That didn’t work");
+  await signedOut.getByLabel("Admin password", { exact: true }).fill("playwright-admin-password");
+  await signedOut.getByRole("button", { name: "verify", exact: true }).click();
+  await expect(signedOut).toBeHidden();
   await page.getByRole("button", { name: "Edit Alex Guest’s email" }).click();
   const address = page.getByRole("textbox", { name: "Alex Guest’s email" });
   await address.fill("alex.corrected@example.com");
@@ -781,8 +789,6 @@ test("filtered guest approvals keep +1s independent and remember only filters", 
   await button(/^Let in selected/).click();
   await expect(page.getByRole("dialog")).toContainText("2 ticket emails");
   await button(/^Let them in$/).click();
-  await page.getByLabel("Admin password", { exact: true }).fill("playwright-admin-password");
-  await button(/^verify$/i).click();
   await expect
     .poll(
       async () =>

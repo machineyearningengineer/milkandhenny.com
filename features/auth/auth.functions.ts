@@ -147,6 +147,11 @@ export const signInAdmin = createServerFn({ method: "POST" })
     });
   });
 
+/** Signs in without leaving the page, so whatever was being done is still there afterwards. */
+export const signInAdminHere = createServerFn({ method: "POST" })
+  .validator(readCredential("password"))
+  .handler(({ data }) => verifyAndSetCookie("admin", { password: data.value }));
+
 export const signInAdminDevelopment = createServerFn({ method: "POST" }).handler(async () => {
   const value = isLocalDevelopment() ? getLocalDevAdminCookieValue() : null;
   if (!value) throw redirect({ href: "/admin?auth=dev-unavailable" });
