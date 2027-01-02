@@ -131,7 +131,7 @@ async function guestOnThisPhone(request: Request): Promise<You | null> {
 type PlusOne = {
   name: string;
   standing: string;
-  /** Set until they answer, which is as long as they can be changed. */
+  /** Set until they answer, or once they can't make it, which is when they can be changed. */
   invited?: InvitedPlusOne;
 };
 
@@ -160,9 +160,11 @@ async function plusOnes(hostId: string): Promise<PlusOne[]> {
         ? "Pending approval"
         : row.status === "out"
           ? "not this time"
-          : "hasn't RSVP'd yet",
+          : row.status === "withdrawn"
+            ? "can't make it"
+            : "hasn't RSVP'd yet",
     invited:
-      row.is_in || row.status
+      row.is_in || (row.status && row.status !== "withdrawn")
         ? undefined
         : { name: row.guest_name, email: row.guest_email, relation: row.relation ?? "" },
   }));
@@ -371,7 +373,9 @@ async function page(
   const plus = bringing.map((one, index) =>
     line(
       `Your +1: ${one.name}`,
-      one.invited && stage === "before" ? "Not answered. Change" : one.standing,
+      one.invited && stage === "before"
+        ? `${one.standing === "can't make it" ? "Can't make it" : "Not answered"}. Change`
+        : one.standing,
       one.invited && stage === "before" ? `#${change(index)}` : undefined,
     ),
   );

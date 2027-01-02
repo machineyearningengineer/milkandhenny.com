@@ -150,11 +150,13 @@ const FILTER_LABEL: Record<GuestFilter, string> = {
   unknown: "don't know them",
   unanswered: "+1 not answered",
   in: "in",
+  withdrawn: "can't make it",
   out: "said no",
 };
 const STATE = {
   waiting: { label: "waiting", tone: "neutral" },
   in: { label: "in", tone: "positive" },
+  withdrawn: { label: "can't make it", tone: "neutral" },
   out: { label: "said no", tone: "neutral" },
   unanswered: { label: "not answered", tone: "neutral" },
 } as const;
@@ -169,6 +171,7 @@ type TurnAway = (
   guest: { id: string; name: string },
   action: "decline" | "remove",
 ) => Promise<void>;
+type BackToWaiting = (guest: { id: string; name: string }) => Promise<void>;
 
 /** One person: their signature, how to reach them, and who they are. */
 function Person({
@@ -202,6 +205,9 @@ function Person({
           <AdminStatus tone={tone}>
             {guest.state === "in" && guest.reply.arrivedAt ? "here" : label}
           </AdminStatus>
+          {guest.state === "waiting" && guest.request.wasIn ? (
+            <AdminStatus tone="attention">was in before</AdminStatus>
+          ) : null}
           {answer && <span className="theme-muted">RSVP {rsvpDate(guest.at)}</span>}
           {design ? (
             <a
@@ -302,11 +308,13 @@ function Actions({
   busy,
   change,
   turnAway,
+  backToWaiting,
 }: {
   guest: ListedGuest;
   busy: boolean;
   change: Change;
   turnAway: TurnAway;
+  backToWaiting: BackToWaiting;
 }) {
   if (guest.state === "unanswered")
     return (
@@ -330,6 +338,28 @@ function Actions({
     return (
       <span className="flex flex-wrap items-center gap-x-2">
         <PlusOnes guest={guest} busy={busy} change={change} />
+        {reply.arrivedAt ? null : (
+          <>
+            <button
+              type="button"
+              disabled={busy}
+              className={ACTION}
+              aria-label={`Move ${reply.name} back to waiting`}
+              onClick={() => void backToWaiting(reply)}
+            >
+              move back to waiting
+            </button>
+            <button
+              type="button"
+              disabled={busy}
+              className={ACTION}
+              aria-label={`Take ${reply.name} off the list`}
+              onClick={() => void turnAway(reply, "remove")}
+            >
+              take off the list
+            </button>
+          </>
+        )}
         <button
           type="button"
           disabled={busy}
@@ -346,17 +376,6 @@ function Actions({
         >
           {reply.hidden ? "put back" : "hide from wall"}
         </button>
-        {reply.arrivedAt ? null : (
-          <button
-            type="button"
-            disabled={busy}
-            className={ACTION}
-            aria-label={`Take ${reply.name} off the list`}
-            onClick={() => void turnAway(reply, "remove")}
-          >
-            take off the list
-          </button>
-        )}
       </span>
     );
   }
@@ -371,7 +390,10 @@ function Actions({
           className="min-h-11 px-2 font-mono text-micro font-bold text-foreground underline underline-offset-4 disabled:opacity-50"
           aria-label={waiting ? `Let ${request.name} in` : `Let ${request.name} in after all`}
           onClick={() =>
-            void change({ action: "approve", id: request.id }, `${request.name} is in`)
+            void change(
+              { action: "approve", id: request.id, state: guest.state },
+              `${request.name} is in`,
+            )
           }
         >
           {waiting ? "let in" : "let in after all"}
@@ -401,6 +423,7 @@ export function InvitationGuests({
   busy,
   change,
   turnAway,
+  backToWaiting,
   onRefresh,
   onDownload,
 }: {
@@ -411,6 +434,7 @@ export function InvitationGuests({
   busy: boolean;
   change: Change;
   turnAway: TurnAway;
+  backToWaiting: BackToWaiting;
   onRefresh: () => void;
   onDownload: () => void;
 }) {
@@ -477,7 +501,7 @@ export function InvitationGuests({
     });
     if (ok && (await approve(guests))) setSelected(new Set());
   };
-  const actions = { busy: busy || total > 0, change, turnAway };
+  const actions = { busy: busy || total > 0, change, turnAway, backToWaiting };
   const person = (guest: ListedGuest) => (
     <div className="flex items-start gap-2">
       {guest.state === "waiting" && (
@@ -610,8 +634,8 @@ export function InvitationGuests({
           )}
         </div>
         <p className="font-mono text-micro theme-muted">
-          Only waiting RSVPs can be selected. Each +1 has their own checkbox. Changing filters or
-          search clears your selection.
+          Only waiting RSVPs can be selected. Each +1 has their own checkbox. Anyone who was in
+          before is left out of select all. Changing filters or search clears your selection.
         </p>
       </fieldset>
       {shown.length > 0 ? (

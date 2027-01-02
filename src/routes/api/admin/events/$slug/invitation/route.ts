@@ -9,6 +9,7 @@ import {
   approveRequest,
   correctRequestEmail,
   declineRequest,
+  moveToWaiting,
   removeGuest,
 } from "@/features/event-operations/invitation-reply.server";
 import {
@@ -94,12 +95,31 @@ async function handlePOST(request: Request, slug: string) {
         );
         return Response.json(outcome, { status: outcome.ok ? 200 : outcome.status });
       }
-      case "approve":
+      case "approve": {
+        if (typeof body.id !== "string") break;
+        const outcome = await approveRequest(
+          body.id,
+          { origin: getBaseUrlForRequest(request), signal: request.signal },
+          undefined,
+          body.state === "withdrawn",
+        );
+        if (!outcome.ok) return Response.json({ error: outcome.error }, { status: outcome.status });
+        return Response.json({ ...(await readAdminView(slug)), emailed: outcome.emailed });
+      }
       case "decline":
       case "remove": {
         if (typeof body.id !== "string") break;
-        const decide = { approve: approveRequest, decline: declineRequest, remove: removeGuest };
+        const decide = { decline: declineRequest, remove: removeGuest };
         const outcome = await decide[body.action](body.id, {
+          origin: getBaseUrlForRequest(request),
+          signal: request.signal,
+        });
+        if (!outcome.ok) return Response.json({ error: outcome.error }, { status: outcome.status });
+        return Response.json({ ...(await readAdminView(slug)), emailed: outcome.emailed });
+      }
+      case "back-to-waiting": {
+        if (typeof body.id !== "string" || typeof body.tell !== "boolean") break;
+        const outcome = await moveToWaiting(body.id, body.tell, {
           origin: getBaseUrlForRequest(request),
           signal: request.signal,
         });

@@ -3,6 +3,7 @@ import { randomBytes } from "node:crypto";
 
 import type { PoolClient } from "pg";
 
+import { markTicketStatusInTransaction } from "@/features/tickets/store.server";
 import { query, queryOne, transaction } from "@/lib/platform/postgres.server";
 import {
   firstName,
@@ -62,7 +63,7 @@ export type InvitationRequest = {
   instagram: string | null;
   design: InvitationDesign;
   signature: InvitationSignature;
-  status: "waiting" | "in" | "out";
+  status: "waiting" | "in" | "out" | "withdrawn";
 };
 const REQUEST_COLUMNS = "id, email, name, phone, instagram, design, signature, status";
 
@@ -110,7 +111,10 @@ export function requestByEmail(
   );
 }
 
-/** Returns null when this email has already asked. */
+/**
+ * Returns null when this email has already asked. Somebody who said they couldn't make it starts
+ * again at the back, with what they've just sent.
+ */
 export function saveRequest(input: {
   eventSlug: string;
   email: string;
@@ -123,7 +127,12 @@ export function saveRequest(input: {
   return queryOne<InvitationRequest>(
     `insert into invitation_requests (event_slug, email, name, phone, instagram, design, signature)
      values ($1, $2, $3, $4, $5, $6, $7::jsonb)
-     on conflict (event_slug, email) do nothing returning ${REQUEST_COLUMNS}`,
+     on conflict (event_slug, email) do update
+       set name = excluded.name, phone = excluded.phone, instagram = excluded.instagram,
+           design = excluded.design, signature = excluded.signature, status = 'waiting',
+           created_at = now(), decided_at = null
+       where invitation_requests.status = 'withdrawn'
+     returning ${REQUEST_COLUMNS}`,
     [
       input.eventSlug,
       input.email,
@@ -201,6 +210,55 @@ export async function markRemoved(eventSlug: string, replyId: string): Promise<v
      on conflict (event_slug, email) do update set status = 'out', decided_at = now()`,
     [eventSlug, replyId],
   );
+}
+
+/**
+ * Takes a ticket back and keeps the answer behind it: where they first stood, what they signed and
+ * whoever they named.
+ */
+export async function giveBackTicket(
+  client: PoolClient,
+  ticketId: string,
+  status: "waiting" | "withdrawn",
+): Promise<InvitationRequest> {
+  await markTicketStatusInTransaction(client, ticketId, "void");
+  const [request] = (
+    await client.query<InvitationRequest>(
+      `insert into invitation_requests
+              (event_slug, email, name, phone, instagram, design, signature, status, created_at, decided_at)
+       select r.event_slug, lower(t.email), t.holder_name, r.phone, r.instagram, r.design, r.signature,
+              $2, r.created_at, now()
+         from invitation_replies r join tickets t on t.id = r.ticket_id where t.id = $1
+       on conflict (event_slug, email) do update set status = $2, decided_at = now()
+       returning ${REQUEST_COLUMNS}`,
+      [ticketId, status],
+    )
+  ).rows;
+  await client.query(
+    "update invitation_plus_ones set request_id = $2, ticket_id = null where ticket_id = $1",
+    [ticketId, request.id],
+  );
+  return request;
+}
+
+/** Back in the queue. Null when they've lost the ticket already or are through the door. */
+export async function returnToWaiting(
+  eventSlug: string,
+  replyId: string,
+): Promise<InvitationRequest | null> {
+  if (!UUID.test(replyId)) return null;
+  return transaction(async (client) => {
+    const [ticket] = (
+      await client.query<{ id: string }>(
+        `select t.id from invitation_replies r join tickets t on t.id = r.ticket_id
+          where r.event_slug = $1 and r.id = $2 and t.status = 'valid'
+            and t.redeemed_at is null and t.email is not null
+          for update of t`,
+        [eventSlug, replyId],
+      )
+    ).rows;
+    return ticket ? giveBackTicket(client, ticket.id, "waiting") : null;
+  });
 }
 
 export async function setWords(eventSlug: string, words: string[]): Promise<void> {
@@ -484,9 +542,13 @@ export async function movePlusOnesToTicket(
   );
 }
 
-/** Named by somebody, and yet to answer. Once they do, they are their own guest. */
+/**
+ * Named by somebody, and yet to answer. Once they do, they are their own guest, until they can't
+ * make it and the place is free for somebody else.
+ */
 const UNANSWERED = `not exists (select 1 from invitation_requests q
-                      where q.event_slug = mine.event_slug and q.email = p.guest_email)
+                      where q.event_slug = mine.event_slug and q.email = p.guest_email
+                        and q.status <> 'withdrawn')
   and not exists (select 1 from tickets t
                    where t.event_slug = mine.event_slug and t.status = 'valid'
                      and lower(t.email) = p.guest_email)`;
@@ -514,6 +576,8 @@ export async function venueRsvps(slug: string) {
       `select count(distinct p.guest_email)::int as total
          from invitation_plus_ones p join ${HOSTS} mine on mine.id=p.host_id
         where mine.event_slug=$1 and ${UNANSWERED}
+          and not exists (select 1 from invitation_requests q
+                           where q.event_slug=$1 and q.email=p.guest_email)
           and (exists (select 1 from tickets t where t.id=p.ticket_id and t.status='valid')
             or exists (select 1 from invitation_requests h where h.id=p.request_id and h.status='waiting'))`,
       [slug],
@@ -612,6 +676,7 @@ export async function readAdminView(eventSlug: string): Promise<InvitationAdminV
         created_at: Date;
         brought_by: string | null;
         email_failed: boolean | null;
+        was_in: boolean;
       }
     >(
       `select q.id, q.email, q.name, q.phone, q.instagram, q.design, q.signature, q.status, q.created_at,
@@ -623,7 +688,9 @@ export async function readAdminView(eventSlug: string): Promise<InvitationAdminV
                  from email_outbox o
                 where o.kind = 'invitation'
                   and o.idempotency_key like 'invitation:%:' || q.id || '%'
-                order by o.created_at desc limit 1) as email_failed
+                order by o.created_at desc limit 1) as email_failed,
+              exists (select 1 from invitation_replies r join tickets t on t.id = r.ticket_id
+                       where r.event_slug = q.event_slug and lower(t.email) = q.email) as was_in
          from invitation_requests q
         where q.event_slug = $1 and q.status <> 'in'
         order by q.created_at, q.id`,
@@ -711,6 +778,7 @@ export async function readAdminView(eventSlug: string): Promise<InvitationAdminV
       createdAt: request.created_at.toISOString(),
       broughtBy: request.brought_by ?? undefined,
       emailFailed: request.email_failed ?? false,
+      wasIn: request.was_in,
     })),
     plusOnes: invited.map((guest) => ({
       name: guest.guest_name,

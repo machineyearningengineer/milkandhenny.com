@@ -25,6 +25,7 @@ const request = (id: string, day: number, more = {}) => ({
   ...reply(id, day),
   status: "waiting" as const,
   emailFailed: false,
+  wasIn: false,
   ...more,
 });
 const named = (name: string, inviter: string, day: number, more = {}) => ({
@@ -67,6 +68,7 @@ describe("Abel's guest list", () => {
       unknown: 1,
       unanswered: 1,
       in: 2,
+      withdrawn: 0,
       out: 1,
     });
   });
@@ -186,6 +188,16 @@ describe("filtered approvals", () => {
       1,
     );
     expect(showGuests(summer, { ...options, to: "2026-05-31" })).toHaveLength(0);
+  });
+  it("leaves anyone who was in before out of select all", () => {
+    const list = groupGuests({
+      replies: [],
+      requests: [request("Nia", 1), request("Omar", 2, { wasIn: true })],
+      plusOnes: [],
+    });
+    const picked = matchingRequests(showGuests(list, options), "").map((g) => g.name);
+    expect(picked).toEqual(["Nia"]);
+    expect(approvalSummary(list, new Set(["Omar"])).guests).toHaveLength(1);
   });
   it("only selects waiting answers, even when unanswered +1s and declined guests are visible", () => {
     expect(matchingRequests(showGuests(groups, options), "").map((g) => g.name)).toEqual([

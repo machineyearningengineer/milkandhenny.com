@@ -3,10 +3,8 @@ import { isValidTicketId } from "@/features/tickets/types";
 import type { PoolClient } from "pg";
 import { queryOne, transaction } from "@/lib/platform/postgres.server";
 import { getAttendeeSessionForRequest } from "@/features/attendee-access/session.server";
-import {
-  markTicketStatusInTransaction,
-  updateTicketHolderInTransaction,
-} from "@/features/tickets/store.server";
+import { giveBackTicket } from "@/features/invitation/store.server";
+import { updateTicketHolderInTransaction } from "@/features/tickets/store.server";
 import { invitationIsOpen } from "@/features/invitation/takeover.server";
 import { signedInGuest } from "@/features/invitation/you.server";
 import {
@@ -103,15 +101,12 @@ export async function editInvitation(
       : null;
     if (body.action === "withdraw") {
       if (ticket) {
-        await markTicketStatusInTransaction(client, ticket, "void");
-        await client.query(
-          "delete from invitation_requests where event_slug=$1 and email=$2 and status='in'",
-          [slug, entry.email],
-        );
+        await giveBackTicket(client, ticket, "withdrawn");
       } else
-        await client.query("delete from invitation_requests where id=$1 and status='waiting'", [
-          entry.id,
-        ]);
+        await client.query(
+          "update invitation_requests set status='withdrawn',decided_at=now() where id=$1 and status='waiting'",
+          [entry.id],
+        );
       return Response.json({ withdrawn: true }, { headers });
     }
     const name = cleanName(body.name),
@@ -204,7 +199,7 @@ export async function editGuestContact(slug: string, body: Record<string, unknow
   if (next === null || (field === "email" && !assessEmailAddress(value).valid))
     return failed(400, "Check the " + field + ".");
   return transaction(async (client) => {
-    if (state === "waiting" || state === "out") {
+    if (state === "waiting" || state === "out" || state === "withdrawn") {
       // Email corrections have their own route, including consent and delivery.
       if (field === "email") return failed(400, "Use the email correction.");
       const saved = await client.query(
