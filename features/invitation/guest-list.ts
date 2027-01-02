@@ -1,3 +1,5 @@
+import { matchesSearch } from "@/lib/shared/search-text";
+
 import type { InvitationAdminView, InvitationReplyView, InvitationRequestView } from "./types";
 
 /** One person on Abel's list, whatever stage they're at. */
@@ -167,12 +169,23 @@ function matches(
     const day = rsvpDate(guest.at);
     if ((extra.from && day < extra.from) || (extra.to && day > extra.to)) return false;
   }
-  return [guest.name, guest.email, guest.relation, answer?.instagram, answer?.phone]
-    .filter(Boolean)
-    .join(" ")
-    .toLowerCase()
-    .includes(search);
+  return matchesSearch(search, [
+    guest.name,
+    guest.email,
+    guest.relation,
+    answer?.instagram,
+    answer?.phone,
+  ]);
 }
+
+/** Waiting first and longest first when Abel is needed. Otherwise the latest answer first. */
+const byOrder = (sort: GuestSort) => (a: ListedGuest, b: ListedGuest) => {
+  if (sort === "name") return a.name.localeCompare(b.name);
+  const rank = ({ state }: ListedGuest) =>
+    state === "unanswered" ? 2 : state === "waiting" && sort === "needs-you" ? 0 : 1;
+  const [x, y] = [rank(a), rank(b)];
+  return x - y || (x === 0 ? a.at.localeCompare(b.at) : b.at.localeCompare(a.at));
+};
 
 /**
  * The groups with somebody to show. A guest who only matches through their +1 is kept as `context`,
@@ -187,35 +200,44 @@ export function showGuests(
     ...extra
   }: Partial<GuestCriteria> & { filter: GuestFilter; search: string; sort: GuestSort },
 ): (GuestGroup & { context: boolean })[] {
-  const wanted = search.trim().toLowerCase().replace(/^@/, "");
+  const wanted = search.trim();
+  const order = byOrder(sort);
   const shown = groups.flatMap((group) => {
     const own = matches(group.guest, filter, wanted, extra);
     const named = wanted && matches(group.guest, "all", wanted);
-    const plusOnes = group.plusOnes.filter((guest) =>
-      matches(guest, filter, named ? "" : wanted, extra),
-    );
+    const plusOnes = group.plusOnes
+      .filter((guest) => matches(guest, filter, named ? "" : wanted, extra))
+      .sort(order);
     return own || plusOnes.length ? [{ guest: group.guest, plusOnes, context: !own }] : [];
   });
-  const waitingSince = (group: GuestGroup) =>
-    visibleGuests(group)
-      .filter(({ state }) => state === "waiting")
-      .map(({ at }) => at)
-      .sort()[0];
-  return shown.sort((a, b) => {
-    if (sort === "name") return a.guest.name.localeCompare(b.guest.name);
-    if (sort === "needs-you") {
-      const [x, y] = [waitingSince(a), waitingSince(b)];
-      if (x && y) return x.localeCompare(y);
-      if (x || y) return x ? -1 : 1;
-    }
-    return b.guest.at.localeCompare(a.guest.at);
-  });
+  // A guest who is only context has no say in where their +1 goes.
+  const lead = (group: (typeof shown)[number]) =>
+    sort === "name" && !group.context ? group.guest : visibleGuests(group).toSorted(order)[0];
+  return shown.sort((a, b) => order(lead(a), lead(b)));
+}
+
+/** Who a search finds that the filters are hiding, so typing a name always finds the person. */
+export function hiddenMatches(
+  groups: GuestGroup[],
+  shown: ReturnType<typeof showGuests>,
+  { search, sort }: { search: string; sort: GuestSort },
+): ReturnType<typeof showGuests> {
+  if (!search.trim()) return [];
+  const seen = new Set(shown.flatMap(visibleGuests).map((guest) => guest.key));
+  return showGuests(groups, { filter: "all", search, sort }).flatMap(
+    ({ guest, plusOnes, context }) => {
+      const own = !context && !seen.has(guest.key);
+      const rest = plusOnes.filter(
+        (plusOne) => !seen.has(plusOne.key) && (own || matches(plusOne, "all", search)),
+      );
+      return own || rest.length ? [{ guest, plusOnes: rest, context: !own }] : [];
+    },
+  );
 }
 
 /** Search can also show a matching guest's family. Only direct hits enter a bulk selection. */
 export function matchingRequests(shown: ReturnType<typeof showGuests>, search: string) {
-  const wanted = search.trim().toLowerCase().replace(/^@/, "");
-  return shown.flatMap(visibleGuests).filter((person) => matches(person, "waiting", wanted));
+  return shown.flatMap(visibleGuests).filter((person) => matches(person, "waiting", search));
 }
 
 export function approvalSummary(groups: GuestGroup[], selected: Set<string>) {

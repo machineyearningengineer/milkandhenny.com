@@ -27,6 +27,8 @@ import {
   type EventTicketSummary,
   type StepUpHelpers,
 } from "./event-tools";
+import { matchesSearch } from "@/lib/shared/search-text";
+import { filterFirst, OutsideFilter } from "./OutsideFilter";
 import { useTicketActions } from "./use-ticket-actions";
 
 const FIRST_ROWS = 60;
@@ -605,13 +607,12 @@ export function EventGuests({
   // What was picked last time may have nobody in it now, and then it has no button to undo it.
   const filter = filters.includes(savedFilter) ? savedFilter : "everyone";
   // Everyone means everyone coming. A search still finds cancelled and refunded tickets.
-  const matches = guests.filter(
-    ({ ticket, state }) =>
-      (filter === "everyone" ? state !== "gone" || Boolean(term) : state === filter) &&
-      (!term ||
-        ticket.holderName.toLowerCase().includes(term) ||
-        ticket.email?.toLowerCase().includes(term) ||
-        ticket.id.toLowerCase().includes(term)),
+  const { rows: matches, inside } = filterFirst(
+    guests.filter(({ ticket }) =>
+      matchesSearch(term, [ticket.holderName, ticket.email, ticket.id]),
+    ),
+    ({ state }) => (filter === "everyone" ? state !== "gone" || Boolean(term) : state === filter),
+    Boolean(term),
   );
   const visible = showAll ? matches : matches.slice(0, FIRST_ROWS);
   const canAdd = permissions.manageTickets;
@@ -714,7 +715,7 @@ export function EventGuests({
         </div>
       ) : (
         <ul className="divide-y theme-divide border-y theme-border">
-          {visible.map(({ ticket, invitation, state }) => {
+          {visible.map(({ ticket, invitation, state }, index) => {
             const open = openTicketId === ticket.id;
             const busy = busyTicketId === ticket.id || busyInvitationId === invitation?.id;
             const live = ticket.status === "valid";
@@ -722,6 +723,7 @@ export function EventGuests({
             const paid = ticket.paid;
             return (
               <li key={ticket.id}>
+                {index === inside ? <OutsideFilter filter={filter} /> : null}
                 <button
                   type="button"
                   onClick={() => {

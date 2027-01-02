@@ -27,6 +27,8 @@ import { PitchSlideThumbnail } from "@/features/things/pitches/ui/PitchSlideThum
 import { useActionDialog } from "@/hooks/useActionDialog";
 import { useHasMounted } from "@/hooks/useHasMounted";
 import { useAdminChoice } from "../hooks/useAdminChoice";
+import { matchesSearch } from "@/lib/shared/search-text";
+import { filterFirst, OutsideFilter } from "./OutsideFilter";
 import { PitchRemindersPanel } from "./PitchRemindersPanel";
 import { AdminStatus, adminToneTextClass, adminToneForStatus } from "./AdminStatus";
 import { AppSelect } from "@/components/AppSelect";
@@ -176,22 +178,20 @@ export function PitchesPanel({
     if (result.error) onError(result.error.message);
   }, [workspaceQuery, onError]);
 
-  const visible = useMemo(() => {
-    const term = query.trim().toLowerCase();
-    return pitches.filter((pitch) => {
+  const { rows: visible, inside } = useMemo(() => {
+    const found = pitches.filter((pitch) =>
+      matchesSearch(query, [pitch.title, pitch.ownerName, pitch.ownerEmail]),
+    );
+    const picked = (pitch: PitchDeckAdminSummary) => {
       if (filter === "draft" && pitch.publishedAt) return false;
       if (filter === "published" && !pitch.publishedAt) return false;
       if (filter === "archived" && pitch.lifecycle !== "archived") return false;
       if (filter === "trash" && pitch.lifecycle !== "trashed") return false;
       if (filter !== "trash" && pitch.lifecycle === "trashed") return false;
       if (filter !== "archived" && filter !== "all" && pitch.lifecycle === "archived") return false;
-      return (
-        !term ||
-        pitch.title.toLowerCase().includes(term) ||
-        pitch.ownerName.toLowerCase().includes(term) ||
-        pitch.ownerEmail.toLowerCase().includes(term)
-      );
-    });
+      return true;
+    };
+    return filterFirst(found, picked, Boolean(query.trim()));
   }, [filter, pitches, query]);
 
   async function open(pitch: PitchDeckAdminSummary) {
@@ -541,8 +541,9 @@ export function PitchesPanel({
           </div>
 
           <div className="mt-5 divide-y theme-divide border-y">
-            {visible.map((pitch) => (
+            {visible.map((pitch, index) => (
               <article key={pitch.id} className="py-4">
+                {index === inside ? <OutsideFilter filter={filter} /> : null}
                 <div className="grid gap-3 sm:grid-cols-[1fr_auto] sm:items-center">
                   <button
                     type="button"

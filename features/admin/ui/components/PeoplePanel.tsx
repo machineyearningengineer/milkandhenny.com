@@ -21,6 +21,7 @@ import { useRemembered } from "../hooks/useRemembered";
 import { AdminStatus } from "./AdminStatus";
 import { AdminTextField as Field } from "./AdminTextField";
 import { readErrorMessage, type AuthFetch, type StepUpHelpers } from "./event-tools";
+import { filterFirst, OutsideFilter } from "./OutsideFilter";
 import { useTicketActions } from "./use-ticket-actions";
 
 type Account = PersonDirectoryEntry;
@@ -196,13 +197,15 @@ export function PeoplePanel({
     "can send files": people.filter(canSend).length,
   };
   const wanted = counts[show] ? show : "everyone";
-  const visible = people.filter(
+  const { rows: visible, inside } = filterFirst(
+    people,
     {
       everyone: () => true,
       "needs fixing": needsFixing,
       helpers: isHelper,
       "can send files": canSend,
     }[wanted],
+    Boolean(search),
   );
 
   return (
@@ -251,8 +254,9 @@ export function PeoplePanel({
           </div>
           {visible.length ? (
             <ul className="divide-y theme-divide border-y theme-border">
-              {visible.map((item) => (
+              {visible.map((item, index) => (
                 <li key={item.id}>
+                  {index === inside ? <OutsideFilter filter={wanted} /> : null}
                   <button
                     id={`person-${item.id}`}
                     type="button"

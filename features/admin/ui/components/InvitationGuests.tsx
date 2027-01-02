@@ -7,6 +7,7 @@ import { useAdminScope } from "../hooks/useAdminDraftState";
 import { AppSelect } from "@/components/AppSelect";
 import {
   countGuests,
+  hiddenMatches,
   visibleGuests,
   approvalSummary,
   matchingRequests,
@@ -26,7 +27,7 @@ import {
   type InvitationSignature,
 } from "@/features/invitation/types";
 import { useActionDialog } from "@/hooks/useActionDialog";
-import { GuestFilters, defaults, readGuestFilters } from "./GuestFilters";
+import { activeFilters, GuestFilters, defaults, readGuestFilters } from "./GuestFilters";
 import { AdminStatus } from "./AdminStatus";
 
 const ACTION =
@@ -427,10 +428,13 @@ export function InvitationGuests({
   };
   const counts = countGuests(showGuests(groups, { ...criteria, filter: "all", search }));
   const shown = showGuests(groups, { ...criteria, search });
+  const hidden = hiddenMatches(groups, shown, { search, sort });
   const matching = matchingRequests(shown, search);
+  const filtersOn = activeFilters(criteria);
+  if (filter !== "all") filtersOn.unshift(FILTER_LABEL[filter]);
   // A refresh or an inline edit can move someone outside the visible list.
   const visibleSelection = new Set(
-    shown
+    [...shown, ...hidden]
       .flatMap(visibleGuests)
       .filter((g) => selected.has(g.key))
       .map((g) => g.key),
@@ -473,7 +477,7 @@ export function InvitationGuests({
     });
     if (ok && (await approve(guests))) setSelected(new Set());
   };
-  const row = { busy: busy || total > 0, change, turnAway };
+  const actions = { busy: busy || total > 0, change, turnAway };
   const person = (guest: ListedGuest) => (
     <div className="flex items-start gap-2">
       {guest.state === "waiting" && (
@@ -494,11 +498,30 @@ export function InvitationGuests({
         </label>
       )}
       <div className="min-w-0 flex-1">
-        <Person busy={row.busy} change={change} guest={guest}>
-          {!total && <Actions guest={guest} {...row} />}
+        <Person busy={actions.busy} change={change} guest={guest}>
+          {!total && <Actions guest={guest} {...actions} />}
         </Person>
       </div>
     </div>
+  );
+
+  const row = ({ guest, plusOnes, context }: (typeof shown)[number]) => (
+    <li key={guest.key} className="theme-border">
+      {context ? (
+        <p className="pt-4 font-mono text-micro theme-muted">
+          {guest.name} is {STATE[guest.state].label}, and bringing
+        </p>
+      ) : (
+        person(guest)
+      )}
+      {plusOnes.length > 0 ? (
+        <ul aria-label={`${guest.name}'s +1s`} className="mb-4 pl-6 sm:pl-12">
+          {plusOnes.map((plusOne) => (
+            <li key={plusOne.key}>{person(plusOne)}</li>
+          ))}
+        </ul>
+      ) : null}
+    </li>
   );
 
   return (
@@ -555,6 +578,13 @@ export function InvitationGuests({
           >
             Reset filters and sort
           </button>
+          {filtersOn.length > 0 ? (
+            <span role="status" className="font-bold text-foreground">
+              Filtered to {filtersOn.join(", ")}:{" "}
+              {countGuests(showGuests(groups, { ...criteria, search: "" })).all} of{" "}
+              {countGuests(groups).all}
+            </span>
+          ) : null}
           {criteria.from && criteria.to && criteria.from > criteria.to ? (
             <span role="alert">Choose an end date on or after the start date.</span>
           ) : null}
@@ -584,32 +614,19 @@ export function InvitationGuests({
           search clears your selection.
         </p>
       </fieldset>
-      {shown.length === 0 ? (
+      {shown.length > 0 ? (
+        <ul className="mt-2 divide-y theme-divide border-y theme-border">{shown.map(row)}</ul>
+      ) : hidden.length === 0 ? (
         <p className="mt-2 border-y theme-border py-5 font-mono text-xs theme-faint">
           {groups.length === 0 ? "nobody has answered yet" : "nobody matches that"}
         </p>
-      ) : (
-        <ul className="mt-2 divide-y theme-divide border-y theme-border">
-          {shown.map(({ guest, plusOnes, context }) => (
-            <li key={guest.key} className="theme-border">
-              {context ? (
-                <p className="pt-4 font-mono text-micro theme-muted">
-                  {guest.name} is {STATE[guest.state].label}, and bringing
-                </p>
-              ) : (
-                person(guest)
-              )}
-              {plusOnes.length > 0 ? (
-                <ul aria-label={`${guest.name}'s +1s`} className="mb-4 pl-6 sm:pl-12">
-                  {plusOnes.map((plusOne) => (
-                    <li key={plusOne.key}>{person(plusOne)}</li>
-                  ))}
-                </ul>
-              ) : null}
-            </li>
-          ))}
-        </ul>
-      )}
+      ) : null}
+      {hidden.length > 0 ? (
+        <section aria-label="Found outside your filters" className="mt-6">
+          <h3 className="font-mono text-xs font-bold">found outside your filters</h3>
+          <ul className="mt-2 divide-y theme-divide border-y theme-border">{hidden.map(row)}</ul>
+        </section>
+      ) : null}
       {total > 0 && (
         <div className="sticky bottom-[calc(4rem+env(safe-area-inset-bottom))] sm:bottom-2 z-10 flex flex-wrap items-center justify-between gap-x-3 rounded-xl border theme-border bg-background px-4 py-2 font-mono text-xs shadow-lg">
           <span role="status">
